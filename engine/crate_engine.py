@@ -3882,6 +3882,9 @@ def _get_source_impl(url, defer_crosscheck, tmp):
         return {"platform": "instagram", "audio": audio,
                 "credit_title": mus.get("title"), "credit_author": mus.get("artist"),
                 "is_original": bool(mus.get("is_original")),
+                # the audio IS the credited music asset (no video): server.py lets the credit
+                # name the song over a disagreeing Shazam row (credit_asset)
+                "credit_is_audio": not r.get("video_url") and bool(r.get("audio_url")),
                 "desc": r.get("caption") or "", "handle": r.get("owner"),
                 "thumb": r.get("art") or r.get("thumbnail"), "tmp": tmp}
     # tiktok. The VIDEO-audio fetch (tikwm resolve + mp4 download + ffmpeg, the

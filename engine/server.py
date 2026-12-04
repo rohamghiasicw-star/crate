@@ -2645,6 +2645,26 @@ def _phase1(url, key, t0):
             speed_label = "%s ~%.2fx" % (mdir, sp)
         res["speed"] = speed_label
         res["edit_certain"] = bool(mdir) or named_edit
+        # THE AUDIO IS THE CREDITED TRACK (2026-12-04, Konnor's /p/Dgdy-DmEUGK/). A photo post or
+        # carousel has no video: get_source downloads the song Instagram attached, from the
+        # music asset that carries the credit ("Welcome To Jamrock - Damian Marley", 212.4 s).
+        # Shazam named a sound-system dubplate on the same riddim ("Burn di Ganja - Bullies
+        # sound") and read the licensed master as "slowed ~0.88x". Here the credit is not a claim
+        # about the audio, it is the audio's own label, so it names the song and the speed is
+        # as posted. Only this source sets credit_is_audio; reels and TikTok never reach it.
+        if fp and base_title and src.get("credit_is_audio"):
+            _at, _aa = _credit_base(src)
+            if _at and _title_identity(_at) != _title_identity(base_title):
+                res["credit_override"] = {"was": base_title, "now": _at, "why": "asset"}
+                E.tlog("credit_asset", 0.0, was=base_title[:80], now=_at[:80])
+                base_title, base_artist = _at, _aa
+                res["base_song"], res["base_artist"] = _at, _aa
+                res["from_credit"] = True
+                res["shazam"] = None                    # a link to the dubplate, not this song
+                res["art"] = src.get("thumb") or None   # the asset's own cover; links fill a gap
+                edit_label, speed_label, mdir = "", "as posted", None
+                res["edit_label"], res["speed"] = "", "as posted"
+                res["edit_certain"] = named_edit
 
         # Is the Shazam base trustworthy, or a bogus cover / unverifiable ID? When it's
         # untrustworthy we stop seeding search from its (wrong) name and lean on the
