@@ -185,6 +185,13 @@ def _product_video(pi):
     if vv and vv[0].get("url"):
         return vv[0]["url"]
     for it in pi.get("carousel_media") or []:
+        # SILENT SLIDES (2026-12-04, Konnor's /p/Dgdy-DmEUGK/): a photo carousel with a song on
+        # top can hold video slides with no sound (has_audio False). Taking one handed ffmpeg a
+        # video-only mp4 and the scan died with "Error opening output file". The song on a
+        # photo post is only served to a logged-in viewer, so such a carousel reads as a photo
+        # post here and goes to the login fallback (or the photo-post card) instead.
+        if (it or {}).get("has_audio") is False:
+            continue
         vv = (it or {}).get("video_versions") or []
         if vv and vv[0].get("url"):
             return vv[0]["url"]

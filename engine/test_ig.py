@@ -139,6 +139,26 @@ class IGTests(unittest.TestCase):
                          "graphql": Resp(200, "", gql(p))})
         self.assertEqual(self.run_fetch(s)["video_url"], "https://s/2.mp4")
 
+    def test_carousel_with_only_silent_video_slides_says_photo_post(self):
+        # Konnor's /p/Dgdy-DmEUGK/ (2026-12-04): 13 slides, 2 video slides with has_audio False
+        # and the song on top of the post. The silent slide used to crash ffmpeg.
+        p = dict(PRODUCT_PHOTOS, carousel_media=[
+            {"media_type": 1},
+            {"media_type": 2, "has_audio": False, "video_versions": [{"url": "https://s/mute.mp4"}]}])
+        s = FakeSession({"embed": Resp(200, embed_html({"__typename": "GraphSidecar"})),
+                         "graphql": Resp(200, "", gql(p))})
+        with self.assertRaises(RuntimeError) as c:
+            self.run_fetch(s)
+        self.assertIn("photo post", str(c.exception))
+
+    def test_carousel_skips_a_silent_slide_for_one_with_sound(self):
+        p = dict(PRODUCT_PHOTOS, carousel_media=[
+            {"media_type": 2, "has_audio": False, "video_versions": [{"url": "https://s/mute.mp4"}]},
+            {"media_type": 2, "has_audio": True, "video_versions": [{"url": "https://s/sound.mp4"}]}])
+        s = FakeSession({"embed": Resp(200, embed_html({"__typename": "GraphSidecar"})),
+                         "graphql": Resp(200, "", gql(p))})
+        self.assertEqual(self.run_fetch(s)["video_url"], "https://s/sound.mp4")
+
     def test_deleted_says_video_is_unavailable(self):
         s = FakeSession({"embed": Resp(200, "<html>no context</html>"),
                          "graphql": Resp(200, "", gql(media=False)),
