@@ -295,6 +295,38 @@ def _cache_put(key, res):
         _disk_put("url", key, None)
 
 
+# ------------------------------------------------ FREE GUARD (2026-12-05, see the /free route)
+FREE_GUARD_ON = (os.environ.get("CRATE_FREE_GUARD") or "1").strip().lower() in ("1", "on", "true", "yes")
+FREE_GUARD_MAX = int(os.environ.get("CRATE_FREE_GUARD_MAX") or 2)
+FREE_GUARD_DAYS = float(os.environ.get("CRATE_FREE_GUARD_DAYS") or 7)
+_FREE_SPENT = {}                # salted network hash -> [time an install used up its free scans]
+_FREE_LOCK = threading.Lock()
+
+
+def _free_guard(path, ip, now=None):
+    """/free -> {"block": bool}; /free/spent -> {"ok": True}. Never blocks an unknown network."""
+    if not FREE_GUARD_ON or not ip or ip == "unknown":
+        return {"block": False} if path == "/free" else {"ok": True}
+    now = time.time() if now is None else now
+    bid = RL._bid(ip)
+    with _FREE_LOCK:
+        if len(_FREE_SPENT) > 50000:                      # bounded: old networks go first
+            for k in [k for k, v in _FREE_SPENT.items() if not v or now - v[-1] > FREE_GUARD_DAYS * 86400]:
+                _FREE_SPENT.pop(k, None)
+        ts = [t for t in _FREE_SPENT.get(bid, []) if now - t < FREE_GUARD_DAYS * 86400]
+        if path == "/free/spent":
+            ts.append(now)
+            _FREE_SPENT[bid] = ts[-50:]
+            n = len(ts)
+            out = {"ok": True}
+        else:
+            _FREE_SPENT[bid] = ts
+            n = len(ts)
+            out = {"block": n >= FREE_GUARD_MAX}
+    E.tlog("free_guard", 0.0, path=path, n=n, block=out.get("block"))
+    return out
+
+
 # ------------------------------------------------ CORRECTIONS (X-TO-FIX 2026-09-29)
 # corrections.json next to this file: clips the owners confirmed wrong, with the upload that
 # is right (corrections.py). Re-read when it changes (one stat per POLL_S, no restart). A
@@ -11335,6 +11367,16 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/admin/cache/delete":
                 return self._send(200, _admin_delete((_aq.get("key") or [""])[0]))
             return self._send(200, _admin_cache(_aq))
+        if u.path in ("/free", "/free/spent"):
+            # FREE GUARD (2026-12-05, Konnor: "people can download our app, use the free 5 scans and then
+            # delete the app and then reinstall and get 5 scans again"). Build 34 cannot keep anything past
+            # a delete (the Keychain needs native code, staged for the next build), so the server counts,
+            # per network, how many installs used up their free scans: /free/spent once per install, /free
+            # on a fresh install's first launch. From FREE_GUARD_MAX such installs on one network within
+            # FREE_GUARD_DAYS, a fresh install starts with none (2 = a household on one Wi-Fi is never hit).
+            # The network is ratelimit's salted hash (salt in memory, IPv6 by /64), the count is in memory
+            # only: the privacy policy's "abuse limits" line. No install or device identifier is sent or kept.
+            return self._send(200, _free_guard(u.path, RL.client_ip(self)[0]))
         if u.path == "/fixes":
             # X-TO-FIX 2026-09-29: which of these clips now have a correction. The page asks
             # on open with the links the user X'd, to say "we found the exact version".

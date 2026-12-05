@@ -6140,6 +6140,18 @@ function scansUsed(){return +(localStorage.getItem(scanKey())||0);}
    does not. A build with the `scans` op on addifyStore keeps the lifetime count there (EngineWebView.swift, kept on
    this device only, never sent anywhere). The page takes the higher of the two on launch and writes every change
    back. Build 34 answers "bad op", the promise rejects, and the count stays exactly today's localStorage one. */
+/* FREE GUARD (2026-12-05): until a build carries the Keychain count, the server counts per network (salted hash,
+   memory only, no identifier) how many installs used up their free scans. A fresh install asks once (/free); an
+   install that reaches FREE_SCANS says so once (/free/spent). From the server's FREE_GUARD_MAX on one network
+   within a week, a fresh install starts with none, so delete-and-reinstall stops refilling the 5. */
+function freeGuardCheck(){if(!STORE||scansUsed()>0) return; try{if(localStorage.getItem('addify-free-checked')) return;}catch(e){return;}
+  fetch(ENGINE+'/free',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(!j) return;
+    try{localStorage.setItem('addify-free-checked','1');}catch(e){}
+    if(j.block&&scansUsed()<FREE_SCANS){try{localStorage.setItem(scanKey(),String(FREE_SCANS)); localStorage.setItem('addify-free-spent','1');}catch(e){}
+      kcPush(); paintPill(); PW_DUE=true;}}).catch(function(){});}
+function freeGuardSpent(){if(!STORE||scansUsed()<FREE_SCANS) return; try{if(localStorage.getItem('addify-free-spent')) return;
+  localStorage.setItem('addify-free-spent','1');}catch(e){return;}
+  fetch(ENGINE+'/free/spent',{cache:'no-store'}).catch(function(){});}
 function kcPush(){if(!STORE) return; try{storeCall('scans',{set:scansUsed()}).catch(function(){});}catch(e){}}
 function kcPull(){if(!STORE) return; try{storeCall('scans').then(function(r){var k=+(r&&r.used)||0, l=scansUsed();
   if(k>l){try{localStorage.setItem(scanKey(),String(k));}catch(e){} paintPill(); if(k>=FREE_SCANS) PW_DUE=true;}
@@ -6182,7 +6194,7 @@ function useScan(u,d){if(!PAYWALL_ON||PRO) return; if(!STATUS_IN){SCAN_PARK.push
     var nw=keys.filter(function(k){return c.indexOf(k)<0;}); if(nw.length) lsSet(scanKey()+'-urls',c.concat(nw));
     return;}
   lsSet(scanKey()+'-urls',c.concat(keys));
-  try{localStorage.setItem(scanKey(),String(scansUsed()+1));}catch(e){} kcPush(); paintPill();
+  try{localStorage.setItem(scanKey(),String(scansUsed()+1));}catch(e){} kcPush(); freeGuardSpent(); paintPill();
   scanNote();                                    // Konnor rule 1: show the count right after each result
   if(scansUsed()>=FREE_SCANS) PW_DUE=true;}      // Konnor: the paywall pops once they are back home
 var PW_DUE=false;
@@ -8698,7 +8710,7 @@ function sheetsOff(keepPaywall){
   try{closePlayer();}catch(e){}
   if(onbOpen()){ if(onbMode==='replay') onbClose(); else onbDone(); }}
 /* ---------- boot ---------- */
-paintHome(); renderLib(); nav('idle'); kcPull();
+paintHome(); renderLib(); nav('idle'); kcPull(); freeGuardCheck();
 fetchTrending();
 var _shared=sharedLink(), _sharedPage=_shared?null:sharedPage();
 var _viaSheet=!!_shared&&!/[?&]moved=1/.test(location.search);   // ONBOARDING v3: opened from the share sheet (NAMING: not a page that moved engines)
