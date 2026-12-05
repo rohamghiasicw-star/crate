@@ -10460,20 +10460,44 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         # The match is narrow (STRUCT: core 1.000 at 90-92 s, 0.25 at 88 s, 0.10 at 96 s), so a hand-given time
         # is tried at +0, -3, +3, -6, +6 s (one 20 s download each), stopping at the first that verifies.
         if c.get("correction") and c.get("corr_at") is not None and float(v.get("core") or 0) < CORE_KEEP:
-            _best = None
+            _best, _long = None, None
             for _k, _d in enumerate((0.0, -3.0, 3.0, -6.0, 6.0)):
                 _at = max(0.0, float(c["corr_at"]) + _d)
                 _sec = os.path.join(tmp, "c%d_at%d.wav" % (start + i, _k))
-                try:
-                    _sp = dl_section(c["url"], _sec, _at, seconds=20, timeout=20)
-                except Exception:
-                    _sp = None
+                _sp = None
+                if _long is None:
+                    try:
+                        _sp = dl_section(c["url"], _sec, _at, seconds=20, timeout=20)
+                    except Exception:
+                        _sp = None
+                if _sp is None:
+                    # HLS-only uploads (the server's SoundCloud answer for this STRUCT: "no progressive
+                    # transcoding", and yt-dlp's --download-sections cut of HLS fails ffprobe): one head
+                    # download up to the section, the way every candidate is fetched, cut here.
+                    if _long is None:
+                        _lp = os.path.join(tmp, "c%d_long.wav" % (start + i))
+                        try:
+                            _long = dl_clip(c["url"], _lp, seconds=int(float(c["corr_at"]) + 30), timeout=30) or False
+                        except Exception:
+                            _long = False
+                    if _long:
+                        try:
+                            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "%.2f" % _at, "-t", "20",
+                                            "-i", _long, _sec], check=True, timeout=20)
+                            _sp = _sec if os.path.exists(_sec) and os.path.getsize(_sec) > 1000 else None
+                        except Exception:
+                            _sp = None
                 _sv = _verify.verify(clip_audio, _sp, clip_ctx=clip_ctx) if _sp else None
                 if _sv is not None and (_best is None or float(_sv.get("core") or 0) > float(_best[1].get("core") or 0)):
                     _best = (_at, _sv, _sp)
                 if _best is not None and float(_best[1].get("core") or 0) >= CORE_KEEP:
                     break
-            tlog("corr_section", 0.0, url=c.get("url"), at=c.get("corr_at"), tried=_k + 1,
+            if _long:
+                try:
+                    os.remove(_long)            # RETENTION: the long pull goes the moment it is cut
+                except Exception:
+                    pass
+            tlog("corr_section", 0.0, url=c.get("url"), at=c.get("corr_at"), tried=_k + 1, long=bool(_long),
                  used=(_best or (None,))[0], core_head=v.get("core"),
                  core_at=(_best[1].get("core") if _best else None), fp_at=(_best[1].get("fp") if _best else None))
             if _best is not None and float(_best[1].get("core") or 0) > float(v.get("core") or 0):
