@@ -2103,6 +2103,31 @@ def _phase1(url, key, t0):
         _hints_ex = ThreadPoolExecutor(max_workers=2)
         _hints_fut = _hints_ex.submit(_fetch_hints)
         _page_fut = _hints_ex.submit(_fetch_page)
+    elif src["platform"] == "instagram" and src.get("is_original") and not src.get("credit_is_audio"):
+        # IG COMMENT HINTS (ig.ig_comments, 2026-12-05). Only on "Original audio", where Shazam
+        # is all the engine had and the catalogue's re-titled phonk copies win the vote; a
+        # licensed credit already names the song. Same rows and reader as TikTok's comments,
+        # joined by the same _join_hints walls; there is no IG sound page, so _page_fut stays None.
+        def _fetch_hints():
+            got = []
+            pool = []
+            _t = time.time()
+            try:
+                pool = E.ig.ig_comments(url, ask_re=E._C_ASK, thanks_re=E._C_THANKS,
+                                        poster=[src.get("handle"), src.get("credit_author")])
+                got = E.comment_song_hints(pool) or []
+            except Exception:
+                got, pool = [], (pool or [])
+            E.tlog("comments", time.time() - _t, hints=len(got), ig=True, rows=len(pool))
+            links = []
+            try:
+                links = E.comment_audio_urls(pool, with_meta=True) or []
+            except Exception:
+                links = []
+            return got, links
+
+        _hints_ex = ThreadPoolExecutor(max_workers=1)
+        _hints_fut = _hints_ex.submit(_fetch_hints)
 
     _hints_got = {}
 
@@ -2902,6 +2927,15 @@ def _phase1(url, key, t0):
         if _corr is not None and not worth and (
                 base_title or E._is_named_credit(src.get("credit_title"))):
             worth = True        # CORRECTIONS: the fix is verified in the hunt, so hunt
+        if (worth and _corr is None and src.get("credit_is_audio")
+                and E._is_named_credit(src.get("credit_title"))):
+            # PHOTO POST = THE ATTACHED TRACK (2026-12-05). With no video the audio IS the licensed
+            # asset Instagram attached, so the exact version is that track as posted and there is
+            # nothing to hunt. The hunt crowned "MEH Instrumental Bass Boosted - TIKTOK MEME" (fp
+            # 0.657, head 20 s = the beat intro) on /p/Dgd2RDBvXTd/, whose asset Shazam matched as
+            # Playboi Carti "@ MEH" at rate 1.0 in 5 windows from 30 s to 162 s (the whole track).
+            worth = False
+            E.tlog("credit_asset_final", 0.0, url=key, title=(src.get("credit_title") or "")[:80])
         res["edits_pending"] = worth
         # ctx always carries src so the caller can free its temp audio, even when
         # there's no hunt to run.

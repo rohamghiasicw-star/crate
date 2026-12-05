@@ -364,6 +364,96 @@ def _cookie_reel(url):
     return out
 
 
+# IG COMMENT HINTS (2026-12-05, Roham's X taps on DgTc3DmInob / DgeYUDgxsKk / DgQTKPKBtJ4).
+# TikTok's comments have fed the base-song vote since September; Instagram's never did, so an
+# IG "Original audio" clip was named by Shazam alone. On phonk edits Shazam's catalogue is full
+# of re-titled copies: DgTc3DmInob's audio answered "nuts - SLIDE02" at four rates (one
+# corrected speed, 1.24x), the engine searched Lil Peep "nuts", and the clip's own replies say
+# "Struct" (7 and 4 likes, under "Name of song please", 53 likes). Same shape as TikTok's
+# reader: top-level rows plus the replies under song questions, where the answer lives.
+# Comments need a login (logged out, the API answers the HTML shell), so this rides the same
+# switch as the logged-in reel path, IG_LOCAL_SESSION=1, and is capped per hour.
+IG_COMMENTS_ON = (os.environ.get("CRATE_IG_COMMENTS") or "1").strip().lower() in ("1", "on", "true", "yes")
+IG_COMMENTS_PER_HOUR = int(os.environ.get("CRATE_IG_COMMENTS_PER_HOUR") or 40)
+IG_COMMENTS_THREADS = 2          # reply threads read per clip, the most-liked song questions
+_igc_calls = []
+
+
+def _igc_budget():
+    import time
+    now = time.time()
+    _igc_calls[:] = [t for t in _igc_calls if now - t < 3600]
+    if len(_igc_calls) >= IG_COMMENTS_PER_HOUR:
+        return False
+    _igc_calls.append(now)
+    return True
+
+
+def ig_comments(url, ask_re=None, thanks_re=None, poster=None, timeout=6.0):
+    """The post's comments, shaped like crate_engine.tiktok_comments rows so comment_song_hints
+    reads them unchanged: (text, {"likes", "who"[, "creator"]}) for top-level comments and
+    (text, {"reply": True, "to_ask": True, "likes", "thanked", "who", "parent"}) for replies
+    under a song question. [] whenever it cannot run (no login switch, no session, cap, error):
+    a missing hint must never fail a scan."""
+    if not (IG_COMMENTS_ON and HAVE_CFFI and os.environ.get("IG_LOCAL_SESSION") == "1"):
+        return []
+    code = parse_code(url)
+    if not code:
+        return []
+    try:
+        jar = ig_cookies()
+    except Exception:
+        return []
+    if not jar.get("sessionid") or not _igc_budget():
+        return []
+    mid = shortcode_to_mediaid(code)
+    hdr = {"X-IG-App-ID": IG_APP_ID, "X-CSRFToken": jar.get("csrftoken", ""),
+           "X-Requested-With": "XMLHttpRequest",
+           "Referer": "https://www.instagram.com/p/%s/" % code}
+    try:
+        s = _cr.Session(impersonate="chrome")
+        r = s.get("https://www.instagram.com/api/v1/media/%d/comments/"
+                  "?can_support_threading=true&permalink_enabled=false" % mid,
+                  headers=hdr, cookies=jar, timeout=timeout)
+        if r.status_code != 200 or "json" not in (r.headers.get("content-type") or ""):
+            return []
+        top = r.json().get("comments") or []
+    except Exception:
+        return []
+    owners = {(p or "").lower() for p in ([poster] if isinstance(poster, str) else (poster or [])) if p}
+    out, asks = [], []
+    for c in top:
+        t = (c.get("text") or "").strip()
+        who = (c.get("user") or {}).get("username")
+        m = {"likes": int(c.get("comment_like_count") or 0), "who": who}
+        if who and who.lower() in owners:
+            m["creator"] = True
+        if t:
+            out.append((t, m))
+        if ask_re is not None and t and ask_re.search(t) and (c.get("child_comment_count") or 0) > 0:
+            asks.append(c)
+    asks.sort(key=lambda c: -(c.get("comment_like_count") or 0))
+    for c in asks[:IG_COMMENTS_THREADS]:
+        try:
+            rr = s.get("https://www.instagram.com/api/v1/media/%d/comments/%s/child_comments/"
+                       % (mid, c.get("pk")), headers=hdr, cookies=jar, timeout=timeout)
+            kids = (rr.json().get("child_comments") or []) if rr.status_code == 200 else []
+        except Exception:
+            kids = []
+        texts = [(k.get("text") or "").strip() for k in kids]
+        thanked = bool(thanks_re is not None and any(thanks_re.search(t) for t in texts if t))
+        for k, t in zip(kids, texts):
+            if not t:
+                continue
+            who = (k.get("user") or {}).get("username")
+            m = {"reply": True, "to_ask": True, "likes": int(k.get("comment_like_count") or 0),
+                 "thanked": thanked, "who": who, "parent": (c.get("text") or "")[:100]}
+            if who and who.lower() in owners:
+                m["creator"] = True
+            out.append((t, m))
+    return out
+
+
 def fetch_reel(url):
     """Public reels: no login (embed, then logged-out GraphQL). Private/owner reels: the
     owner's own session, and only when IG_LOCAL_SESSION=1 (the Mac; off on the server).

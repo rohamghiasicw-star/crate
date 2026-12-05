@@ -159,6 +159,49 @@ class IGTests(unittest.TestCase):
                          "graphql": Resp(200, "", gql(p))})
         self.assertEqual(self.run_fetch(s)["video_url"], "https://s/sound.mp4")
 
+    def test_ig_comments_off_without_login_switch(self):
+        # IG comment hints ride IG_LOCAL_SESSION (setUp pops it): no switch, no request
+        ig._cr = FakeCR([])
+        self.assertEqual(ig.ig_comments("https://www.instagram.com/reel/DgTc3DmInob/"), [])
+
+    def test_ig_comments_reads_the_replies_under_a_song_question(self):
+        import re
+        top = {"comments": [
+            {"pk": "1", "text": "Name of song please", "comment_like_count": 53,
+             "child_comment_count": 2, "user": {"username": "a"}},
+            {"pk": "2", "text": "This weather is my fav", "comment_like_count": 2,
+             "child_comment_count": 0, "user": {"username": "b"}}]}
+        kids = {"child_comments": [
+            {"text": "Struct", "comment_like_count": 7, "user": {"username": "c"}},
+            {"text": "Struct", "comment_like_count": 4, "user": {"username": "d"}}]}
+
+        class S(object):
+            def __init__(self):
+                self.urls = []
+
+            def get(self, url, **kw):
+                self.urls.append(url)
+                body = kids if "child_comments" in url else top
+                return Resp(200, "", body)
+        s = S()
+        Resp.headers = {"content-type": "application/json; charset=utf-8"}
+        ig._cr = FakeCR([s])
+        old_ck, old_budget = ig.ig_cookies, ig._igc_budget
+        ig.ig_cookies = lambda: {"sessionid": "x", "csrftoken": "y"}
+        ig._igc_budget = lambda: True
+        os.environ["IG_LOCAL_SESSION"] = "1"
+        try:
+            rows = ig.ig_comments("https://www.instagram.com/reel/DgTc3DmInob/",
+                                  ask_re=re.compile(r"song", re.I), poster="b")
+        finally:
+            ig.ig_cookies, ig._igc_budget = old_ck, old_budget
+            os.environ.pop("IG_LOCAL_SESSION", None)
+            del Resp.headers
+        self.assertEqual(len(s.urls), 2)                       # top page + one reply thread
+        self.assertEqual([t for t, m in rows if m.get("reply")], ["Struct", "Struct"])
+        self.assertTrue(all(m["to_ask"] for t, m in rows if m.get("reply")))
+        self.assertTrue([m for t, m in rows if t == "This weather is my fav"][0]["creator"])
+
     def test_deleted_says_video_is_unavailable(self):
         s = FakeSession({"embed": Resp(200, "<html>no context</html>"),
                          "graphql": Resp(200, "", gql(media=False)),

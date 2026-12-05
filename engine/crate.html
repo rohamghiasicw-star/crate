@@ -6119,6 +6119,15 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden&&STO
 window.addEventListener('addify:entitlements',function(){if(STORE) storeRefresh();});
 function scanKey(){return 'addify-scans-life';}   // Konnor's paywall rules 2026-09-30: the 5 free scans are lifetime
 function scansUsed(){return +(localStorage.getItem(scanKey())||0);}
+/* REINSTALL KEEPS THE COUNT (Konnor, Addify chat 2026-12-05: "people can download our app, use the free 5 scans and
+   then delete the app and then reinstall and get 5 scans again"). localStorage dies with the app; the iPhone Keychain
+   does not. A build with the `scans` op on addifyStore keeps the lifetime count there (EngineWebView.swift, kept on
+   this device only, never sent anywhere). The page takes the higher of the two on launch and writes every change
+   back. Build 34 answers "bad op", the promise rejects, and the count stays exactly today's localStorage one. */
+function kcPush(){if(!STORE) return; try{storeCall('scans',{set:scansUsed()}).catch(function(){});}catch(e){}}
+function kcPull(){if(!STORE) return; try{storeCall('scans').then(function(r){var k=+(r&&r.used)||0, l=scansUsed();
+  if(k>l){try{localStorage.setItem(scanKey(),String(k));}catch(e){} paintPill(); if(k>=FREE_SCANS) PW_DUE=true;}
+  else if(l>k) kcPush();}).catch(function(){});}catch(e){}}
 function countedURLs(){return lsGet(scanKey()+'-urls','[]')||[];}
 function normClip(u){return String(u||'').split(/[?#]/)[0].replace(/\/+$/,'');}   // REVIEWER RUNS: TikTok share params made one clip two scans
 /* REVIEWER RUNS 2 (LA-1, LIT-4, GP-5): ONE VIDEO IS ONE SCAN, HOWEVER ITS LINK IS WRITTEN. A full TikTok link,
@@ -6157,7 +6166,7 @@ function useScan(u,d){if(!PAYWALL_ON||PRO) return; if(!STATUS_IN){SCAN_PARK.push
     var nw=keys.filter(function(k){return c.indexOf(k)<0;}); if(nw.length) lsSet(scanKey()+'-urls',c.concat(nw));
     return;}
   lsSet(scanKey()+'-urls',c.concat(keys));
-  try{localStorage.setItem(scanKey(),String(scansUsed()+1));}catch(e){} paintPill();
+  try{localStorage.setItem(scanKey(),String(scansUsed()+1));}catch(e){} kcPush(); paintPill();
   scanNote();                                    // Konnor rule 1: show the count right after each result
   if(scansUsed()>=FREE_SCANS) PW_DUE=true;}      // Konnor: the paywall pops once they are back home
 var PW_DUE=false;
@@ -6205,7 +6214,7 @@ function scanMiss(d){var r=d&&d.result;
 function refundScan(u,d){if(!PAYWALL_ON||PRO||!u) return; var keys=scanKeys(u,d), c=countedURLs();
   var left=c.filter(function(e){return !(e&&[e].concat(scanKeys(e)).some(function(k){return keys.indexOf(k)>=0;}));});
   if(left.length===c.length) return; lsSet(scanKey()+'-urls',left);
-  try{localStorage.setItem(scanKey(),String(Math.max(0,scansUsed()-1)));}catch(e){} paintPill();}
+  try{localStorage.setItem(scanKey(),String(Math.max(0,scansUsed()-1)));}catch(e){} kcPush(); paintPill();}
 function outOfScans(){return PAYWALL_ON&&!PRO&&scansUsed()>=FREE_SCANS;}
 function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.getElementById('scanpill');
   if(!pill) return;
@@ -6466,6 +6475,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(b){
   b.onclick=function(){nav(b.getAttribute('data-tab'));};});
 
 /* ---------- home: playlist card + trending teaser + recent finds ---------- */
+var HOME_TEASER=false;
 function paintHome(){
   var a=loadCrate();
   /* Konnor: "saved on this device" reads like something went wrong, so say how big it is */
@@ -6477,7 +6487,12 @@ function paintHome(){
      (Konnor, 2026-09-26: the tabs must be visible without scrolling). */
   var tt=document.getElementById('trendteaser');
   var top=(TREND.rows||[]).slice(0,3);
-  if(top.length){
+  /* HOME STAYS CLEAR (Konnor + Alex, Addify chat 2026-12-05): Konnor circled the three trending rows,
+     "do u think this shits even necessary", Alex: whitespace steers people to the paste bar, the app is for
+     finding an audio they already have. Home now ends at the Found with Addify card. Trending itself is
+     untouched (its screen, data and the Search tab); only the teaser and the empty-finds card are off. */
+  if(!HOME_TEASER){ tt.innerHTML=''; }
+  else if(top.length){
     tt.innerHTML='<div class="secthd"><div class="sect">Trending songs</div>'+
       '<button id="seeall">See all</button></div>'+
       '<div class="list">'+top.map(function(r,i){return trowHTML(r,i+1);}).join('')+'</div>';
@@ -8661,7 +8676,7 @@ function sheetsOff(keepPaywall){
   try{closePlayer();}catch(e){}
   if(onbOpen()){ if(onbMode==='replay') onbClose(); else onbDone(); }}
 /* ---------- boot ---------- */
-paintHome(); renderLib(); nav('idle');
+paintHome(); renderLib(); nav('idle'); kcPull();
 fetchTrending();
 var _shared=sharedLink(), _sharedPage=_shared?null:sharedPage();
 var _viaSheet=!!_shared&&!/[?&]moved=1/.test(location.search);   // ONBOARDING v3: opened from the share sheet (NAMING: not a page that moved engines)

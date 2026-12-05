@@ -3,6 +3,7 @@ import WebKit
 import StoreKit
 import SafariServices
 import UniformTypeIdentifiers
+import Security
 
 /* ---------- the web view ----------
    This is where the app stops being a wrapper. Every delegate method below exists because
@@ -853,6 +854,14 @@ final class StoreKitHandler: NSObject, WKScriptMessageHandlerWithReply {
         case "restore":
             let r = await store.restore()
             return (["pro": r.pro, "error": r.error], nil)
+        case "scans":
+            /* REINSTALL KEEPS THE COUNT (2026-12-05). The page's free-scan count lives in localStorage, which a
+               delete-and-reinstall wipes (Konnor: 5 new free scans every reinstall). The Keychain survives that.
+               {op:"scans"} reads, {op:"scans", set:n} writes; the page keeps the higher of the two. */
+            if let n = body["set"] as? Int {
+                ScanCountKeychain.write(max(0, n))
+            }
+            return (["used": ScanCountKeychain.read()], nil)
         default:
             return (nil, "bad op")
         }
@@ -983,4 +992,37 @@ func presentOnTop(_ controller: UIViewController, over view: UIView) -> Bool {
     controller.overrideUserInterfaceStyle = .dark
     vc.present(controller, animated: true)
     return true
+}
+
+/* The lifetime free-scan count, kept in this phone's Keychain so it outlives a delete and reinstall.
+   ThisDeviceOnly: it never syncs to iCloud or moves to another phone, and nothing here leaves the device. */
+enum ScanCountKeychain {
+    private static let service = "com.addify.scans"
+    private static let account = "lifetime"
+
+    static func read() -> Int {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account,
+                                kSecReturnData as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
+              let d = out as? Data, let s = String(data: d, encoding: .utf8), let n = Int(s) else { return 0 }
+        return n
+    }
+
+    static func write(_ n: Int) {
+        let data = Data(String(n).utf8)
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account]
+        let upd: [String: Any] = [kSecValueData as String: data]
+        if SecItemUpdate(q as CFDictionary, upd as CFDictionary) == errSecItemNotFound {
+            var add = q
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
 }
