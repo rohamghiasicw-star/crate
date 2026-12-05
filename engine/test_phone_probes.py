@@ -158,8 +158,12 @@ ERR = {"matched": False, "reason": "error", "domain": "com.apple.ShazamKit", "co
        "error": "missing entitlement"}
 res, st, secs = scan("t" + os.urandom(12).hex(), ERR)
 ph = res.get("phone") or {}
+# 2026-12-05: with P.CONC probes in flight, a probe already sent when the MAX_MISSES-th error lands
+# comes back as one more error. On the test box (165.22.231.221) live's own 67e5303 read errors 3 at
+# MAX_MISSES 2 (deploy 6082273 stopped twice on it, hand runs flip either way), so the bar is the
+# window [MAX_MISSES, MAX_MISSES + CONC - 1], not one exact count.
 check("errors: degraded after MAX_MISSES", ph.get("degraded") == "errors"
-      and ph.get("errors") == P.MAX_MISSES, ph)
+      and P.MAX_MISSES <= ph.get("errors", 0) <= P.MAX_MISSES + P.CONC - 1, ph)
 check("errors: answered by the server backend", res.get("base_song") == "Server Song", res.get("base_song"))
 check("errors: server backend one call at a time", SRV["max_in"] == 1, SRV)
 
