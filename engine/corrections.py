@@ -737,6 +737,16 @@ def cmd_add(argv):
     title, song, artist = _opt(argv, "--title"), _opt(argv, "--song"), _opt(argv, "--artist")
     sid, by = _opt(argv, "--sound-id"), _opt(argv, "--by", os.environ.get("ADDIFY_FIXER", "session"))
     evidence = _opt(argv, "--evidence", "")
+    # SECTION (2026-12-05): where in the upload the clip sits, in seconds. The hunt scores an upload on its first
+    # 20 s, so a long upload whose matching part is later reads as a miss (Roham's STRUCT reel: the exact
+    # "Super Slowed + Reverb" matches at 1:30, core 0.481 on its head). With --at the corrected row is read there.
+    at = _opt(argv, "--at")
+    if at is not None:
+        try:
+            at = max(0.0, float(at))
+        except ValueError:
+            print("--at takes seconds into the upload, e.g. --at 90")
+            return 64
     if len(argv) != 2:
         print("usage: corrections.py add <clip url> <right upload url> [--title ...]")
         return 64
@@ -771,6 +781,8 @@ def cmd_add(argv):
         e["song"] = song
     if artist:
         e["artist"] = artist
+    if at is not None:
+        e["at"] = at
     if aliases:
         e["aliases"] = aliases
     keys = entry_keys(e)

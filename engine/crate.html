@@ -110,6 +110,11 @@
    element toggled with .hidden stayed visible - the search clear button did exactly that. */
 [hidden]{display:none!important}
 html,body{margin:0;padding:0}
+/* ALEX 2026-12-03 (screen recording): the whole app slid sideways under a drag. Nothing overflows the width
+   (measured at 375 px, trending rows on and off), so it is the web view's sideways rubber-band. The root no
+   longer scrolls or bounces sideways; body uses clip, not hidden, so it does not become a scroll container. */
+html{overflow-x:hidden;overscroll-behavior-x:none}
+body{overflow-x:clip}
 body{
   background:var(--bg); color:var(--text); min-height:100vh;
   font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
@@ -696,6 +701,13 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
   background:linear-gradient(150deg,var(--accent2),var(--accent));color:#fff;font-size:19px;font-weight:750}
 .avarow b{display:block;font-size:16px;font-weight:700}
 .avarow span{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+/* ALEX 2026-12-03: "why does it say You as user?" There is no sign-in, so the name is typed here and kept on
+   this phone only (localStorage addify-name; Delete account clears it with everything else). */
+.avarow .pfname{display:block;width:100%;font:inherit;font-size:16px;font-weight:700;color:var(--text);
+  background:transparent;border:0;border-bottom:1px solid transparent;border-radius:0;padding:0 0 1px;margin:0;outline:none}
+.avarow .pfname::placeholder{color:var(--muted);font-weight:600}
+.avarow .pfname:focus{border-bottom-color:var(--accent)}
+.avarow .ava svg{width:21px;height:21px}
 /* .ava is itself a span, so the rule above (0,1,1) outranked .ava (0,1,0) and turned the
    avatar into a 12px block: the initial sat in the top-left corner outside its circle. */
 .avarow .ava{display:grid;font-size:19px;font-weight:750;color:#fff;margin-top:0}
@@ -783,6 +795,10 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
 .setrow .si{width:20px;display:grid;place-items:center;color:var(--muted);flex:none}
 .setrow .st{flex:1;min-width:0}
 .setrow.danger{color:#FF7A7A}
+/* ALEX 2026-12-03: "Delete account shouldn't be the same colour as the other manage options". `.setrow span`
+   further down painted its label --muted like every other row; this one wins on specificity. */
+.setrow.danger{background:color-mix(in oklab,var(--bad) 13%,var(--raise));border:1px solid color-mix(in oklab,var(--bad) 30%,transparent)}
+.setrow.danger .st{color:var(--bad);font-weight:650}
 .setrow .go2{color:var(--faint)}
 .setlist{display:flex;flex-direction:column}
 /* iOS-style switch, reused for every toggle */
@@ -7038,11 +7054,12 @@ function pfDelPaint(){var b=document.getElementById('pfdel'), m=document.getElem
   if(t) t.textContent=PF_DELETING?'Deleting...':PF_DELTXT[PF_DELFAIL]||PF_DELTXT.some;}   // PAYWALL 2026-09-30: the App Store entitlement, never a local flag
 function renderProf(){
   var b=document.getElementById('profbody'), left=Math.max(0,FREE_SCANS-scansUsed());
-  var name='You';
+  var name=''; try{name=(localStorage.getItem('addify-name')||'').trim().slice(0,24);}catch(e){}
   b.innerHTML=
-    '<div class="avarow"><span class="ava">'+esc(name.charAt(0).toUpperCase())+'</span>'+
+    '<div class="avarow"><span class="ava" aria-hidden="true">'+(name?esc(name.charAt(0).toUpperCase()):IC.user)+'</span>'+
       // ROUND 6 (IAP-R6-02): until a real entitlement answer the line names no plan and the Get Addify Plus card is hidden
-      '<div><b>'+esc(name)+'</b><span>'+(!PAYWALL_ON||!PRO_KNOWN?songs(loadCrate().length)+' in your Finds':planOn()?'Addify Plus':'Free · '+left+' scan'+(left===1?'':'s')+' left')+'</span></div></div>'+
+      '<div><input class="pfname" id="pfname" type="text" maxlength="24" placeholder="Add your name" value="'+esc(name)+'" '+
+        'autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" aria-label="Your name"><span>'+(!PAYWALL_ON||!PRO_KNOWN?songs(loadCrate().length)+' in your Finds':planOn()?'Addify Plus':'Free · '+left+' scan'+(left===1?'':'s')+' left')+'</span></div></div>'+
     (PAYWALL_ON?'<div class="upcard"'+(planOn()||!PRO_KNOWN?' hidden':'')+'><div class="ut"><b>Get Addify Plus</b><span>Unlimited scans</span></div>'+
       '<button class="upbtn" id="upbtn">Upgrade</button></div>':'')+
     '<div class="sect">Scanning</div><div class="setlist">'+
@@ -7059,6 +7076,11 @@ function renderProf(){
       '<button class="setrow danger" id="pfdel"><span class="st">Delete account</span></button></div>'+
     '<div class="pfdelmsg" id="pfdelmsg" role="alert" hidden><span id="pfdeltxt">Couldn’t finish deleting. Try again.</span>'+
       '<button type="button" id="pfdelretry">Try again</button></div>';
+  var _pn=document.getElementById('pfname');
+  _pn.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault(); _pn.blur();}});
+  _pn.addEventListener('change',function(){var v=_pn.value.trim().slice(0,24); _pn.value=v;
+    try{if(v) localStorage.setItem('addify-name',v); else localStorage.removeItem('addify-name');}catch(e){}
+    var a=b.querySelector('.ava'); if(a) a.innerHTML=v?esc(v.charAt(0).toUpperCase()):IC.user;});
   var _upbtn=document.getElementById('upbtn');   // PAYWALL 2026-09-29: absent while PAYWALL_ON is false
   if(_upbtn) _upbtn.onclick=openPaywall;
   // ROUND 7C (A11Y-R7-01): the tab is redrawn under the switch (and under Clear finds): the one that had focus gets it back

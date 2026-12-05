@@ -6386,10 +6386,12 @@ def _phase2(ctx, on_cand=None):
                     if CX.norm_audio_url(_lu) == _corr["right_url"]:
                         _l = dict(_l) if isinstance(_l, dict) else {"url": _lu}
                         _l["correction"], _chit = True, True
+                        _l["at"] = _corr.get("at")          # SECTION 2026-12-05
                     _cml.append(_l)
                 if not _chit:
                     _cml.append({"url": _corr["right_url"], "likes": 0,
-                                 "from_creator": False, "correction": True})
+                                 "from_creator": False, "correction": True,
+                                 "at": _corr.get("at")})   # SECTION 2026-12-05 (corrections.py --at)
                 _cmlinks = _cml
             # @HANDLE -> THAT PRODUCER'S SOUNDCLOUD. The comments named the maker but
             # pasted no link, so _cmlinks is empty and the search would run blind while

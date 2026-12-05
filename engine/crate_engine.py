@@ -6808,6 +6808,8 @@ def comment_candidates(links):
                     "thumb": (L.get("thumb") if isinstance(L, dict) else None)})
         if isinstance(L, dict) and L.get("correction"):
             out[-1]["correction"] = True     # CORRECTIONS 2026-09-29 (server.py decides it)
+            if L.get("at") is not None:
+                out[-1]["corr_at"] = float(L["at"])   # SECTION 2026-12-05
     return out
 
 
@@ -6867,6 +6869,8 @@ def _comment_extra(comment_cands, cands, head, want=3):
                                    c.get("comment_likes") or 0)
         if c.get("correction"):
             hit["correction"] = True          # CORRECTIONS 2026-09-29
+            if c.get("corr_at") is not None:
+                hit["corr_at"] = c["corr_at"]   # SECTION 2026-12-05
         if id(hit) not in in_head:
             out.append(hit)
     # a correction link always keeps its slot (CORRECTIONS 2026-09-29); every other row
@@ -10450,6 +10454,31 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         tlog("cand_dl", _dt1 - _dt0, url=c.get("url"), source=c.get("source"),
              ok=True, verify=round(time.time() - _dt1, 3), core=v.get("core"),
              fp=v.get("fp"), arr=v.get("arr"))   # SPEEDMAX: fp/arr on every row (log only)
+        # SECTION (2026-12-05, corrections.py --at): an owner-confirmed upload whose matching part sits past its
+        # head is read where the owner said it is. Correction rows only; adopted only when that section verifies
+        # better than the head. The row then carries seek_at, so the time-reversed null reads the same section.
+        # The match is narrow (STRUCT: core 1.000 at 90-92 s, 0.25 at 88 s, 0.10 at 96 s), so a hand-given time
+        # is tried at +0, -3, +3, -6, +6 s (one 20 s download each), stopping at the first that verifies.
+        if c.get("correction") and c.get("corr_at") is not None and float(v.get("core") or 0) < CORE_KEEP:
+            _best = None
+            for _k, _d in enumerate((0.0, -3.0, 3.0, -6.0, 6.0)):
+                _at = max(0.0, float(c["corr_at"]) + _d)
+                _sec = os.path.join(tmp, "c%d_at%d.wav" % (start + i, _k))
+                try:
+                    _sp = dl_section(c["url"], _sec, _at, seconds=20, timeout=20)
+                except Exception:
+                    _sp = None
+                _sv = _verify.verify(clip_audio, _sp, clip_ctx=clip_ctx) if _sp else None
+                if _sv is not None and (_best is None or float(_sv.get("core") or 0) > float(_best[1].get("core") or 0)):
+                    _best = (_at, _sv, _sp)
+                if _best is not None and float(_best[1].get("core") or 0) >= CORE_KEEP:
+                    break
+            tlog("corr_section", 0.0, url=c.get("url"), at=c.get("corr_at"), tried=_k + 1,
+                 used=(_best or (None,))[0], core_head=v.get("core"),
+                 core_at=(_best[1].get("core") if _best else None), fp_at=(_best[1].get("fp") if _best else None))
+            if _best is not None and float(_best[1].get("core") or 0) > float(v.get("core") or 0):
+                c["seek_at"], c["core_head"], c["fp_head"] = float(_best[0]), v.get("core"), v.get("fp")
+                v, got = _best[1], _best[2]
         # CRATE_SEEK_MOFF v2: every row whose title names a placed song gets one look at the
         # section of this upload the clip was cut from, head match or not. Adopted only when
         # decisive (a mashup / compilation is kept aside for seek_settle); else the head
