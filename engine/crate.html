@@ -1933,6 +1933,66 @@ html.native .app[data-state="idle"]{height:100vh;height:100dvh}
 .ipl.yt .ipvid{order:3;flex:1 1 100%;min-height:200px}
 .playerbody{min-height:200px}
 .playerbody iframe{height:auto;aspect-ratio:16/9;min-height:200px}
+
+/* ============ HOME SPEC 2026-12-08 (Konnor, "Addify home screen redesign: build spec") ============
+   Home + tab bar only. Numbers are his, for a 390pt screen. The SCAN button is min(236px, 28svh) so a short
+   phone keeps the paste bar on screen; the rings stay +40 / +80 around it. */
+#s-home{--hs-orb:min(236px,28svh)}
+html[data-theme="dark"] .app[data-state="idle"]{background:#15131d}
+#s-home .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:0;min-height:48px}
+#s-home .hd .brand{font-size:28px;font-weight:700;gap:12px;letter-spacing:-.02em}
+#s-home .mtile{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(160deg,#9a90f8,#5b4de0)}
+#s-home .mtile svg{width:24px;height:auto}
+#s-home .mid{flex:1;justify-content:center;gap:0;padding:8px 0 40px}
+#s-home .orbwrap{width:calc(var(--hs-orb) + 80px);height:calc(var(--hs-orb) + 80px)}
+#s-home .orbwrap::before{inset:20px;background:none;border:1px solid rgba(143,132,245,.38)}
+#s-home .orbwrap::after{inset:0;border:1px solid rgba(143,132,245,.2)}
+#s-home .orb{width:var(--hs-orb);height:var(--hs-orb);gap:14px;
+  background:linear-gradient(160deg,#9a90f8 0%,#6a5ce6 50%,#5144da 100%);
+  box-shadow:0 0 90px rgba(110,95,235,.55),inset 0 2px 0 rgba(255,255,255,.25)}
+#s-home #orbmark{display:grid;place-items:center;color:#fff}
+#s-home #orbmark svg{width:calc(var(--hs-orb) * .49);height:auto}
+#s-home .scanword{font-size:20px;font-weight:700;letter-spacing:7px;margin-right:-7px}
+#s-home .tap{margin:26px 0 0;text-wrap:wrap;max-width:330px;font-size:22px;line-height:1.3;color:#b3afd0;font-weight:400}
+#s-home .tap b{color:#fff;font-weight:600}
+#s-home .miccopy{margin-top:10px;font-size:14px;color:#a9a5c0;white-space:nowrap;gap:6px}
+#s-home .miccopy svg{width:18px;height:18px}
+#s-home .form{margin-top:24px;min-height:68px;padding:0 11px 0 22px;background:#221f31;border:1px solid #3a3552}
+#s-home .form .lk{display:none}
+#s-home .form input::placeholder{font-size:15px;color:#a9a5c0}
+#s-home .form .pastebtn,#s-home .form .go{min-height:46px;padding:0 16px;border-radius:999px;font-size:15px;font-weight:600;
+  background:rgba(143,132,245,.22);border:1px solid rgba(143,132,245,.55);color:#d6d1ff}
+#s-home .plcard,#s-home #trendteaser,#s-home #recentbox{display:none}
+/* scans-left pill */
+#scanpill[data-lvl]{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 16px;border-width:1.5px;border-style:solid;
+  font-size:15px;font-weight:600}
+#scanpill .sbars{display:inline-flex;gap:4px}
+#scanpill .sbars i{width:9px;height:18px;border-radius:3px;background:#3a3650}
+#scanpill[data-lvl="g"]{color:#6ee7b0;background:rgba(52,211,153,.13);border-color:rgba(52,211,153,.45)}
+#scanpill[data-lvl="g"] i.on{background:#34d399}
+#scanpill[data-lvl="y"]{color:#fcd34d;background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.5)}
+#scanpill[data-lvl="y"] i.on{background:#fbbf24}
+#scanpill[data-lvl="o"]{color:#fdba74;background:rgba(251,146,60,.16);border-color:rgba(251,146,60,.55)}
+#scanpill[data-lvl="o"] i.on{background:#fb923c}
+#scanpill[data-lvl="r"]{color:#ff9aa2;background:rgba(255,92,108,.2);border-color:rgba(255,92,108,.7)}
+#scanpill[data-lvl="r"] i.on{background:#ff5c6c}
+#scanpill[data-lvl="z"]{color:#2a0a10;background:#ff5c6c;border-color:#ff5c6c}
+#scanpill[data-lvl="z"] .sbars i{background:rgba(42,10,16,.35)}
+#scanpill.pillbtn::before{inset:0}
+/* tab bar, every tab screen */
+.tabbar{margin:14px -18px 0;padding:12px 16px 0;gap:0;align-items:flex-start;border-top:1px solid #2c2842;
+  min-height:72px;box-sizing:content-box}
+html[data-theme="dark"] .tabbar{background:#15131d}
+html.native .tabbar{margin-left:calc(-1 * max(18px,env(safe-area-inset-right)));margin-right:calc(-1 * max(18px,env(safe-area-inset-left)));
+  margin-bottom:0;min-height:calc(96px - max(10px,env(safe-area-inset-bottom)) - 12px)}
+.tab{flex:1 1 0;flex-direction:row;justify-content:center;gap:8px;min-height:46px;padding:0;color:#948fb0;border-radius:999px;
+  border:1px solid transparent}
+.tab .tlbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.tab svg{width:24px;height:24px}
+.tab.on{flex:2 1 0;padding:0 16px;color:#fff;background:rgba(143,132,245,.22);border-color:rgba(143,132,245,.55)}
+.tab.on svg{color:#fff;stroke-width:2.3}
+.tab.on .tlbl{position:static;width:auto;height:auto;overflow:visible;clip:auto;font-size:15px;font-weight:600}
 </style>
 </head>
 <body>
@@ -1957,11 +2017,11 @@ html.native .app[data-state="idle"]{height:100vh;height:100dvh}
           <span id="orbmark"></span><span class="scanword">SCAN</span>
         </button>
       </div>
-      <p class="tap"><b>Share a reel into Addify</b>, or tap to listen</p>
-      <div class="miccopy" id="miccopy"><span id="ico-mic"></span>Listen mode works on anything playing out loud</div>
+      <p class="tap"><b>Share a reel into Addify,</b> or tap to listen</p>
+      <div class="miccopy" id="miccopy"><span id="ico-mic"></span>Hears anything playing out loud</div>
       <form class="form" id="form" autocomplete="off">
         <span class="lk" id="ico-link"></span>
-        <input id="url" type="text" placeholder="Paste a TikTok or Instagram link" aria-label="Clip link" spellcheck="false" inputmode="url" autocomplete="off" autocapitalize="off">
+        <input id="url" type="text" placeholder="Paste a TikTok or Insta link" aria-label="Clip link" spellcheck="false" inputmode="url" autocomplete="off" autocapitalize="off">
         <!-- the clipboard path lives HERE, not on the scan dial: on iOS reading the
              clipboard summons a native "Paste" button the user must tap, which is fine
              beside a control that says paste and wrong on a control that says scan -->
@@ -2095,10 +2155,10 @@ html.native .app[data-state="idle"]{height:100vh;height:100dvh}
 
   <!-- four tabs, no more - settings and accounts live under Profile so the bar stays clean -->
   <nav class="tabbar" id="tabbar" aria-label="Tabs">
-    <button class="tab on" data-tab="idle" id="tb-home" aria-current="page"><span class="ticon"></span>Home</button>
-    <button class="tab" data-tab="search" id="tb-search"><span class="ticon"></span>Search</button>
-    <button class="tab" data-tab="library" id="tb-lib"><span class="ticon"></span>Finds</button>
-    <button class="tab" data-tab="profile" id="tb-prof"><span class="ticon"></span>You</button>
+    <button class="tab on" data-tab="idle" id="tb-home" aria-current="page" aria-label="Home"><span class="ticon"></span><span class="tlbl">Home</span></button>
+    <button class="tab" data-tab="search" id="tb-search" aria-label="Search"><span class="ticon"></span><span class="tlbl">Search</span></button>
+    <button class="tab" data-tab="library" id="tb-lib" aria-label="Finds"><span class="ticon"></span><span class="tlbl">Finds</span></button>
+    <button class="tab" data-tab="profile" id="tb-prof" aria-label="You"><span class="ticon"></span><span class="tlbl">You</span></button>
   </nav>
 </div>
 
@@ -2210,7 +2270,7 @@ try{var st=localStorage.getItem('crate-theme'); if(st) root.setAttribute('data-t
 paintTheme();
 themeBtn.onclick=function(){var n=curTheme()==='dark'?'light':'dark'; root.setAttribute('data-theme',n);
   try{localStorage.setItem('crate-theme',n);}catch(e){} paintTheme(); pal=readPal(); paintHome();};
-document.getElementById('mark').innerHTML=markGlyph();
+document.getElementById('mark').innerHTML='<span class="mtile">'+waveGlyph(24)+'</span>';   // HOME SPEC 2026-12-08 (Konnor): 38pt tile, #9a90f8 to #5b4de0
 document.getElementById('orbmark').innerHTML=waveGlyph(66);
 document.getElementById('micorb').innerHTML='<span style="color:#fff">'+IC.mic2+'</span>';
 document.querySelector('#tip .ts').innerHTML=IC.spark;
@@ -6257,7 +6317,12 @@ function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.
   pill.hidden=!PAYWALL_ON; if(!PAYWALL_ON){pill.textContent=''; return;}
   // ROUND 5C (IAP-R5-1): blank until the first entitlement answer (ROUND 6: a real one), so a subscriber never sees "0 scans left"
   pill.style.visibility=PRO_KNOWN?'':'hidden'; if(PRO_KNOWN) pill.removeAttribute('aria-hidden'); else pill.setAttribute('aria-hidden','true');
-  pill.textContent = PRO ? 'Unlimited' : left+' scan'+(left===1?'':'s')+' left';   // Konnor: the counter reads "0 scans left"
+  // HOME SPEC 2026-12-08 (Konnor): 5 bars + "N left", coloured by what is left (green 5-4, yellow 3, orange 2, red 1, solid red 0)
+  if(PRO){pill.textContent='Unlimited'; pill.removeAttribute('data-lvl');}
+  else {var lv=left>=4?'g':left===3?'y':left===2?'o':left===1?'r':'z', bars='';
+    for(var bi=0;bi<FREE_SCANS&&bi<5;bi++) bars+='<i'+(bi<left?' class="on"':'')+'></i>';
+    pill.setAttribute('data-lvl',lv); pill.setAttribute('aria-label',left===0?'No free scans left':left+' free scan'+(left===1?'':'s')+' left');
+    pill.innerHTML='<span class="sbars" aria-hidden="true">'+bars+'</span><span aria-hidden="true">'+(left===0?'None left':left+' left')+'</span>';}
   if(!PRO) pill.onclick=openPaywall;
   // ROUND 5B (FIRST-LAUNCH-R4-04): an open paywall never keeps an old free-scan count under the new one
   var ps=document.querySelector('#paywall:not([hidden]) .pwsub'); if(ps&&!PRO) ps.textContent=pwSub(left);}
