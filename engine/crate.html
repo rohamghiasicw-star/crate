@@ -1939,41 +1939,41 @@ html.native .app[data-state="idle"]{height:100vh;height:100dvh}
 .playerbody{min-height:200px}
 .playerbody iframe{height:auto;aspect-ratio:16/9;min-height:200px}
 
-/* ============ HOME SPEC 2026-12-08 (Konnor, "Addify home screen redesign: build spec") ============
-   Home + tab bar only. Numbers are his, for a 390pt screen. The SCAN button is min(236px, 28svh) so a short
-   phone keeps the paste bar on screen; the rings stay +40 / +80 around it. */
-#s-home{--hs-orb:min(236px,28svh)}
+/* ============ HOME SPEC v2 2026-12-08 (Konnor's iMessage, replaces the bigger v1 numbers) ============
+   Home + tab bar only, sizes for a 390pt screen. SCAN is min(210px, 25svh) so a short phone keeps the
+   paste bar on screen; the rings stay +38 / +74 around it (248 / 284 at full size). */
+#s-home{--hs-orb:min(210px,25svh)}
 html[data-theme="dark"] .app[data-state="idle"]{background:#15131d}
-#s-home .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:0;min-height:48px}
-#s-home .hd .brand{font-size:28px;font-weight:700;gap:12px;letter-spacing:-.02em}
-#s-home .mtile{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;color:#fff;
+#s-home .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:0;min-height:44px}
+#s-home .hd .brand{font-size:25px;font-weight:700;gap:11px;letter-spacing:-.02em}
+#s-home .mtile{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:#fff;
   background:linear-gradient(160deg,#9a90f8,#5b4de0)}
-#s-home .mtile svg{width:24px;height:auto}
-#s-home .mid{flex:1;justify-content:center;gap:0;padding:8px 0 40px}
-#s-home .orbwrap{width:calc(var(--hs-orb) + 80px);height:calc(var(--hs-orb) + 80px)}
-#s-home .orbwrap::before{inset:20px;background:none;border:1px solid rgba(143,132,245,.38)}
+#s-home .mtile svg{width:21px;height:auto}
+#s-home .mid{flex:1;justify-content:center;gap:0;padding:8px 0 36px}
+#s-home .orbwrap{width:calc(var(--hs-orb) + 74px);height:calc(var(--hs-orb) + 74px)}
+#s-home .orbwrap::before{inset:18px;background:none;border:1px solid rgba(143,132,245,.38)}
 #s-home .orbwrap::after{inset:0;border:1px solid rgba(143,132,245,.2)}
-#s-home .orb{width:var(--hs-orb);height:var(--hs-orb);gap:14px;
+#s-home .orb{width:var(--hs-orb);height:var(--hs-orb);gap:12px;
   background:linear-gradient(160deg,#9a90f8 0%,#6a5ce6 50%,#5144da 100%);
-  box-shadow:0 0 90px rgba(110,95,235,.55),inset 0 2px 0 rgba(255,255,255,.25)}
+  box-shadow:0 0 80px rgba(110,95,235,.55),inset 0 2px 0 rgba(255,255,255,.25)}
 #s-home #orbmark{display:grid;place-items:center;color:#fff}
-#s-home #orbmark svg{width:calc(var(--hs-orb) * .49);height:auto}
-#s-home .scanword{font-size:20px;font-weight:700;letter-spacing:7px;margin-right:-7px}
-#s-home .tap{margin:26px 0 0;text-wrap:wrap;max-width:330px;font-size:22px;line-height:1.3;color:#b3afd0;font-weight:400}
+#s-home #orbmark svg{width:calc(var(--hs-orb) * .495);height:auto}
+#s-home .scanword{font-size:18px;font-weight:700;letter-spacing:6px;margin-right:-6px}
+#s-home .tap{margin:22px 0 0;text-wrap:wrap;max-width:320px;font-size:20px;line-height:1.3;color:#b3afd0;font-weight:400}
 #s-home .tap b{color:#fff;font-weight:600}
-#s-home .miccopy{margin-top:10px;font-size:14px;color:#a9a5c0;white-space:nowrap;gap:6px}
-#s-home .miccopy svg{width:18px;height:18px}
-#s-home .form{margin-top:24px;min-height:68px;padding:0 11px 0 22px;background:#221f31;border:1px solid #3a3552}
+#s-home .miccopy{margin-top:9px;font-size:13px;color:#a9a5c0;white-space:nowrap;gap:6px}
+#s-home .miccopy svg{width:16px;height:16px}
+#s-home .form{margin-top:22px;min-height:60px;padding:0 9px 0 20px;background:#221f31;border:1px solid #3a3552}
 #s-home .form .lk{display:none}
-#s-home .form input::placeholder{font-size:15px;color:#a9a5c0}
-#s-home .form .pastebtn,#s-home .form .go{min-height:46px;padding:0 16px;border-radius:999px;font-size:15px;font-weight:600;
+#s-home .form input::placeholder{font-size:14px;color:#a9a5c0}
+#s-home .form .pastebtn,#s-home .form .go{min-height:40px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:600;
   background:rgba(143,132,245,.22);border:1px solid rgba(143,132,245,.55);color:#d6d1ff}
 #s-home .plcard,#s-home #trendteaser,#s-home #recentbox{display:none}
-/* scans-left pill */
-#scanpill[data-lvl]{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 16px;border-width:1.5px;border-style:solid;
-  font-size:15px;font-weight:600}
+/* scans-left pill: 38pt tall, 44pt tap area through ::before */
+#scanpill[data-lvl]{display:inline-flex;align-items:center;gap:9px;min-height:38px;padding:0 14px;border-width:1.5px;border-style:solid;
+  font-size:14px;font-weight:600}
 #scanpill .sbars{display:inline-flex;gap:4px}
-#scanpill .sbars i{width:9px;height:18px;border-radius:3px;background:#3a3650}
+#scanpill .sbars i{width:8px;height:16px;border-radius:3px;background:#3a3650}
 #scanpill[data-lvl="g"]{color:#6ee7b0;background:rgba(52,211,153,.13);border-color:rgba(52,211,153,.45)}
 #scanpill[data-lvl="g"] i.on{background:#34d399}
 #scanpill[data-lvl="y"]{color:#fcd34d;background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.5)}
@@ -1984,21 +1984,20 @@ html[data-theme="dark"] .app[data-state="idle"]{background:#15131d}
 #scanpill[data-lvl="r"] i.on{background:#ff5c6c}
 #scanpill[data-lvl="z"]{color:#2a0a10;background:#ff5c6c;border-color:#ff5c6c}
 #scanpill[data-lvl="z"] .sbars i{background:rgba(42,10,16,.35)}
-#scanpill.pillbtn::before{inset:0}
-/* tab bar, every tab screen */
-.tabbar{margin:14px -18px 0;padding:12px 16px 0;gap:0;align-items:flex-start;border-top:1px solid #2c2842;
-  min-height:72px;box-sizing:content-box}
+#scanpill.pillbtn::before{inset:-3px 0}
+/* tab bar, every tab screen: 86pt with the safe area, four equal tabs, the active icon on a solid #6a5ce6 tile */
+.tabbar{margin:12px -18px 0;padding:10px 16px 0;gap:0;align-items:flex-start;border-top:1px solid #2c2842;
+  min-height:64px;box-sizing:content-box}
 html[data-theme="dark"] .tabbar{background:#15131d}
 html.native .tabbar{margin-left:calc(-1 * max(18px,env(safe-area-inset-right)));margin-right:calc(-1 * max(18px,env(safe-area-inset-left)));
-  margin-bottom:0;min-height:calc(96px - max(10px,env(safe-area-inset-bottom)) - 12px)}
-.tab{flex:1 1 0;flex-direction:row;justify-content:center;gap:8px;min-height:46px;padding:0;color:#948fb0;border-radius:999px;
-  border:1px solid transparent}
+  margin-bottom:0;min-height:calc(86px - max(10px,env(safe-area-inset-bottom)) - 10px)}
+.tab{flex:1 1 0;display:flex;align-items:center;justify-content:center;min-height:44px;padding:0;color:#948fb0;background:none;border:0}
+.tab .ticon{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;transition:background .15s}
 .tab .tlbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.tab svg{width:24px;height:24px}
-.tab.on{flex:2 1 0;padding:0 16px;color:#fff;background:rgba(143,132,245,.22);border-color:rgba(143,132,245,.55)}
-.tab.on svg{color:#fff;stroke-width:2.3}
-.tab.on .tlbl{position:static;width:auto;height:auto;overflow:visible;clip:auto;font-size:15px;font-weight:600}
-html,body{touch-action:manipulation}   /* no double-tap zoom */
+.tab svg{width:22px;height:22px}
+.tab.on{color:#fff}
+.tab.on .ticon{background:#6a5ce6}
+.tab.on svg{color:#fff;stroke-width:2.4}
 </style>
 </head>
 <body>
@@ -8431,13 +8430,18 @@ function startListen(){
       : 'No microphone here. Paste the clip link instead.');
     return;}
   var g=++lGen;                                     // ROUND 6C (SHARE-R6-01): stopListen() while the mic is asked for wins
+  /* SCAN LAG FIX 2026-12-08 (Konnor): the listening screen used to wait ~1 s for getUserMedia. It now shows on the
+     tap ("Starting the mic") and says "Listening…" once the stream arrives. The AudioContext is made here, inside the
+     tap, so iOS lets it run; cleanupListen() closes it if Back or a failure ends this start. */
+  var ac=null; try{ac=new (window.AudioContext||window.webkitAudioContext)(); if(ac.resume) ac.resume();}catch(e){ac=null;}
+  startListen._ac=ac;
+  errHide(); LISTEN_AGAIN=false;                    // ROUND 5B: a mic message from the last try goes
+  nav0('listening'); document.getElementById('lstate').textContent='Starting the mic';
   navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
     if(g!==lGen){stream.getTracks().forEach(function(t){t.stop();}); return;}
-    errHide(); LISTEN_AGAIN=false;                  // ROUND 5B: a mic message from the last try goes
-    lStream=stream; nav0('listening');
-    document.getElementById('lstate').textContent='Play the sound out loud';
+    lStream=stream;
     /* real levels - the bars move because the mic hears, not because a loop runs */
-    var ac=new (window.AudioContext||window.webkitAudioContext)();
+    if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)(); startListen._ac=ac;}
     var an=ac.createAnalyser(); an.fftSize=64;
     ac.createMediaStreamSource(stream).connect(an);
     var buf=new Uint8Array(an.frequencyBinCount);
@@ -8462,6 +8466,7 @@ function startListen(){
     document.getElementById('lstate').textContent='Listening…';
     lTimer=setTimeout(function(){if(lRec&&lRec.state==='recording') lRec.stop();},12000);
   }).catch(function(e){var n=e&&e.name; if(g!==lGen) return;
+    stopListen(); goHome();                         // SCAN LAG FIX: the listening screen is already up, so go back first
     // REVIEWER RUNS 2 (LIT-5): iOS asks for the mic once, so after Don't Allow the message says where to turn it
     // on and stays up. App builds that can open Settings (the openSettings handler) get a button for it.
     if(n==='NotAllowedError'||n==='SecurityError'||n==='PermissionDeniedError'){
