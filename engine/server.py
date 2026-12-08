@@ -7674,6 +7674,8 @@ def _cleanup(d):
         except Exception: pass
 
 
+LISTEN_BUDGET = float(os.environ.get("CRATE_LISTEN_BUDGET", "30"))
+
 def identify_mic(blob, kind):
     """/listen - name whatever the mic heard. No link, no comments, no edit hunt:
     the answer is the base song plus the measured speed, Shazam-style. The blob is
@@ -7691,10 +7693,19 @@ def identify_mic(blob, kind):
             _lq = (_REQ_QR.get() or 0) >= 1
             _scan["patient"] = lambda: _wait_for_shazam(_scan, _lq)
         loop = asyncio.new_event_loop()
+        _late = False
         try:
-            fp = loop.run_until_complete(E.fingerprint(raw))
+            # 2026-12-07: a quiet-room recording ran ~19 Shazam probes for ~50 s with 0 hits, and the
+            # phone hung up at 58% before the answer came back. A listen now gets LISTEN_BUDGET seconds,
+            # then answers no_match so the page shows Try again instead of a frozen dial.
+            fp = loop.run_until_complete(asyncio.wait_for(E.fingerprint(raw), LISTEN_BUDGET))
+        except asyncio.TimeoutError:
+            fp, _late = None, True
         finally:
             loop.close()
+        if _late:
+            return {"result": "no_match", "listen": True, "timeout": True,
+                    "secs": round(time.time() - t0, 1)}
         # 2026-11-04 sim: a quiet room sends ~19 probes, and at the measured 6.7% timeout rate one
         # stray timeout made 3 listens in 4 answer "Addify is busy" on an idle server. Busy now
         # needs real throttling, or timeouts on at least as many probes as answered.

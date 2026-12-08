@@ -5152,8 +5152,8 @@ function renderResult(d,partial){
     result.innerHTML=errCard('?', d.result==='no_match'?'We couldn’t name this one':'Couldn’t nail this one',
       // ROUND 8 (LAWYER-R8-03): only a Listen recording was listened to; a pasted or shared link's clip was read
       d.result==='no_match'
-        ? ((d.listen||(WV_MIC&&!curURL))?'We listened all the way through and couldn’t match it.':'We checked the whole clip and couldn’t match it.')+
-          ' It may be sped up, edited, or just not in our database yet.'
+        ? (d.timeout?'We couldn’t catch it clearly. Hold the phone closer to the speaker and try again.':(d.listen||(WV_MIC&&!curURL))?'We listened all the way through and couldn’t match it.':'We checked the whole clip and couldn’t match it.')+
+          (d.timeout?'':' It may be sped up, edited, or just not in our database yet.')
         : (d.note||'The clip may be muted, private, or too transformed to match.'),
       '<button class="cta" id="nm-search">Describe it instead</button>'+
       _nmBack+
