@@ -1054,11 +1054,22 @@ def _caption_song(src, cr_handle, budget=1.0):
     return CS.caption_song(list(dict.fromkeys(tags)), handles=handles)
 
 
+TT_ALWAYS_HUNT = os.environ.get("CRATE_TT_ALWAYS_HUNT", "1") != "0"
+
+
 def _edit_worthy(src, fp):
     """Only spend the slow SoundCloud/YouTube pass when the clip could BE an edit:
     an original sound, a pitched clip, or a credit that names a remix. A plain
     licensed track used straight is already exact from Shazam."""
     if src.get("is_original"):
+        return True
+    # TIKTOK HUNTS LIKE INSTAGRAM (Konnor 2026-12-09: "Everytime I scan a song on TikTok it just
+    # shows closest version and can't play it, can't find 'other version' ... It needs to be same
+    # as how IG works"). A TikTok clip on a licensed sound at 1.0x stopped at /base (KTE, North
+    # Pole: path "named" in 10-18 s), so the card had the song itself, no play row and no shelf.
+    # The hunt now runs on every TikTok clip; a plain clip keeps the original on top
+    # (_tt_plain_guard), so no slowed upload gets crowned over a clip played straight.
+    if TT_ALWAYS_HUNT and src.get("platform") == "tiktok":
         return True
     if fp and fp.get("rate", 1.0) != 1.0:
         return True
@@ -7491,7 +7502,25 @@ def _p2(ctx, on_cand=None):
         _log_done(ctx.get("key"), ctx.get("t0") or time.time(), "error")
         raise
     _fast_measure_log(ctx, r)
+    _song_preview_fill(r)
     return r
+
+
+def _song_preview_fill(r):
+    """A PLAYABLE SONG CARD (Konnor 2026-12-09, TikTok: "shows closest version and can't play
+    it"). When the hunt crowns nothing and Apple Music gave no 30 s preview (KTE by EFFXCT,
+    North Pole by prodbyCyn: no preview_url), the song card had no play button. Deezer's
+    studio preview (_deezer_studio: title and artist must agree, renditions skipped) fills it.
+    Runs after the hunt, so naming the song is never slower."""
+    try:
+        if (isinstance(r, dict) and r.get("base_song") and not r.get("preview_url")
+                and not r.get("exact")):
+            _dz = _deezer_studio(r.get("base_song"), r.get("base_artist"))
+            E.tlog("song_preview_fill", 0.0, ok=bool(_dz))
+            if _dz:
+                r["preview_url"] = _dz[0]
+    except Exception:
+        pass
 
 
 def _orig_measure_start(ctx):

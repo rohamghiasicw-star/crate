@@ -4037,6 +4037,10 @@ function confChip(c,full){
   // the engine still ranks on its version figure.
   if(m.refused==='source' && typeof m.core==='number')
     lbl=Math.round(Math.min(1,m.core)*100)+(full?'% recording match':'% recording');
+  // NO PERCENTAGES (Konnor + Roham 2026-12-09: "Whole percentage shit is wack ... exact audio
+  // scores like 40%", "either needs to be more accurate or taken out"). Taken out: only an exact
+  // match gets a chip; every other row keeps its plain-word reason (cfw) and nothing else.
+  if(!m.exact) lbl='';
   // FIX 6 (issue #15, Konnor: "Say the speed once only, in the pill"). On a card (full) the
   // speed gap leaves the note: kyks' closest card read "25% version match  Different edit · clip
   // 40% slower" under a "Slowed" pill. The word stays ("Different edit", "EQ 7.1 dB off") and the
@@ -4044,7 +4048,7 @@ function confChip(c,full){
   // ("Source recording · clip 12% slower"), the one on Kmac's Wildest Dreams reference screen.
   var why=m.why;
   if(full && m.refused!=='source') why=why.replace(/(^|\s·\s)clip \d[^·]*$/,'').trim();
-  return '<span class="cf s'+vtier(m)+'" title="'+esc(tip)+'">'+esc(lbl)+'</span>'+
+  return (lbl?'<span class="cf s'+vtier(m)+'" title="'+esc(tip)+'">'+esc(lbl)+'</span>':'')+
     (why?'<span class="cfw">'+esc(why)+'</span>':'');}
 function confRule(v){
   if(v===null||v===undefined) return '';
@@ -4276,7 +4280,7 @@ function simEdits(d){
           (c.reason?' title="'+esc(c.reason)+'"':'')+'>'+rowThumb(c)+
         '<span class="tt"><div class="nm">'+esc(c.title||'Untitled')+'</div>'+
         '<div class="mt"><span class="simtag">Similar edit</span>'+(src?srcChip(src):'')+
-          (f!==null&&f>0?'<span class="simfig mono">'+f+'%</span>':'')+'</div>'+
+          '</div>'+
         (note?'<div class="simnote">'+esc(note.charAt(0).toUpperCase()+note.slice(1))+'</div>':'')+
         '</span></a>';}).join('')+'</div></div>';}
 /* ROUND 3 (item 20): THE ROW'S PLAY CONTROL IS NOT INSIDE ITS LINK. The triangle used to be a role=button span
@@ -5560,10 +5564,9 @@ function renderResult(d,partial){
     // An upload further down that measures closer to the clip than the crown is the
     // single most useful thing this screen can say, so it outranks every other note.
     if(bf>cf)
-      return '<div class="shelfnote"><b>Worth a listen:</b> #'+(bi+2)+' measures closer to the clip ('+
-        vtxt(bm)+' vs '+vtxt(cm)+'). The crown is picked on more than this figure, so give both a listen.</div>';
+      return '<div class="shelfnote"><b>Worth a listen:</b> #'+(bi+2)+' measures closer to the clip. The crown is picked on more than this figure, so give both a listen.</div>';
     var t=tieNote(list,crown); if(t) return t;
-    return '<div class="shelfnote">Leads the next version ('+vtxt(cm)+' vs '+vtxt(bm)+').'+
+    return '<div class="shelfnote">Leads the next version.'+
       (d.decisive?' Decisive pick.':'')+'</div>';}
   /* Scores this close are a tie, and saying so is the whole product promise. It matters
      most where there is no crown at all: "mr popular" comes back with six uploads at a

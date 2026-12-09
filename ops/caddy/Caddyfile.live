@@ -69,33 +69,27 @@
 		file_server
 	}
 
-	# 2026-10-31: the page is the iPhone app's interface. A browser gets a short note with the
-	# support and legal links instead of a working copy of the app. The app's web view sends
-	# "Addify-iOS/<version>" in its user agent and never "Safari"; browsers send "Safari".
+	# 2026-12-09 (Konnor: "just need our link to show up nice when we click it"): addify.app on X,
+	# iMessage, Discord and in a browser is a landing page with a link preview card (og.png,
+	# 1200x630) and the App Store button. The page is still the iPhone app's interface: the app's
+	# web view sends "Addify-iOS/<version>" and keeps the app; every other client on / gets
+	# home.html (was: a short note for Safari only, so X's Twitterbot got the app with no card).
+	@ogfiles path /og.png /og-icon.png
+	handle @ogfiles {
+		root * /opt/addify/app/engine/pages
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
 	@browser {
 		path / /index.html /crate.html /share /manifest.webmanifest
-		header User-Agent *Safari*
 		not header User-Agent *Addify*
 	}
 	handle @browser {
-		header Content-Type "text/html; charset=utf-8"
-		header Cache-Control "no-store"
-		respond <<HTML
-			<!doctype html>
-			<html lang="en">
-			<head>
-			<meta charset="utf-8">
-			<meta name="viewport" content="width=device-width,initial-scale=1">
-			<title>Addify</title>
-			<style>body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#17141F;color:#F2F0F7;font:17px/1.5 -apple-system,system-ui,sans-serif;text-align:center;padding:24px}h1{margin:0;font-size:28px}p{margin:0;max-width:30em}a{color:#5DCAA5}</style>
-			</head>
-			<body>
-			<h1>Addify</h1>
-			<p>Addify names the song in a TikTok or Instagram clip and finds the closest version. It runs in the Addify app for iPhone.</p>
-			<p><a href="/support">Support</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
-			</body>
-			</html>
-			HTML 200
+		root * /opt/addify/app/engine/pages
+		rewrite * /home.html
+		header Cache-Control "public, max-age=300"
+		file_server
 	}
 
 	handle {
