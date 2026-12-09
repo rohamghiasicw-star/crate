@@ -74,11 +74,17 @@
 	# 1200x630) and the App Store button. The page is still the iPhone app's interface: the app's
 	# web view sends "Addify-iOS/<version>" and keeps the app; every other client on / gets
 	# home.html (was: a short note for Safari only, so X's Twitterbot got the app with no card).
-	@ogfiles path /og.png /og-icon.png
+	@ogfiles path /og.png /og-icon.png /get-qr.png /shot-home.jpg /shot-result.jpg /shot-versions.jpg
 	handle @ogfiles {
 		root * /opt/addify/app/engine/pages
 		header Cache-Control "public, max-age=3600"
 		file_server
+	}
+
+	# /get?src=<post>: every App Store button on the landing page, so the access log counts
+	# which post or button sent the download tap (Konnor: track which tweet sold).
+	handle /get {
+		redir https://apps.apple.com/app/id6815190677 302
 	}
 
 	@browser {
