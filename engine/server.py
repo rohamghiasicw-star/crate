@@ -7591,7 +7591,26 @@ def _song_preview_fill(r):
         if (isinstance(r, dict) and r.get("base_song") and not r.get("preview_url")
                 and not r.get("exact")):
             _dz = _deezer_studio(r.get("base_song"), r.get("base_artist"))
-            E.tlog("song_preview_fill", 0.0, ok=bool(_dz))
+            _via = "studio" if _dz else None
+            if not _dz:
+                # SHAZAM NAMED A RE-UPLOADER (2026-12-09, ig:DgrkakjgETt: "Danza Kuduro" by
+                # "Montana Skils", on no catalog at all: Apple 0, Deezer 0, YouTube 0). The real
+                # recording's artist is confirmed by an audio-kept row on this answer ("don omar -
+                # danza kuduro [slowed + reverb]"), so that artist's studio preview plays the song.
+                for c in (r.get("candidates") or []):
+                    if (c.get("core") or 0) < E.CORE_KEEP:
+                        continue
+                    who = (c.get("uploader") or "") + " " + (c.get("title") or "")
+                    for part in re.split(r"\s+[-|]\s+|,", c.get("title") or ""):
+                        part = part.strip()
+                        if part and not L._close(part, r.get("base_song")) and len(part) <= 40:
+                            _dz = _deezer_studio(r.get("base_song"), part)
+                            if _dz:
+                                _via = "row:" + part[:30]
+                                break
+                    if _dz:
+                        break
+            E.tlog("song_preview_fill", 0.0, ok=bool(_dz), via=_via)
             if _dz:
                 r["preview_url"] = _dz[0]
     except Exception:
