@@ -36,7 +36,7 @@ a{color:inherit}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--pur2);outline-offset:3px;border-radius:8px}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
 h1,h2,h3{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;letter-spacing:-.025em;text-wrap:balance}
-h2{font-size:clamp(30px,4.2vw,46px);line-height:1.08;font-weight:700}
+h2{font-size:clamp(28px,3.8vw,42px);line-height:1.12;font-weight:700}
 .hl{background:linear-gradient(92deg,var(--pur2),#B9A7FF 60%,var(--mint));-webkit-background-clip:text;background-clip:text;color:transparent}
 .kick{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;background:rgba(116,102,240,.12);border:1px solid rgba(154,143,255,.22);color:var(--pur3);font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase}
 .kick i{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint)}
@@ -72,7 +72,7 @@ h2{font-size:clamp(30px,4.2vw,46px);line-height:1.08;font-weight:700}
 .cta{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
 .qr{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:13px;line-height:1.35}
 .qr img{width:56px;height:56px;border-radius:8px;background:#fff;padding:3px}
-.proof{display:flex;align-items:center;gap:16px;margin-top:28px;color:var(--sub);font-size:14px;flex-wrap:wrap}
+.proof{margin:24px 0 0;color:var(--sub);font-size:15px;max-width:30em}
 .proof span{display:inline-flex;align-items:center;gap:7px}
 .proof svg{width:16px;height:16px;color:var(--mint)}
 @media (max-width:900px){.hero .wrap{grid-template-columns:1fr}.hero{padding-top:34px}.qr{display:none}}
@@ -181,7 +181,7 @@ details p{margin:0;padding:0 22px 20px;color:var(--sub);font-size:15.5px}
 .band{position:relative;margin:0 24px 80px;border-radius:32px;overflow:hidden;padding:84px 24px;text-align:center;background:radial-gradient(70% 120% at 50% 0%,#8E80FF 0%,#6B5FE0 38%,#3B2F9E 100%);isolation:isolate}
 .band::after{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(60% 70% at 50% 40%,#000,transparent);-webkit-mask-image:radial-gradient(60% 70% at 50% 40%,#000,transparent)}
 .band img.icon{width:84px;height:84px;margin:0 auto;border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.35)}
-.band h2{margin:26px auto 12px;max-width:15em;color:#fff}
+.band h2{margin:26px auto 12px;max-width:20em;color:#fff;font-size:clamp(26px,3.4vw,38px)}
 .band p{margin:0 auto 30px;color:rgba(255,255,255,.82);font-size:18px}
 .band .fine{margin:16px 0 0;color:rgba(255,255,255,.7);font-size:13.5px}
 @media (max-width:600px){.band{margin:0 14px 60px;padding:64px 20px;border-radius:26px}}
@@ -215,15 +215,12 @@ footer .copy{grid-column:1/-1;padding-top:26px;border-top:1px solid var(--line);
   <div>
     <span class="kick rv"><i></i>Song finder for TikTok and Reels</span>
     <h1 class="rv">Can't find the exact edit audio from that <span class="hl">TikTok?</span></h1>
-    <p class="lead rv">Share the TikTok or Reel into Addify and get the exact edit that's playing. Slowed, sped up, remixes, mashups and more.</p>
+    <p class="lead rv">Share the video into Addify and it finds the version that's actually playing, whether that's slowed, sped up, a remix or a mashup, then plays it for you right there.</p>
     <div class="cta rv">
       <a class="store" href="/get?src=hero" aria-label="Free download on the App Store"><svg aria-hidden="true"><use href="#apl"/></svg><span><small>Free download on the</small><b>App Store</b></span></a>
       <div class="qr"><img src="/get-qr.png" alt="QR code to download Addify">On a computer?<br>Scan with your iPhone</div>
     </div>
-    <div class="proof rv">
-      <span><svg aria-hidden="true"><use href="#ok"/></svg>5 free scans every month</span>
-      <span><svg aria-hidden="true"><use href="#ok"/></svg>TikTok and Instagram</span>
-    </div>
+    <p class="proof rv">It's a free download, and you get 5 scans a month without paying anything.</p>
   </div>
   <div class="stage" aria-hidden="true">
     <div class="iph p1"><div class="isl"></div><div class="scr"><img src="/shot-home.jpg" alt=""></div></div>
@@ -242,36 +239,36 @@ footer .copy{grid-column:1/-1;padding-top:26px;border-top:1px solid var(--line);
 <section class="sec" id="why"><div class="wrap">
   <div class="head rv">
     <span class="kick">Sound familiar?</span>
-    <h2>You heard it once.<br><span class="hl">Now you can't find it.</span></h2>
+    <h2>You finally get the song name <span class="hl">and it's still the wrong version</span></h2>
+    <p>You hear a super slowed edit on your For You page and Shazam it, and it hands you the regular song at normal speed, which sounds nothing like the video. So you check the comments, and half of them are people asking "song?" with nobody answering.</p>
   </div>
   <div class="duo">
     <div class="card bad-l rv"><span class="tag bad">If this is you</span><ul>
-      <li><svg><use href="#no"/></svg>Shazam gives you the original, not the slowed edit you actually heard</li>
-      <li><svg><use href="#no"/></svg>The comments are full of people asking "song?" and nobody answers</li>
-      <li><svg><use href="#no"/></svg>It just says "original sound" with no name on it</li>
-      <li><svg><use href="#no"/></svg>You scroll through 10 slowed uploads and none of them match</li>
+      <li><svg><use href="#no"/></svg>Shazam keeps giving you the original when the video was clearly sped up</li>
+      <li><svg><use href="#no"/></svg>You've commented "song?" on a video and never got an answer</li>
+      <li><svg><use href="#no"/></svg>The sound just says "original sound" with no name on it</li>
+      <li><svg><use href="#no"/></svg>You've searched "slowed" on YouTube and gone through ten uploads that are all a little off from the video</li>
     </ul></div>
-    <div class="card good-l rv"><span class="tag good">Imagine instead</span><ul>
-      <li><svg><use href="#ok"/></svg>Share the clip and get the exact edit that's playing</li>
-      <li><svg><use href="#ok"/></svg>Play it right there to check it's the one</li>
-      <li><svg><use href="#ok"/></svg>Every other version sits next to it: slowed, sped up, remixes, mashups</li>
-      <li><svg><use href="#ok"/></svg>One tap to Spotify, Apple Music, SoundCloud or YouTube</li>
+    <div class="card good-l rv"><span class="tag good">With Addify</span><ul>
+      <li><svg><use href="#ok"/></svg>You share the video and get the version that's actually playing in it</li>
+      <li><svg><use href="#ok"/></svg>You can hit play and hear it's the right one before you leave the app</li>
+      <li><svg><use href="#ok"/></svg>The other versions it checked are listed right under it, in case you want the slowed one instead of the sped up one</li>
+      <li><svg><use href="#ok"/></svg>One tap opens it in Spotify, Apple Music, SoundCloud or YouTube</li>
     </ul></div>
   </div>
-  <p class="bridge rv">So what's the fastest way to get <b>that exact audio</b>?</p>
 </div></section>
 
 <section class="sec alt" id="how"><div class="wrap">
   <div class="head rv">
     <span class="kick">How it works</span>
-    <h2>Share it once.<br><span class="hl">Get the exact edit.</span></h2>
-    <p>Built around the one thing you want after hearing a clip: that exact audio, not some other version of it.</p>
+    <h2>From the video to the exact audio <span class="hl">in about three taps</span></h2>
+    <p>You don't need to download anything or screen record, you just send Addify the video the same way you'd send it to a friend.</p>
   </div>
   <div class="howg" id="howg">
     <div class="steps" role="tablist" aria-label="How Addify works">
-      <button class="step on" role="tab" aria-selected="true"><div class="t"><span class="n">1</span>Share the clip into Addify</div><p>Tap share on any TikTok or Reel and pick Addify. Or paste the link, or tap Scan and let it listen.</p><div class="bar"><i></i></div></button>
-      <button class="step" role="tab" aria-selected="false"><div class="t"><span class="n">2</span>Addify names the exact edit</div><p>It hears the clip, names the song, then checks the uploads out there for the one that matches.</p><div class="bar"><i></i></div></button>
-      <button class="step" role="tab" aria-selected="false"><div class="t"><span class="n">3</span>Play it, save it, open it</div><p>Hit play to check it's the one. Every other version it checked sits right under it.</p><div class="bar"><i></i></div></button>
+      <button class="step on" role="tab" aria-selected="true"><div class="t"><span class="n">1</span>Share the video to Addify</div><p>On TikTok or Instagram, tap share and pick Addify from the list. If the song's playing out loud somewhere, you can tap Scan and let it listen instead.</p><div class="bar"><i></i></div></button>
+      <button class="step" role="tab" aria-selected="false"><div class="t"><span class="n">2</span>Addify finds the edit</div><p>It names the song first, then goes through the uploads on SoundCloud and YouTube looking for the one that matches the video, speed and all.</p><div class="bar"><i></i></div></button>
+      <button class="step" role="tab" aria-selected="false"><div class="t"><span class="n">3</span>Play it and keep it</div><p>Hit play to make sure it's the one. It saves to your Finds, and every other version it checked is sitting right under it.</p><div class="bar"><i></i></div></button>
     </div>
     <div class="howphone"><div class="iph"><div class="isl"></div><div class="scr">
       <img class="on" src="/shot-home.jpg" alt="Addify home screen with the Scan button">
@@ -284,23 +281,23 @@ footer .copy{grid-column:1/-1;padding-top:26px;border-top:1px solid var(--line);
 <section class="sec" id="features"><div class="wrap">
   <div class="head rv">
     <span class="kick">Features</span>
-    <h2>Everything you need.<br><span class="hl">Nothing you don't.</span></h2>
+    <h2>Made for the audio on your feed, <span class="hl">not the radio</span></h2>
   </div>
   <div class="fg">
-    <div class="f wide rv"><div><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2"/></svg></div><h3>The exact edit, not just the song</h3><p>Any app can name the original. Addify goes after the version that's actually playing in the clip.</p></div>
+    <div class="f wide rv"><div><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2"/></svg></div><h3>The exact edit, not just the song</h3><p>Most apps stop once they know the song name. Addify keeps going until it finds the upload that sounds like the video, whether that's super slowed, bass boosted or a mashup of two songs.</p></div>
       <div class="pills"><span class="a">Super slowed</span><span>Sped up</span><span>Reverb</span><span class="a">Bass boosted</span><span>Remix</span><span>Mashup</span><span>Original</span></div></div>
-    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></div><h3>Share from TikTok and Instagram</h3><p>Straight from the share sheet. No downloading, no screen recording.</p></div>
-    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></svg></div><h3>Play it in the app</h3><p>Check it's the right one before you go hunting anywhere else.</p></div>
-    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><h3>Tap to listen</h3><p>Song playing out loud at a party or in a store? Tap Scan and Addify hears it.</p></div>
-    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg></div><h3>Every find saved</h3><p>Everything you scan lands in Finds, so you never lose a song again. One tap to Spotify, Apple Music, SoundCloud or YouTube.</p></div>
+    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg></div><h3>Straight from TikTok and Instagram</h3><p>Share any public video into Addify, or paste the link if that's easier.</p></div>
+    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></svg></div><h3>Play it before you go anywhere</h3><p>You can check it's the right version in the app instead of opening four tabs to find out.</p></div>
+    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><h3>Tap to listen</h3><p>If a song's playing out loud at a party or in a store, tap Scan and Addify will hear it.</p></div>
+    <div class="f rv"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg></div><h3>Every find saved</h3><p>Everything you scan stays in Finds, and one tap opens it in Spotify, Apple Music, SoundCloud or YouTube.</p></div>
   </div>
 </div></section>
 
 <section class="sec alt" id="compare"><div class="wrap">
   <div class="head rv">
-    <span class="kick">Built different</span>
+    <span class="kick">Why Addify</span>
     <h2>Shazam names the song.<br><span class="hl">Addify finds the edit.</span></h2>
-    <p>Song ID apps were built to name the original release. The audio on your feed is usually an edit of it.</p>
+    <p>Song ID apps were built for the radio, so they're great at naming the original release. Most of the audio on your feed isn't the original though, it's someone's edit of it, and that's the part Addify was built to find.</p>
   </div>
   <div class="cmpw">
     <div class="card bad-l rv"><h3><span class="g"></span>Song ID apps</h3><ul>
@@ -321,7 +318,7 @@ footer .copy{grid-column:1/-1;padding-top:26px;border-top:1px solid var(--line);
 <section class="sec" id="pricing"><div class="wrap">
   <div class="head rv">
     <span class="kick">Pricing</span>
-    <h2>Start free.<br><span class="hl">Go unlimited when you're hooked.</span></h2>
+    <h2>Try it free, then go unlimited <span class="hl">if you end up using it every day</span></h2>
   </div>
   <div class="plans">
     <div class="plan rv"><h3>Free</h3><div class="amt">$0</div><p class="per">Free download</p><ul>
@@ -363,8 +360,8 @@ footer .copy{grid-column:1/-1;padding-top:26px;border-top:1px solid var(--line);
 <div class="sec" style="padding-bottom:0"></div>
 <section class="band rv">
   <img class="icon" src="/og-icon.png" alt="">
-  <h2>Stop scrolling for the audio. Get the exact edit.</h2>
-  <p>Share the clip. Addify does the rest.</p>
+  <h2>Next time a sound gets stuck in your head, you'll know exactly which version it was.</h2>
+  <p>Download Addify for free and send it the next video you can't find the audio for.</p>
   <a class="store" href="/get?src=band" aria-label="Free download on the App Store"><svg aria-hidden="true"><use href="#apl"/></svg><span><small>Free download on the</small><b>App Store</b></span></a>
   <p class="fine">5 free scans every month · iPhone</p>
 </section>
