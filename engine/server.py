@@ -8138,6 +8138,89 @@ def _edits_job(url, on_cand):
         _cleanup((ctx.get("src") or {}).get("tmp"))
 
 
+# ---------------------------------------------------------------- CRATE_CLIP_LEDGER
+# The comment-clue-song-id and adify-clip-harvester skills both end the same way: append one
+# JSON line per clip to `data/clip-ledger.jsonl` - the result, its status, the CLUES the crowd
+# gave and the LAYERS found (background / vocal / mashup) - "so the engine can learn from
+# both hits and misses", failures included, because "an unresolved clip is a case the engine
+# should learn to crack". The engine never wrote it; the skills did, by hand.
+# Off unless CRATE_CLIP_LEDGER names a file, the CRATE_TIMING pattern: a hosted server writes
+# nothing it was not told to. JSON only, no audio (hard-rules: Retention), no user or device
+# id, so a row is a fact about a public clip, not about a person.
+CLIP_LEDGER = os.environ.get("CRATE_CLIP_LEDGER") or ""
+_CLIP_LEDGER_LOCK = threading.Lock()
+
+
+def _ledger_row(url, res):
+    """-> the skills' ledger row for one finished scan, or None for an answer nothing was
+    learned from (a cache hit, a busy refusal)."""
+    res = res or {}
+    if res.get("cached") or res.get("result") in (None, "busy"):
+        return None
+    ex = res.get("exact") or {}
+    base = " - ".join(x for x in (res.get("base_song"), res.get("base_artist")) if x)
+    crown = ex.get("title") or ""
+    if res.get("result") in ("rate_limited",):
+        status = "blocked"
+    elif res.get("result") == "found" and crown:
+        status = "confirmed"          # a crown cleared verify() against the clip audio
+    elif res.get("result") == "found" and base:
+        status = "candidate"          # the song is named, no upload of the version proven
+    else:
+        status = "unresolved"
+    core, fp = ex.get("core"), ex.get("fp")
+    if status == "confirmed" and ((fp or 0) >= 0.75 or (core or 0) >= 0.95):
+        conf = "high"
+    elif status == "confirmed":
+        conf = "medium"
+    else:
+        conf = "low"
+    layers = {}
+    if base:
+        layers["background"] = base
+    voc = res.get("vocals") or {}
+    if voc.get("song"):
+        layers["vocal"] = " - ".join(x for x in (voc.get("song"), voc.get("artist")) if x)
+    songs = res.get("songs") or []
+    if res.get("mashup") or len(songs) >= 2:
+        layers["mashup"] = crown or " x ".join(s.get("song") or "" for s in songs[:2])
+    m = re.search(r"/video/(\d+)", url or "") or re.search(r"/reels?/([\w-]+)", url or "")
+    vid = m.group(1) if m else None
+    sid = res.get("sound_id") or (E._TT_MUSIC_ID.get(url) if hasattr(E, "_TT_MUSIC_ID") else None)
+    return {
+        "date": time.strftime("%Y-%m-%d"), "t": round(time.time(), 1),
+        "video_url": url, "video_id": vid, "sound_id": sid,
+        "sound_url": res.get("sound_url"), "platform": ("instagram" if "instagram." in (url or "")
+                                                        else "tiktok" if "tiktok." in (url or "")
+                                                        else None),
+        "result": (crown + (" (%s)" % ex.get("speed_label") if ex.get("speed_label") else ""))
+                  if crown else base,
+        "crown_url": ex.get("url"), "core": core, "fp": fp,
+        "status": status, "confidence": conf, "layers": layers,
+        "clues": {"caption": res.get("caption_hints") or [],
+                  "comments": res.get("comment_hints") or [],
+                  "from_sound_page": bool(res.get("hints_from_sound_page")),
+                  "comment_links": [l.get("url") for l in (res.get("comment_links") or [])
+                                    if isinstance(l, dict)][:6]},
+        "secs": res.get("secs"), "notes": (res.get("hunted") or res.get("note") or "")[:200],
+    }
+
+
+def _clip_ledger(url, res):
+    """Append the skills' ledger row. Never raises, never blocks an answer on a disk error."""
+    if not CLIP_LEDGER:
+        return
+    try:
+        row = _ledger_row((url or "").split("?")[0], res)
+        if row is None:
+            return
+        with _CLIP_LEDGER_LOCK:
+            with open(CLIP_LEDGER, "a") as f:
+                f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+    except Exception:
+        pass
+
+
 def identify(url):
     """/find - the whole thing in one shot. Kept for callers that want one response."""
     _prune_sessions()
@@ -11476,6 +11559,8 @@ class H(BaseHTTPRequestHandler):
             try:
                 _r = (job or (lambda oc: _edits_job(link, oc)))(
                     lambda row: q.put(("cand", row)))
+                if job is None:
+                    _clip_ledger(link, _r)        # CRATE_CLIP_LEDGER; a gated job writes its own
                 _scan_result_put(link.split("?")[0], _sid, _r)   # before done: a fallback racing it finds it
                 q.put(("done", _r))
             except Exception as e:
@@ -12002,6 +12087,8 @@ class H(BaseHTTPRequestHandler):
         res = None
         try:
             res = fn(link)
+            if u.path in ("/find", "/edits"):
+                _clip_ledger(link, res)           # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
             if _ph is not None and isinstance(res, dict) and (_ph.n.get("matched") or 0) > 0:
                 # the phone named the song: mark the parked session and the answer so the
                 # shared caches wait for the server's audio check (_phone_unconfirmed)
@@ -12114,6 +12201,7 @@ class H(BaseHTTPRequestHandler):
                 res = identify(link)
             except Exception as e:
                 res = {"result": "error", "error": str(e)[:200]}
+            _clip_ledger(link, res)               # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
         finally:
             E.SCAN_TALLY.reset(ttok)
             _budget_log(key, "find", _ftally, _FS.SCAN.get() if _FS.PACE else None)
@@ -12217,6 +12305,7 @@ class H(BaseHTTPRequestHandler):
                     E.tlog("hunt_slow_uncached", time.time() - t_h0, url=key,
                            downloads=facts["downloads"], killed=facts["killed"])
                     _unstore(key, res, sid)
+                _clip_ledger(link, res)           # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
                 return res
             except Exception as e:
                 res = {"result": "error", "error": str(e)[:200]}
