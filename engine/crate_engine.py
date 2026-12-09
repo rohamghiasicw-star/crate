@@ -9389,10 +9389,11 @@ SLIDE_RESERVE = int(os.environ.get("CRATE_SLIDE_RESERVE", 2))
 SLIDE_START = 8.0                       # the head (0-20 s, verify slides 4 s more) is read already
 SLIDE_SPAN = float(os.environ.get("CRATE_SLIDE_SPAN", 200.0))
 SLIDE_FETCH_TIMEOUT = float(os.environ.get("CRATE_SLIDE_FETCH_TIMEOUT", 10.0))
+SLIDE_JOIN_WAIT = float(os.environ.get("CRATE_SLIDE_JOIN_WAIT", 4.0))   # ranking pass, at most
 # a row read only because its title names the song must show SOME head evidence: Mac lab
 # 2026-12-10, International Love, the four title-only reads went to heads at fp 0.523-0.582 /
 # core 0.00-0.21 (8-9 s fetches each, none aligned) while the right upload's head read fp 0.588
-SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.56))
+SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.58))
 
 
 def _fp_slide(a, b):
@@ -9708,6 +9709,9 @@ class _SeekRun(object):
             if not self.slide["words"]:
                 self.slide = None
         self.slides = 0             # SLIDE: whole-upload reads started
+        self._sx = None             # SLIDE: the reads' own executor (async, see slide_rescore)
+        self.slide_waited = None
+        self.slide_late = 0
         self.slid_adopted = 0
         self.settled = False        # SLIDE: a committed head settled the clip (recall_settles)
         self.fetches = 0
@@ -9731,8 +9735,11 @@ class _SeekRun(object):
         with self.lock:
             self.closed = True
             ex, self._ex = self._ex, None
+            sx, self._sx = self._sx, None
         if ex is not None:
             ex.shutdown(wait=False)
+        if sx is not None:
+            sx.shutdown(wait=False, cancel_futures=True)
 
     def section_plan(self, c, e, clip_ctx):
         """Where to fetch, before any download: -> dict or a skip reason (str).
@@ -10128,9 +10135,24 @@ class _SeekRun(object):
             return None
         with self.lock:
             lim = SLIDE_MAX if b_hit else max(0, SLIDE_MAX - SLIDE_RESERVE)
-            if self.slides >= lim:
+            if self.slides >= lim or self.closed:
                 return None
             self.slides += 1
+            # ASYNC (2026-12-10, test box): run on the run's own executor so the read never holds
+            # the download batch (kyks: 5 reads took wave 1 from 11.6 s to 20.9 s). The ranking
+            # pass joins it (slide_join, SLIDE_JOIN_WAIT at most) before seek_settle.
+            if self._sx is None:
+                self._sx = ThreadPoolExecutor(max_workers=max(1, SLIDE_MAX),
+                                              thread_name_prefix="slide")
+            snap = {k: c.get(k) for k in ("url", "title", "duration")}
+            fut = self._sx.submit(self._slide_read, snap, dict(v), clip_audio, clip_ctx, tmp,
+                                  idx, bud, b_hit, dict(out))
+        return {"pending": fut, "entry": sl["tkey"], "slide": True}
+
+    def _slide_read(self, c, v, clip_audio, clip_ctx, tmp, idx, bud, b_hit, out):
+        """The whole-upload read itself (slide_rescore's job). -> rescore()'s dict."""
+        sl = self.slide
+        hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
         t0 = time.time()
         info = {"url": (c.get("url") or "")[:120], "slide": True, "why": "near" if b_hit else "title",
                 "head_core": round(hc, 4), "head_fp": round(hf, 4),
@@ -10242,7 +10264,49 @@ class _SeekRun(object):
                     except OSError:
                         pass
             info["meas"] = out["meas"]
+            if self.closed and keep:
+                try:
+                    os.remove(keep)             # RETENTION: the hunt ended while it read
+                except OSError:
+                    pass
+                out["adopt"] = False
+                info["late"] = True
             tlog("seek_slide", time.time() - t0, **info)
+
+    def slide_join(self, rows, hb=None):
+        """The ranking pass: wait at most SLIDE_JOIN_WAIT (never past a live hunt cap) for the
+        reads still running, then hand every finished one to its row as a _seek reading (state
+        "head", so seek_settle decides). A read still running is left to close()."""
+        pend = [c for c in rows if c.get("_slide_fut") is not None]
+        if not pend:
+            return 0
+        futs = [c["_slide_fut"] for c in pend if not c["_slide_fut"].done()]
+        wait = SLIDE_JOIN_WAIT
+        if hb is not None:
+            rem = hb.remaining()
+            wait = 0.0 if hb.dead else (wait if rem is None else min(wait, rem))
+        _t = time.time()
+        if futs and wait > 0:
+            concurrent.futures.wait(futs, timeout=wait)
+        self.slide_waited = round(time.time() - _t, 2)
+        n = 0
+        for c in pend:
+            f = c.pop("_slide_fut")
+            head = c.pop("_slide_head", None)
+            if not f.done() or head is None:
+                self.slide_late += 1
+                continue
+            try:
+                sk = f.result()
+            except Exception:
+                sk = None
+            if not sk:
+                continue
+            c["_seek"] = {"entry": sk["entry"], "meas": sk["meas"], "head_ok": sk["head_ok"],
+                          "mix": False, "head": head, "sec": (sk if sk.get("adopt") else None),
+                          "state": "head", "slide": True}
+            n += 1
+        return n
 
 
 def _slide_fetch(url, dst, st, span, timeout, abort, info):
@@ -11077,7 +11141,10 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                          slope_delta=v.get("slope_delta"), clip_slope=v.get("clip_slope"),
                          cand_slope=v.get("cand_slope"),
                          clip_tilt=v["clip_tilt"], cand_tilt=v["cand_tilt"])
-                if _sk is not None:         # CRATE_SEEK_MOFF v2: both readings travel
+                if _sk is not None and _sk.get("pending") is not None:
+                    # CRATE_SEEK_SLIDE: the read runs on; slide_join hands it over at ranking
+                    c["_slide_fut"], c["_slide_head"] = _sk["pending"], _sk_head
+                elif _sk is not None:       # CRATE_SEEK_MOFF v2: both readings travel
                     if _sk.get("adopt"):
                         c.update(_sk["row"])
                     c["_seek"] = {"entry": _sk["entry"], "meas": _sk["meas"],
@@ -12393,7 +12460,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                        "same", "vspeed", "bass_delta", "lag", "clip_tilt", "cand_tilt",
                        "slope_delta", "clip_slope", "cand_slope", "_done",
                        # CRATE_SEEK_MOFF v2 (only ever present with the flag on)
-                       "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide")
+                       "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide",
+                       "_slide_fut", "_slide_head")
         for fc in _fast_carry:
             hit = _by_fast.get(fc["url"])
             if hit is None:
@@ -12952,7 +13020,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                       "cand_tilt", "clip_reverb", "cand_reverb", "reverb_delta",
                       "clip_slope", "cand_slope", "slope_delta",
                       # CRATE_SEEK_MOFF v2: a stripped row must not come back via seek_settle
-                      "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide"):
+                      "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide",
+                       "_slide_fut", "_slide_head"):
                 c.pop(k, None)
             stripped += 1
     n += n2
@@ -13308,6 +13377,14 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             pass
 
     if SEEK_MOFF:
+        _skr = _seek_run()
+        if _skr is not None and _skr.slide is not None:
+            try:
+                _sj = _skr.slide_join(cands, _hb)       # CRATE_SEEK_SLIDE: the async reads
+                tlog("slide_join", 0.0, joined=_sj, waited=_skr.slide_waited,
+                     late=_skr.slide_late)
+            except Exception as e:
+                tlog("slide_join", 0.0, error=type(e).__name__)
         seek_settle(cands, "rank")          # CRATE_SEEK_MOFF v2: aligned against aligned
     # ---- CRATE_DIR_ALIGN (similar edits only, see DIR_ALIGN): the readings the lane finished go
     # to result["similar_edits"], a separate list nothing below reads; the lane is closed here

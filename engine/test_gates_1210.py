@@ -127,6 +127,30 @@ class SlidePlan(unittest.TestCase):
                                             "/t", 0))
 
 
+class SlideJoin(unittest.TestCase):
+    def test_join_hands_finished_reads_to_rows_and_skips_running_ones(self):
+        import concurrent.futures as cf
+        run = E._SeekRun(E.seek_plan({"title": "Struct", "rate": 0.8}, []))
+        done, running = cf.Future(), cf.Future()
+        done.set_result({"entry": "struct", "meas": "section", "head_ok": False, "adopt": True,
+                         "fp": 0.81, "v": {}, "path": "/x", "row": {}})
+        a = {"url": "a", "_slide_fut": done, "_slide_head": {"v": {}, "path": "/h"}}
+        b = {"url": "b", "_slide_fut": running, "_slide_head": {"v": {}, "path": "/h"}}
+        old = E.SLIDE_JOIN_WAIT
+        E.SLIDE_JOIN_WAIT = 0.2
+        try:
+            t0 = time.time()
+            self.assertEqual(run.slide_join([a, b]), 1)
+            self.assertLess(time.time() - t0, 1.0)
+        finally:
+            E.SLIDE_JOIN_WAIT = old
+        self.assertEqual(a["_seek"]["state"], "head")
+        self.assertTrue(a["_seek"]["sec"]["adopt"])
+        self.assertNotIn("_seek", b)
+        self.assertNotIn("_slide_fut", b)
+        self.assertEqual(run.slide_late, 1)
+
+
 class SlideSettle(unittest.TestCase):
     def _row(self, title, head_fp, sec_fp=None, head_ok=False):
         hv = {"fp": head_fp, "core": 0.9 if head_ok else 0.45, "spectral": 0.5, "arr": 0.3,
