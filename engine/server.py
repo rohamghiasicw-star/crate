@@ -15,7 +15,7 @@ local server, which does the whole job:
 
 Run:  python3 server.py            # -> http://127.0.0.1:8788
 """
-import asyncio, json, math, os, queue, re, tempfile, threading, time, unicodedata, uuid
+import asyncio, json, math, os, queue, re, sys, tempfile, threading, time, unicodedata, uuid
 import contextvars
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -3245,6 +3245,30 @@ LYRIC_MAX_Q = 3          # Genius lyric searches per clip, from the optional bud
 LYRIC_MIN_RUN = 5        # consecutive words a window must share with Genius's excerpt
 LYRIC_VOTES = 2          # separate windows that must name the same song
 LYRIC_JOIN = 6.0         # most the finished hunt ever waits on this lane
+# LYRIC STT EARLY (speed 2026-12-09, ~/crate-speedlab). In "after" mode the no-crown lane runs on
+# nearly every hunt (live tlog 2026-12-03..09: lyric_nocrown on 84 of 95 hunts), and it used to
+# START after every crown decision, so the whole whisper pass sat on the end of the scan: live
+# lyric_lane wait median 3.38 s, p90 6.00 s (the LYRIC_JOIN cap), stt median 3.3 s on the 4-vCPU
+# box (0.3-0.6 s on the Mac, which is why no lab saw it). The transcript depends only on the clip
+# audio, so it now starts with the hunt (on Linux at a lower CPU priority, like the recall lane's
+# jobs, so it takes what the hunt leaves idle) and the lane at the end reads it. Same audio, same
+# whisper command, same lines: the Genius vote and everything after it are unchanged.
+LYRIC_STT_EARLY = os.environ.get("CRATE_LYRIC_STT_EARLY", "1").strip() != "0"
+LYRIC_STT_NICE = 10
+
+
+def _lyric_stt_early(audio):
+    """-> (lines, stt seconds): _lyric_transcript on its own thread, started with the hunt."""
+    if sys.platform.startswith("linux") and LYRIC_STT_NICE > 0:
+        try:                     # per thread on Linux; whisper and ffmpeg inherit it
+            tid = threading.get_native_id()
+            os.setpriority(os.PRIO_PROCESS, tid,
+                           min(19, os.getpriority(os.PRIO_PROCESS, tid) + LYRIC_STT_NICE))
+        except Exception:
+            pass
+    t = time.time()
+    lines = _lyric_transcript(audio)
+    return lines, round(time.time() - t, 2)
 _LYRIC_STOP = {"the", "and", "you", "that", "this", "with", "for", "are", "but", "its",
                "was", "she", "her", "him", "his", "they", "them", "what", "dont", "yea",
                "yeah", "have", "from", "all"}
@@ -3345,7 +3369,7 @@ def _lyric_cands(win, hits):
     return out
 
 
-def _lyric_vocals(audio, known):
+def _lyric_vocals(audio, known, stt_fut=None):
     """-> {"song", "artist", "heard", ...} for a song the clip's WORDS name that is not
     one of `known` (the titles already on screen), or {"none": why}.
 
@@ -3363,9 +3387,13 @@ def _lyric_vocals(audio, known):
     outranked Drake once. And if ANY song two windows agree on is already on screen, the
     words are that song: a quote that outranks it (a freestyle over the same verse) must
     not become a second row."""
-    t = time.time()
-    wins = _lyric_windows(_lyric_transcript(audio))[:LYRIC_MAX_Q]
-    stt = round(time.time() - t, 2)
+    if stt_fut is not None:           # LYRIC STT EARLY: started with the hunt (same lines)
+        _lines, stt = stt_fut.result()  # the caller's LYRIC_JOIN cap bounds this wait
+        wins = _lyric_windows(_lines)[:LYRIC_MAX_Q]
+    else:
+        t = time.time()
+        wins = _lyric_windows(_lyric_transcript(audio))[:LYRIC_MAX_Q]
+        stt = round(time.time() - t, 2)
     if len(wins) < LYRIC_VOTES:
         return {"none": "no words heard" if not wins else "one window only", "stt": stt}
     if not _s_genius_budget(len(wins)):
@@ -6325,6 +6353,18 @@ def _phase2(ctx, on_cand=None):
         _lyric_ex = ThreadPoolExecutor(max_workers=1)
         _lyric_fut = _lyric_ex.submit(_lyric_vocals, src["audio"], _lyric_known)
         _lyric_ex.shutdown(wait=False)
+    # LYRIC STT EARLY: the no-crown lane's transcript (its "after" mode runs it on every hunt that
+    # names a song), started now so it is ready when the lane asks at the end.
+    _lyric_stt = None
+    if (_lyric_fut is None and LYRIC_STT_EARLY and LYRIC_NOCROWN and LYRIC_AFTER and fp
+            and base_title and src.get("audio") and os.path.exists(src["audio"])
+            and os.path.exists(WHISPER_BIN) and os.path.exists(WHISPER_MODEL)):
+        try:
+            _lyric_stt_ex = ThreadPoolExecutor(max_workers=1)
+            _lyric_stt = _lyric_stt_ex.submit(_lyric_stt_early, src["audio"])
+            _lyric_stt_ex.shutdown(wait=False)
+        except Exception:
+            _lyric_stt = None
     # THE EDIT HUNT REPORTS ITSELF TOO. Phase 1 got real milestones; without the same
     # here the bar climbs to the song, then parks in the 60s for the 20-60s the hunt
     # takes and only jumps when a candidate happens to verify. Each candidate CHECKED
@@ -7396,9 +7436,9 @@ def _phase2(ctx, on_cand=None):
             if exact and exact.get("title"):
                 _lyric_known.append(exact["title"])      # "after": the crown's own song is known
             _lyric_ex = ThreadPoolExecutor(max_workers=1)
-            _lyric_fut = _lyric_ex.submit(_lyric_vocals, src["audio"], _lyric_known)
+            _lyric_fut = _lyric_ex.submit(_lyric_vocals, src["audio"], _lyric_known, _lyric_stt)
             _lyric_ex.shutdown(wait=False)
-            E.tlog("lyric_nocrown", 0.0)
+            E.tlog("lyric_nocrown", 0.0, early=_lyric_stt is not None)
 
         # VOCALS FROM THE LYRICS, collected only now: every crown decision above is final,
         # so this can add a row to the mix and nothing else. A crown whose own title
