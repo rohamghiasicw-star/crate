@@ -3961,6 +3961,9 @@ def _get_source_impl(url, defer_crosscheck, tmp):
         return {"platform": "instagram", "audio": audio,
                 "credit_title": mus.get("title"), "credit_author": mus.get("artist"),
                 "is_original": bool(mus.get("is_original")),
+                # logged-out Instagram sent no music info at all (ig._embed_music): unknown, so
+                # server._edit_worthy hunts instead of reading it as a plain licensed track
+                "credit_withheld": bool(mus.get("withheld")),
                 # the audio IS the credited music asset (no video): server.py lets the credit
                 # name the song over a disagreeing Shazam row (credit_asset)
                 "credit_is_audio": not r.get("video_url") and bool(r.get("audio_url")),
@@ -7468,6 +7471,12 @@ RECALL_LANE = _speed_flag("CRATE_RECALL_LANE", True)
 RECALL_LEN_DL, RECALL_TOP_DL, RECALL_TOP_MIN = 2, 2, 2
 RECALL_DL_SECS = 30          # a lane row's fetch: verify() still reads its first 20 s (eq_aligned)
 RECALL_JOIN_WAIT = 4.0       # the ranking pass waits at most this for a lane row still running
+# LANDED GRACE (2026-12-10, reel DeNnAkcs2_Y): a lane row whose download has LANDED is only its
+# verify() away from a score (~0.3-1 s). The join never waited for mashup-lane rows (FIX 7), so
+# rafly-maudy "Ransom (edit)" (core 1.000, fp 0.809), downloaded 19.68 s into a lane the join
+# closed at 20.11 s, finished verifying at 20.74 s and was dropped; the scan crowned nothing.
+# A row still downloading is never waited for (kelthraxx's mashup rows held the old join 4 s).
+RECALL_LANDED_WAIT = float(os.environ.get("CRATE_RECALL_LANDED_WAIT", 2.0))
 RECALL_NICE = 15             # how much lower a lane job's CPU priority is (Linux; see _RecallLane)
 EQ_ALIGN_MIN = 5.0           # eq_aligned needs this much clip and upload side by side
 
@@ -7865,6 +7874,8 @@ class _RecallLane(object):
         self.waited = None
         self.stopped_at = None          # seconds after start a settling row stopped the lane
         self.info = {}                  # url -> what the job saw, for the tlog row
+        self.landed = set()             # urls whose download landed (verify still to finish)
+        self.landed_waited = None       # LANDED GRACE: seconds the join gave landed rows
 
     @property
     def dead(self):
@@ -7963,6 +7974,8 @@ class _RecallLane(object):
             self._drop(dst)
             inf["ok"] = False
             return None
+        with self.lock:
+            self.landed.add(snap.get("url"))     # LANDED GRACE: only verify() left
         v = _verify.verify(self.clip_audio, got, clip_ctx=self.clip_ctx)
         try:
             _sp = _log_spec(_load(got, 20))     # _spec_of on the same 20 s a head row reads
@@ -8003,6 +8016,21 @@ class _RecallLane(object):
         if pending and wait > 0:
             concurrent.futures.wait(pending, timeout=wait)
         self.waited = round(time.time() - _t, 2)
+        # LANDED GRACE: any row (mashup-lane rows included) whose download has landed but whose
+        # verify is still running gets at most RECALL_LANDED_WAIT more, never past a live cap
+        if RECALL_LANDED_WAIT > 0 and not (hb is not None and hb.dead):
+            with self.lock:
+                landed = set(self.landed)
+            late = [f for _c, f in futs if not f.done() and _c.get("url") in landed]
+            if late:
+                lw = RECALL_LANDED_WAIT
+                if hb is not None:
+                    rem = hb.remaining()
+                    lw = lw if rem is None else min(lw, max(0.0, rem))
+                _t2 = time.time()
+                if lw > 0:
+                    concurrent.futures.wait(late, timeout=lw)
+                self.landed_waited = round(time.time() - _t2, 2)
         out = []
         for c, f in futs:
             if f.done() and not f.cancelled():
@@ -9320,6 +9348,29 @@ SEEK_CLIP_WIN = (-2.0, -5.0, 1.0)       # clip offsets vs the song's start in th
 SEEK_EARLY_FP = 0.80                    # a window this aligned ends the section's search
 SEEK_SLIDE_MIN = 0.62                   # the section's best fp slide must at least reach this
 _FP_DT = 4096.0 / 3.0 / 11025.0         # seconds per chromaprint item (0.1238; 172 per 24 s)
+# CRATE_SEEK_SLIDE (2026-12-10, gates-2026-12-10). The section read above needs Shazam's track
+# offset, and shazamio answered none on the owner's X'd Instagram clips, so their right uploads
+# were scored on the first 20 s only and lost: STRUCT DgeYUDgxsKk (phonkspeciallist "super slowed
+# + reverb", head core 0.479 < CORE_KEEP, fp 0.820 at 1:30 vs reversed 0.621), IMPULSIVE
+# DfsEBXwBWaQ (head core 0.448, fp 0.965 at 0:57 vs 0.609), International Love Dd_-YMDu1v4 (fp
+# 0.830 at 2:24 vs 0.595), HIGHEST IN THE ROOM DewW-59tQD9 (fp 0.977 at 1:00 vs 0.646). When the
+# song Shazam named has no placed entry, a row that is a NEAR MISS on its head (SLIDE_CORE_LO <=
+# core < CORE_KEEP) or whose title names that song gets one read across the whole upload: one
+# bounded fetch (<= SLIDE_SPAN s), the clip's chromaprint slid across it at a few speed
+# hypotheses (the head's own reading, the whole fetch's spectral reading, Shazam's rate, 1.0),
+# verify() once on the window found. Adopted under exactly the section read's bar (fp >=
+# SEEK_FP_OK, core >= CORE_EDIT, fp beats the head by SEEK_FP_GAIN, fp beats the same window
+# time-reversed by SEEK_REV_GAP) and then settled by seek_settle, where it must also beat every
+# head-matched row of the song by SEEK_PLAIN_NOISE. Bounded: at most SLIDE_MAX reads a scan
+# (SLIDE_RESERVE of them only for near misses), none once a head has settled the clip, none on
+# a head that already matched, none on a mashup. CRATE_SEEK_SLIDE=0 turns it off.
+SEEK_SLIDE = _speed_flag("CRATE_SEEK_SLIDE", True)
+SLIDE_CORE_LO = float(os.environ.get("CRATE_SLIDE_CORE_LO", 0.40))
+SLIDE_MAX = int(os.environ.get("CRATE_SLIDE_MAX", 6))
+SLIDE_RESERVE = int(os.environ.get("CRATE_SLIDE_RESERVE", 2))
+SLIDE_START = 8.0                       # the head (0-20 s, verify slides 4 s more) is read already
+SLIDE_SPAN = float(os.environ.get("CRATE_SLIDE_SPAN", 200.0))
+SLIDE_FETCH_TIMEOUT = float(os.environ.get("CRATE_SLIDE_FETCH_TIMEOUT", 12.0))
 
 
 def _fp_slide(a, b):
@@ -9404,8 +9455,12 @@ def seek_plan(fp, hits):
     hoodtrap: four different places), the clip is not one contiguous section of that song -
     a flip, a loop or a remix - so the source recording cannot be the exact version and a
     section of it would only match part of the clip. Junk answers never count."""
-    if not SEEK_MOFF or not hits:
+    if not SEEK_MOFF:
         return None
+    slide = _slide_info(fp)
+    if not hits:
+        return ({"entries": [], "cut": [], "mashup": bool((fp or {}).get("mashup")),
+                 "slide": slide} if slide else None)
     by = {}
     for h in hits:
         if h.get("junk"):
@@ -9452,14 +9507,35 @@ def seek_plan(fp, hits):
                      "s": round(float(statistics.median([b["s"] for b in best])), 4),
                      "n": len(best)})
     if not ents and not cut_t:
-        return None
+        return ({"entries": [], "cut": [], "mashup": bool((fp or {}).get("mashup")),
+                 "slide": slide} if slide else None)
     named = _title_key((fp or {}).get("title"))
     # one answer is enough for the song the scan named; any other song needs two
     ents = [e for e in ents if e["tkey"] == named or e["n"] >= 2]
     ents.sort(key=lambda e: (0 if e["tkey"] == named else 1, -e["n"]))
     # v2: whether Shazam itself heard a mashup on this clip (annotate_mashup's tier 2 found a
     # second song with support). Only then may a mashup upload's section count (seek_settle).
-    return {"entries": ents[:3], "cut": cut_t[:3], "mashup": bool((fp or {}).get("mashup"))}
+    # CRATE_SEEK_SLIDE: only for a named song with no placed entry, and never on a cut clip
+    if slide and (any(e["tkey"] == slide["tkey"] for e in ents)
+                  or any(_title_key(t) == slide["tkey"] for t in cut_t)):
+        slide = None
+    return {"entries": ents[:3], "cut": cut_t[:3], "mashup": bool((fp or {}).get("mashup")),
+            "slide": slide}
+
+
+def _slide_info(fp):
+    """CRATE_SEEK_SLIDE: the song Shazam named, for the whole-upload read. -> dict or None."""
+    if not (SEEK_MOFF and SEEK_SLIDE):
+        return None
+    t = (fp or {}).get("title")
+    if not t or not _seek_words(t):
+        return None
+    try:
+        r = float((fp or {}).get("rate") or 1.0)
+        sp = 1.0 / r if r > 0 else 1.0
+    except (TypeError, ValueError):
+        sp = 1.0
+    return {"title": t[:120], "tkey": _title_key(t), "s": round(sp, 4)}
 
 
 def seek_plan_arm(plan):
@@ -9602,6 +9678,16 @@ class _SeekRun(object):
                 self.entries.append(e)
         self.lock = threading.Lock()
         self.mashup = bool((plan or {}).get("mashup"))    # v2: Shazam heard a mashup here
+        # CRATE_SEEK_SLIDE: the named song with no placed entry (None = no whole-upload reads)
+        self.slide = None
+        _sl = (plan or {}).get("slide")
+        if SEEK_SLIDE and _sl and _sl.get("tkey"):
+            self.slide = dict(_sl, words=_seek_words(_sl.get("title")))
+            if not self.slide["words"]:
+                self.slide = None
+        self.slides = 0             # SLIDE: whole-upload reads started
+        self.slid_adopted = 0
+        self.settled = False        # SLIDE: a committed head settled the clip (recall_settles)
         self.fetches = 0
         self.tried = 0
         self.adopted = 0
@@ -9800,6 +9886,8 @@ class _SeekRun(object):
         head_ok = hc >= CORE_EDIT and hf >= SEEK_FP_OK
         e = self.entry_for(c.get("title"))
         if e is None:
+            if self.slide is not None:
+                return self.slide_rescore(c, v, clip_audio, clip_ctx, tmp, idx, bud)
             return None
         m0, s = float(e["m0"]), float(e["s"])
         if -SEEK_MIN_LEAD < m0 < SEEK_MIN_AT:
@@ -9990,6 +10078,150 @@ class _SeekRun(object):
             tlog("seek_moff", time.time() - t0, **info)
 
 
+    def _names_slide(self, title):
+        """The candidate's title names the song Shazam named (entry_for's word rule)."""
+        words = _seek_words(title, strip_tags=False)
+        n = len(self.slide["words"])
+        return len(self.slide["words"] & words) >= (n if n <= 2 else n - 1)
+
+    def slide_rescore(self, c, v, clip_audio, clip_ctx, tmp, idx, bud=None):
+        """CRATE_SEEK_SLIDE: the whole-upload read for a row of a song with no placed entry.
+        -> None (not read, not in the group) or rescore()'s dict (entry = the named song)."""
+        sl = self.slide
+        hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
+        title = c.get("title") or ""
+        a_hit = self._names_slide(title)
+        b_hit = SLIDE_CORE_LO <= hc < CORE_KEEP
+        if not (a_hit or b_hit) or _seek_is_mix(c):
+            return None
+        out = {"entry": sl["tkey"], "meas": "unmeasured", "adopt": False, "mix": False,
+               "head_ok": False, "alt": None, "slide": True}
+        if hc >= CORE_EDIT and hf >= SEEK_FP_OK:
+            # a head that already matched is its own aligned reading: it stays in the group so
+            # a slid row has to beat it (seek_settle), and costs nothing
+            out.update(meas="head", head_ok=True, head_fp=hf)
+            return out
+        if self.settled or self.closed or clip_ctx is None or clip_ctx.get("fp") is None:
+            return None
+        with self.lock:
+            lim = SLIDE_MAX if b_hit else max(0, SLIDE_MAX - SLIDE_RESERVE)
+            if self.slides >= lim:
+                return None
+            self.slides += 1
+        t0 = time.time()
+        info = {"url": (c.get("url") or "")[:120], "slide": True, "why": "near" if b_hit else "title",
+                "head_core": round(hc, 4), "head_fp": round(hf, 4),
+                "head_speed": v.get("speed"), "s": sl.get("s")}
+        paths = []
+        keep = None
+        try:
+            dur = _dur_s(c)
+            st = SLIDE_START
+            span = SLIDE_SPAN if not dur else min(SLIDE_SPAN, dur - st)
+            if span < 12:
+                info["skip"] = "short"
+                out["meas"] = "short"
+                return out
+            sec = os.path.join(tmp, "sl%d.wav" % idx)
+            paths.append(sec)
+            _tf = time.time()
+            got = dl_section(c["url"], sec, st, span, timeout=SLIDE_FETCH_TIMEOUT, abort=bud)
+            info["fetch"] = round(time.time() - _tf, 3)
+            if not got or (bud is not None and bud.dead) or self.closed:
+                info["skip"] = "fetch"
+                return out
+            xs = _verify._decode(got, span + 2)
+            if xs is None or xs.size < 12 * _verify.SR:
+                info["skip"] = "short decode"
+                return out
+            # speed hypotheses: clip speed against THIS upload
+            hyps = []
+            if (v.get("speed_conf") or 0) >= 0.10 and v.get("speed"):
+                hyps.append((float(v["speed"]), "head"))
+            try:
+                ws, wc = _verify._speed_xcorr(clip_ctx["s"], _verify._avg_logspec(xs))
+                if wc >= 0.10:
+                    hyps.append((float(ws), "whole"))
+            except Exception:
+                pass
+            hyps += [(float(sl.get("s") or 1.0), "shazam"), (1.0, "copy")]
+            uniq = []
+            for vh, tag in hyps:
+                if 0.5 <= vh <= 2.0 and all(abs(np.log2(vh / u[0])) > 0.015 for u in uniq):
+                    uniq.append((vh, tag))
+            info["hyps"] = [(round(a, 4), b) for a, b in uniq]
+            loc = None                       # (slide fp, section s of clip t=0, vh, tag)
+            for vh, tag in uniq:
+                ys = _verify._resample_by(xs, vh)
+                wq = os.path.join(tmp, "sl%d_%s.wav" % (idx, tag))
+                paths.append(wq)
+                _verify._write_wav(ys, wq)
+                fq = _verify._fp_raw(wq, length=int(len(ys) / _verify.SR) + 2)
+                try:
+                    os.remove(wq)
+                except OSError:
+                    pass
+                sc, off = _fp_slide(clip_ctx["fp"], fq)
+                if off is not None and (loc is None or sc > loc[0]):
+                    loc = (sc, off * _FP_DT * vh, vh, tag)
+                if loc is not None and loc[0] >= SEEK_EARLY_FP:
+                    break
+            if loc is None:
+                info["skip"] = "no fp"
+                return out
+            info.update(slide_fp=round(loc[0], 4), at=round(st + loc[1], 2), hyp=loc[3],
+                        vh=round(loc[2], 4))
+            if loc[0] < SEEK_SLIDE_MIN:
+                info["skip"] = "no alignment"
+                out["meas"] = "absent"
+                return out
+            lc = min(24.0, self.clip_dur(clip_audio) or 24.0)
+            wl = 20.0 / loc[2]
+            woff = max(0.0, loc[1] + (lc - wl) / 2.0 * loc[2])
+            w = os.path.join(tmp, "sl%d_w.wav" % idx)
+            paths.append(w)
+            cut(got, w, woff, 1.0, span=20)
+            vv = _verify.verify(clip_audio, w, 20, clip_ctx=clip_ctx)
+            bf, bc = float(vv.get("fp") or 0), float(vv.get("core") or 0)
+            out["meas"] = "section"
+            out["sec_fp"] = bf
+            info.update(fp=round(bf, 4), core=round(bc, 4), cand_at=round(st + woff, 2),
+                        speed=vv.get("speed"))
+            ok = bf >= SEEK_FP_OK and bc >= CORE_EDIT and bf >= hf + SEEK_FP_GAIN
+            if ok:
+                rf = self._reversed_fp(w, clip_audio, clip_ctx, tmp, idx)
+                info["rev_fp"] = None if rf is None else round(rf, 4)
+                ok = rf is not None and bf - rf >= SEEK_REV_GAP
+                if not ok:
+                    with self.lock:
+                        self.rev_refused += 1
+            info["adopted"] = bool(ok)
+            if not ok:
+                return out
+            keep = w
+            row = {"seek_at": round(st + woff, 2), "seek_clip_at": None,
+                   "core_head": round(hc, 4), "fp_head": round(hf, 4), "seek_slide": True}
+            out.update(adopt=True, v=vv, path=w, row=row, fp=bf, core=bc)
+            with self.lock:
+                self.slid_adopted += 1
+            return out
+        except Exception as ex:
+            info["error"] = type(ex).__name__
+            out["meas"] = "unmeasured"
+            out["adopt"] = False
+            keep = None
+            return out
+        finally:
+            for x in paths:
+                if x != keep:
+                    try:
+                        os.remove(x)
+                    except OSError:
+                        pass
+            info["meas"] = out["meas"]
+            tlog("seek_slide", time.time() - t0, **info)
+
+
 _SEEK_MIX = re.compile(r"\b(mash ?up|megamix|medley|vs\.?|versus)\b", re.I)
 
 
@@ -10071,6 +10303,17 @@ def seek_settle(rows, where=""):
             want[id(c)] = use
             f = (sk["sec"]["fp"] if use else float(sk["head"]["v"].get("fp") or 0.0))
             plain_best = max(plain_best, f)
+        # CRATE_SEEK_SLIDE: a whole-upload read is searched over far more offsets than a head,
+        # so in a slide group it is used only when it beats every head-matched row by more
+        # than SEEK_PLAIN_NOISE
+        _hok = [float(c["_seek"]["head"]["v"].get("fp") or 0.0) for c in grp
+                if c["_seek"].get("slide") and c["_seek"].get("meas") == "head"]
+        if _hok:
+            for c in grp:
+                sk = c["_seek"]
+                if (sk.get("slide") and want.get(id(c)) and sk.get("sec")
+                        and sk["sec"]["fp"] <= max(_hok) + SEEK_PLAIN_NOISE):
+                    want[id(c)] = False
         for c in grp:
             sk = c["_seek"]
             if not sk.get("mix"):
@@ -10088,7 +10331,7 @@ def seek_settle(rows, where=""):
                 c.update(sk["sec"]["row"])
             else:
                 _seek_apply(c, sk["head"]["v"], sk["head"]["path"])
-                for k in ("seek_at", "seek_clip_at", "core_head", "fp_head"):
+                for k in ("seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide"):
                     c.pop(k, None)
             if sk.get("state") is not None:
                 changed += 1
@@ -10779,7 +11022,11 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                                   "head_ok": _sk["head_ok"], "mix": _sk["mix"],
                                   "head": _sk_head,
                                   "sec": (_sk if _sk.get("adopt") else _sk.get("alt")),
-                                  "state": "section" if _sk.get("adopt") else "head"}
+                                  "state": "section" if _sk.get("adopt") else "head",
+                                  "slide": bool(_sk.get("slide"))}
+                if (_seek is not None and _seek.slide is not None and not _seek.settled
+                        and recall_settles(c)):
+                    _seek.settled = True    # CRATE_SEEK_SLIDE: no more whole-upload reads
                 if _bud is not None:
                     _bud.note(v.get("core"), v.get("fp"))
         if _gone:                           # the cap fired while it verified: no row, no file
@@ -11571,7 +11818,7 @@ async def find_edit(*args, **kwargs):
     _SEEK_TLS.plan = _SEEK_TLS.armed_at = None
     _sk = (_SeekRun(_skp) if (SEEK_MOFF and _skp and _ska is not None
                               and time.time() - _ska < 5.0) else None)
-    _SEEK_TLS.run = _sk if (_sk is not None and _sk.entries) else None
+    _SEEK_TLS.run = _sk if (_sk is not None and (_sk.entries or _sk.slide)) else None
     closers = []           # CRATE_DIR_ALIGN lanes the body started (RETENTION)
     try:
         res = await _find_edit_body(*args, _tmps=tmps, _closers=closers, **kwargs)
@@ -11601,7 +11848,9 @@ async def find_edit(*args, **kwargs):
                  blocked=[b[0] for b in _SEEK_TLS.run.settle.get("blocked", [])][:6],
                  entries=[(e.get("title") or "")[:40] + " m0=%s s=%s n=%s" % (e["m0"], e["s"],
                                                                              e["n"])
-                          for e in _SEEK_TLS.run.entries])
+                          for e in _SEEK_TLS.run.entries],
+                 slide=(_SEEK_TLS.run.slide or {}).get("title"), slides=_SEEK_TLS.run.slides,
+                 slid_adopted=_SEEK_TLS.run.slid_adopted, settled=_SEEK_TLS.run.settled)
         _SEEK_TLS.run = None
     if _hb is not None and _hb.fired_at is not None and isinstance(res, dict):
         # the rule fired: say so in the result (server copies it to the payload) and the tlog,
@@ -12082,7 +12331,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                        "same", "vspeed", "bass_delta", "lag", "clip_tilt", "cand_tilt",
                        "slope_delta", "clip_slope", "cand_slope", "_done",
                        # CRATE_SEEK_MOFF v2 (only ever present with the flag on)
-                       "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head")
+                       "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide")
         for fc in _fast_carry:
             hit = _by_fast.get(fc["url"])
             if hit is None:
@@ -12641,7 +12890,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                       "cand_tilt", "clip_reverb", "cand_reverb", "reverb_delta",
                       "clip_slope", "cand_slope", "slope_delta",
                       # CRATE_SEEK_MOFF v2: a stripped row must not come back via seek_settle
-                      "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head"):
+                      "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide"):
                 c.pop(k, None)
             stripped += 1
     n += n2
@@ -12969,6 +13218,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         try:                        # NEVER FATAL: the log line can never cost the scan
             tlog("recall_lane_end", 0.0, settled=_rc_settled, n=len(_rc_rows),
                  took=len(_rc_took), waited=_rc_lane.waited, stopped_at=_rc_lane.stopped_at,
+                 landed_waited=_rc_lane.landed_waited,
                  since_start=round(time.time() - (_rc_lane.t0 or time.time()), 2),
                  rows=[[(c.get("title") or "")[:50], c.get("recall_why"),
                         (c.get("core") if c.get("recall_lane") else None),

@@ -87,9 +87,17 @@ def _embed_music(sm):
     song = mi.get("song_name")
     is_orig = bool(mi.get("uses_original_audio")) or (song or "").strip().lower() in (
         "original audio", "original sound")
+    # WITHHELD (2026-12-10, reel DewW-59tQD9): logged out, the embed can send
+    # clips_music_attribution_info = null. The card then says "Original audio" while is_original
+    # read bool(None) = False, so server._edit_worthy saw a plain licensed track at 1.0x and the
+    # scan stopped at "named" with 0 downloads; the right upload (an outro edit, fp 0.977 at 1:00,
+    # reversed 0.646) was never searched. Null is UNKNOWN, not "not original": flagged so the
+    # hunt runs. A reel that does carry the info (DgeYUDgxsKk, Dd1ukvoqw_H, DeNnAkcs2_Y: song_name
+    # "Original audio", uses_original_audio true) is unchanged.
     return {"title": song or "Original audio",
             "artist": mi.get("artist_name") or (sm.get("owner") or {}).get("username"),
-            "is_original": is_orig, "id": mi.get("audio_id")}
+            "is_original": is_orig, "id": mi.get("audio_id"),
+            "withheld": not sm.get("clips_music_attribution_info")}
 
 
 def _embed_caption(sm):
