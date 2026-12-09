@@ -2182,9 +2182,99 @@ def is_song_ask(text):
     if _CS_BARE_ASK.match(t):
         return True
     if not _CS_MUSIC_NOUN.search(t):
-        return False
+        # CRATE_ASK_I18N: "трек?", "canción?", "jaka to nuta?", "这首歌叫什么" (comment-clue skill
+        # step 4). See _ask_i18n below; it only ever ADDS asks the English test cannot see.
+        return bool(ASK_I18N and _ask_i18n(t))
     return bool(_CS_ASK_TAIL.search(t) or _CS_ASK_LEAD.search(t)
                 or t.rstrip().endswith("?"))
+
+
+# ---------------------------------------------------------------- CRATE_ASK_I18N
+# The comment-clue-song-id skill, step 4: "Find the song requests, in ANY language.
+# Examples: song?, sound?, song name please, трек?, название?, canción?, music?".
+# The ANSWER side already reads other scripts (_CS_SONGPFX takes "песня: X", "曲名: X",
+# "lagu: X"), but the ASK side was English only: `is_song_ask` needs an English music noun
+# and `_C_ASK` an English lead word. Two things break on a non-English thread:
+#   1. a bare reply under "что за трек?" gets no reply-to-an-ask bonus and no provenance
+#      admit, so the answer the skill reads ("the answers live in the replies") scores 0;
+#   2. a SOUND page whose asks are all non-English has demand 0, and crowd_claims(pool=
+#      "sound") returns NOTHING for it, whatever the replies say.
+# MUSIC nouns only, the same choice _CS_MUSIC_NOUN makes for English: "name"/"title"
+# words (название, nombre, nome, adı, اسم, 제목) are left out because "what is his name?"
+# under a hockey clip is the measured false ask that rule exists for.
+ASK_I18N = _speed_flag("CRATE_ASK_I18N", True)
+_ASK_I18N_NOUN = re.compile(
+    u"(?:\\b(?:трек\\w*|песн\\w*|песенк\\w*|пісн\\w*|музык\\w*|музик\\w*|мелоди\\w*|"
+    u"canci[oó]n\\w*|can[cç][aã]o|m[uú]sica|musique|chanson|liedje|musik|muziek|"
+    u"canzone|şark[ıi]\\w*|sark[ıi]\\w*|m[uü]zi[kğg]\\w*|piosenk\\w*|nuta|nutk\\w*|"
+    u"utw[oó]r\\w*|lagu\\w*|kanta|nhạc|bài\\s+hát|أغنية|اغنية|الأغنية|الاغنية|اغنيه|"
+    u"الموسيقى|موسيقى|آهنگ|گانا|गाना|गाने)\\b)"
+    u"|(?:曲|歌|音源|音乐|音樂|노래|곡|브금|เพลง)", re.I)
+# an ask cue: a question mark in any script, or a question word in the languages above
+_ASK_I18N_CUE = re.compile(
+    u"[?？؟]|(?:\\b(?:что\\s+за|как\\s+называ\\w*|какой|какая|какую|що\\s+за|як\\s+назива\\w*|"
+    u"яка|який|c[uú]al|c[oó]mo\\s+se\\s+llama|qual|quel(?:le)?|comment|wie\\s+hei(?:ß|ss)t|"
+    u"welche[sr]?|come\\s+si\\s+chiama|quale|ne|nedir|hangi|ad[ıi]\\s+ne|jak[aiy]?|"
+    u"jak\\s+si[eę]\\s+nazywa|apa|ano|g[iì]|tên\\s+g[iì]|ما|ايش|شو|إيش|چیه|کیه|क्या|"
+    u"kya|pls|plz|please|por\\s+favor|pfv)\\b)"
+    u"|(?:何|なに|なん|什么|什麼|啥|哪|뭐|뭔|무슨|อะไร)", re.I)
+
+
+def _ask_i18n(t):
+    """Is `t` a song ask written outside English? A music noun in another language plus an
+    ask cue, or the bare noun on its own ("трек", "canción?"). An answer that happens to
+    open with the noun ("песня: Тает лёд", "trek - Фруктовый") is not an ask."""
+    t = (t or "").strip()
+    if not t or len(t) > 140 or not _ASK_I18N_NOUN.search(t):
+        return False
+    pf = _CS_SONGPFX.match(t)
+    if pf and _cs_value(pf.group("v")):
+        return False                       # "песня: X" names X, it does not ask
+    if _CS_DASH.match(t) and not re.search(u"[?？؟]", t):
+        return False                       # "<A> - <B>" with no question is a name
+    if _ASK_I18N_CUE.search(t):
+        return True
+    # the bare noun alone, the non-English "song?" ("трек", "nuta", "canción"). Whole-text
+    # match, not a word count: a CJK sentence folds to ONE "word", and "这首歌很好听" ("this
+    # song sounds great") is praise, not an ask.
+    core = re.sub(r"[\W_]+", " ", t).strip()
+    return bool(core and _ASK_I18N_NOUN.fullmatch(core))
+
+
+class _AskEither(object):
+    """`_C_ASK` with the non-English asks ORed in. Every caller uses `.search(...)` as a
+    truth test (tiktok_comments' reply chase, ig.ig_comments, _cs_score), so this keeps
+    one object and one call shape instead of touching each caller."""
+
+    def __init__(self, rx, extra):
+        self._rx, self._extra = rx, extra
+        self.pattern = rx.pattern
+
+    def search(self, s, *a):
+        m = self._rx.search(s, *a)
+        if m or not ASK_I18N:
+            return m
+        return self._extra(s or "") or None
+
+    def __getattr__(self, k):
+        return getattr(self._rx, k)
+
+
+# "спасибо" under a reply is the same free crowd-verification "thank you" is (_C_THANKS).
+_THANKS_I18N = re.compile(
+    u"(?:\\b(?:спасибо|спс|благодарю|дякую|gracias|obrigad[oa]|merci|danke|grazie|"
+    u"te[sş]ekk[uü]r\\w*|sa[gğ]ol\\w*|dzi[eę]ki|dzi[eę]kuj[eę]|terima\\s+kasih|makasih|"
+    u"salamat|c[aả]m\\s+[oơ]n|شكرا|شكراً|ممنون)\\b)"
+    u"|(?:ありがとう|谢谢|謝謝|감사|고마워|ขอบคุณ)", re.I)
+
+
+def _thanks_either(rx):
+    return _AskEither(rx, lambda s: _THANKS_I18N.search(s))
+
+
+_C_ASK = _AskEither(_C_ASK, _ask_i18n)
+_C_THANKS = _thanks_either(_C_THANKS)
+_CS_THANKS = _thanks_either(_CS_THANKS)
 
 
 def _cs_value(v):
@@ -2467,6 +2557,12 @@ def _cs_score(text, meta):
     # 1) purely because somebody in a thread about a CAR said thanks.
     if bare and (not to_ask or not _cs_reads_like_a_name(t)):
         return 0, True
+    if bare and ASK_I18N and _i18n_only_ask(meta.get("parent")) and not (
+            meta.get("thanked") or (meta.get("likes") or 0) >= 2):
+        # CRATE_ASK_I18N: a bare reply under a NON-English ask. _CS_AFFIRM is an English
+        # chatter list, so "круто" / "yo también" read like names there; ask the crowd
+        # for one more sign (an ACK in the thread, or 2+ likes) before it becomes a query.
+        return 0, True
     return s, bare
 
 
@@ -2493,6 +2589,18 @@ _CS_AFFIRM = {"yup", "yep", "yeah", "yea", "ya", "yes", "yh", "nah", "no", "nope
               "l", "based", "mood", "deadass", "period", "periodt", "amen", "so", "it",
               "is", "was", "im", "me", "u", "you", "og", "goat", "peak", "hard", "cold"}
 _CS_BARE_MAX = 2
+# CRATE_ASK_I18N: the same "agreeing is not answering" words in the languages _ask_i18n reads,
+# folded the way _cs_reads_like_a_name folds (lower case, accents off). Replies under a
+# non-English ask are mostly these, exactly as English ones are mostly "same" and "fr".
+_CS_AFFIRM_I18N = {
+    "да", "нет", "тоже", "также", "интересно", "круто", "класс", "огонь", "топ", "имба",
+    "жиза", "база", "согласен", "хз", "незнаю", "не", "знаю", "ищу", "найди", "плиз",
+    "так", "ні", "теж", "цікаво", "si", "tambien", "yo", "igual", "nose", "se", "jaja",
+    "jajaja", "busco", "alguien", "sim", "nao", "eu", "tambem", "kkk", "kkkk", "sei",
+    "oui", "non", "moi", "aussi", "pareil", "ja", "nein", "auch", "ich", "evet", "hayir",
+    "bende", "ben", "de", "aynen", "bilmiyorum", "tak", "nie", "tez", "wiem", "iya",
+    "sama", "aku", "juga", "gatau", "gak", "tau", "anjir", "wkwk", "wkwkwk",
+    "同问", "求", "我也想知道", "同じく", "知りたい", "저도", "나도", "궁금", "เหมือนกัน"}
 
 
 def _cs_reads_like_a_name(t):
@@ -2502,7 +2610,17 @@ def _cs_reads_like_a_name(t):
         return False
     if words[0] in _CS_WH and len(words) >= 4:
         return False
-    return any(w not in _CS_AFFIRM for w in words)
+    aff = (_CS_AFFIRM | _CS_AFFIRM_I18N) if ASK_I18N else _CS_AFFIRM
+    return any(w not in aff for w in words)
+
+
+def _i18n_only_ask(parent):
+    """True when `parent` is a song ask only by the CRATE_ASK_I18N rule (no English ask)."""
+    if not parent or not _ask_i18n(parent):
+        return False
+    t = parent.strip()
+    return not (_CS_BARE_ASK.match(t) or (_CS_MUSIC_NOUN.search(t) and (
+        _CS_ASK_TAIL.search(t) or _CS_ASK_LEAD.search(t) or t.rstrip().endswith("?"))))
 
 
 # An audio link posted in the comments IS the answer, not a hint about it.
