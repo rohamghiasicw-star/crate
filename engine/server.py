@@ -5833,8 +5833,19 @@ def _deezer_studio(song, artist):
         except Exception:
             _host = ""
         if pv.startswith("https://") and _host.endswith(".dzcdn.net"):
+            # RESULT LADDER: the release's own cover, so a song card on a Deezer preview never
+            # wears the placeholder note. Kept beside the answer (memo), the return shape is unchanged.
+            _al = r.get("album") or {}
+            _cv = _al.get("cover_xl") or _al.get("cover_big") or _al.get("cover_medium") or ""
+            if _cv.startswith("https://"):
+                _DZ_COVER[pv] = _cv
+                if len(_DZ_COVER) > 500:
+                    _DZ_COVER.clear()
             return pv, t
     return None
+
+
+_DZ_COVER = {}       # Deezer preview url -> its album cover (RESULT LADDER, display only)
 
 
 # At most CRATE_OREF_MAX studio checks at once, box-wide (pre-ship review 2026-10-15: a burst of
@@ -6296,6 +6307,7 @@ def _fast_original_finish(ctx, d):
     res["decisive"] = False
     res["fast_original"] = {"score": d["score"], "parts": d["parts"]}
     _closest_pick(res, where="fast")      # FIX 7: no rows, so the card is the song itself
+    _version_ladder(res, search=False)    # RESULT LADDER: no search on the fast answer (page asks /versions)
     res["edits_pending"] = False
     res["hunted"] = True                  # its replay shows the exact-version step too
     res["secs"] = round(time.time() - t0, 1)
@@ -7530,6 +7542,10 @@ def _phase2(ctx, on_cand=None):
             res["speed"] = res["speed"] + ", pitch kept"       # CRATE_TEMPO_KEPT: display
         _write_figs(res)
         _closest_pick(res)               # FIX 7: names the closest version card, display only
+        # RESULT LADDER: the version card on every found answer, from the rows the hunt found
+        # (measured or not) and the reel's own audio label, display only
+        _version_ladder(res, pool=(edit or {}).get("pool_unmeasured"),
+                        label=_ladder_label(src.get("credit_title")))
         _similar_edits(res, edit, measured, edit_label, base_title)    # CRATE_DIR_ALIGN, adds only
         res["edits_pending"] = False
         res["hunted"] = True             # SPEED FIX 1: a replay of this answer shows the hunt step
@@ -7659,6 +7675,12 @@ def _p1(url, key, forced=False):
         _FS.FORCED.reset(_ftok)
     if not (ctx and ctx.get("worth")):
         r = res or {}
+        # RESULT LADDER on the named path (no hunt): the original release when it plays, no
+        # search here so naming is never slower; a card with nothing to play has the page ask
+        # /versions, with the card's loading state in its place
+        if not r.get("version_card"):
+            _version_ladder(r, label=_ladder_label(((ctx or {}).get("src") or {}).get("credit_title")),
+                            search=False)
         _log_done(key, t0, "sound_cache" if r.get("from_sound_cache") else
                   r.get("result") if r.get("result") in
                   ("rate_limited", "no_match", "uncertain", "error") else "named")
@@ -7711,6 +7733,277 @@ def _song_preview_fill(r):
                 r["preview_url"] = _dz[0]
     except Exception:
         pass
+
+
+# ------------- THE RESULT LADDER (Konnor's fix brief 2026-12-09, problems 1 and 2) -------------
+# "Whatever the app identifies, it must also hand the person something they can open and play."
+# Every found answer ends on one version card, decided here in this order, first step that gives
+# a playable result wins:
+#   1 version   the hunt crowned an upload, or an upload the audio ties to the recording stands as
+#               the closest version (_closest_pick "crown" / "upload"). The page draws it exactly
+#               as before (Clarity best part - slowed is this step and is untouched).
+#   2 title     no such upload: the best SoundCloud / YouTube upload that NAMES the song and its
+#               artist (or the reel's own named audio label), from the rows the hunt found but
+#               could not measure (crate_engine.pool_unmeasured: encrypted label uploads, the
+#               YouTube wall), the rows it measured below CORE_KEEP, then a fresh title search.
+#               Ranked: label hit, the clip's speed family (a plain clip wants the plain title,
+#               a slowed clip a slowed one), Shazam's full title, measured core, the artist's own
+#               upload, SoundCloud, plays. Shown by name, never with a match figure.
+#   3 original  nothing by name either: the original release with its 30 s Apple Music or
+#               Deezer preview, or an exact SoundCloud / YouTube link of it.
+#   4 none      nothing playable anywhere: "No playable version found", with SoundCloud and
+#               YouTube searches typed in.
+# Display only: no crown, row, figure or speed changes here. res["version_card"] carries it.
+LADDER = os.environ.get("CRATE_RESULT_LADDER", "1") != "0"
+LADDER_SEARCH_S = float(os.environ.get("CRATE_LADDER_SEARCH_S", "4.5") or 4.5)
+LADDER_OTHERS = 8
+_LADDER_JOIN = re.compile(r"\s(?:x|vs\.?|versus)\s|\bmashup\b|\s[×]\s", re.I)
+_LADDER_SLOW = re.compile(r"\bslow|\bdaycore\b|\bscrewed\b", re.I)
+_LADDER_SPED = re.compile(r"\bsped\b|\bspeed ?up\b|\bnightcore\b|\bfast(er)?\b", re.I)
+_LADDER_YT = re.compile(r"^https://(?:www\.|m\.)?(?:youtube\.com/watch\?v=|youtu\.be/)([A-Za-z0-9_-]{11})")
+_LADDER_SC = re.compile(r"^https://(?:m\.)?soundcloud\.com/[^/?#\s]+/(?!sets/|tracks$|albums$)[^/?#\s]+$")
+
+
+def _ladder_fam(speed):
+    """The clip's speed family from the payload's speed label, None when it was not measured."""
+    s = (speed or "").lower()
+    if not s:
+        return None
+    if "slow" in s:
+        return "slow"
+    if "sped" in s or "speed" in s or "nightcore" in s:
+        return "sped"
+    if "as posted" in s or "normal" in s:
+        return "plain"
+    return None
+
+
+_LADDER_PLAINTAG = re.compile(r"\b(?:radio (?:edit|version|mix)|single (?:edit|version)|original mix|"
+                              r"album version|explicit|clean|official (?:audio|video|music video)|"
+                              r"lyrics?(?: video)?|visuali[sz]er|remaster(?:ed)?(?: \d{4})?)\b", re.I)
+
+
+def _ladder_row_fam(title):
+    t = _LADDER_PLAINTAG.sub(" ", title or "")   # a radio edit or an official upload is the plain release
+    if _LADDER_SLOW.search(t):
+        return "slow"
+    if _LADDER_SPED.search(t):
+        return "sped"
+    if E.EDIT_WORDS.search(t) or E.OTHER_RENDITION.search(t) or _LADDER_JOIN.search(t):
+        return "edit"
+    return "plain"
+
+
+def _ladder_words(s):
+    s = unicodedata.normalize("NFKD", (s or "").replace("'", "").replace("’", "")).lower()
+    return set(re.findall(r"[a-z0-9]+", s.encode("ascii", "ignore").decode()))
+
+
+def _ladder_playable(url):
+    u = url or ""
+    return bool(_LADDER_SC.match(u) or _LADDER_YT.match(u))
+
+
+def _ladder_label(credit_title):
+    """The reel's or sound's own audio label, only when it names something ("Thunder slowed
+    imagine dragons"), never a bare "Original audio" / "original sound - handle"."""
+    t = (credit_title or "").strip()
+    if not t or not E._is_named_credit(t):
+        return ""
+    t = re.sub(r"^(?:original (?:audio|sound)|son original|sonido original)\s*[-:]\s*", "", t, flags=re.I)
+    return t[:80] if len(_closest_words(t)) >= 1 else ""
+
+
+def _ladder_pick(res, rows, label=""):
+    """-> (pick, others): the step-2 card row and the rest, from `rows` (pool + measured + search)."""
+    song, artist = res.get("base_song") or "", res.get("base_artist") or ""
+    sw, aw, an = _closest_song_words(song), _closest_words(artist), _closest_artist_names(artist)
+    lw = _closest_words(label) if label else set()
+    # the label counts only when it names the identified song itself ("Thunder slowed imagine
+    # dragons" for "Thunder"); a reel credited to another track (ig:DfAR-YTunyI: "TELL US WHAT YOU
+    # WANT TO DO" over a Kiss It Better clip) is a different song and never promotes a row
+    if not (sw and sw <= lw):
+        lw = set()
+    fam = _ladder_fam(res.get("speed"))
+    full = _ladder_words(song)
+    seen, ok = set(), []
+    for r in rows:
+        u = (r or {}).get("url") or ""
+        if not u or u in seen or not _ladder_playable(u):
+            continue
+        if ((r.get("gate") or {}).get("kind") or "") in _CLOSEST_NOT_SAME:
+            continue
+        core = r.get("core")
+        if isinstance(core, (int, float)) and core < 0.15:      # the page's SHELF_FLOOR: audio said no
+            continue
+        hay = "%s %s" % (r.get("title") or "", r.get("uploader") or "")
+        lab = bool(lw and len(lw) >= 2 and lw <= _closest_words(hay) and sw <= _closest_words(r.get("title")))
+        if not (lab or (_closest_names_song(r.get("title"), sw, aw) and _closest_artist_named(r, an))):
+            continue
+        seen.add(u)
+        up = _closest_words(r.get("uploader"))
+        own = any(n and n <= up for n in an) or bool(aw and aw <= up)
+        key = (1 if lab else 0,
+               1 if (fam and _ladder_row_fam(r.get("title")) == fam) else 0,
+               1 if (full and full <= _ladder_words(r.get("title"))) else 0,
+               round(float(core), 3) if isinstance(core, (int, float)) else -1.0,
+               1 if own else 0,
+               1 if (r.get("source") or "") == "soundcloud" else 0,
+               int(r.get("plays") or 0))
+        ok.append((key, r))
+    ok.sort(key=lambda x: x[0], reverse=True)
+    if not ok:
+        return None, []
+    return ok[0][1], [r for _, r in ok[1:]]
+
+
+def _ladder_row(r, res):
+    art = r.get("art") or r.get("thumb") or None
+    if art and "sndcdn.com/" in art:
+        art = re.sub(r"-(?:large|t\d+x\d+)\.(jpg|png)$", r"-t500x500.\1", art)   # 100 px -> 500 px
+    out = {"url": r.get("url"), "title": r.get("title") or "", "uploader": r.get("uploader") or "",
+           "source": (r.get("source") or ("soundcloud" if "soundcloud.com" in (r.get("url") or "")
+                                          else "youtube")),
+           "plays": int(r.get("plays") or 0), "art": art}
+    if isinstance(r.get("core"), (int, float)):
+        out["core"] = r.get("core")
+    return out
+
+
+def _ladder_search(res, label="", budget=None):
+    """Step 2's own search: the label, "artist title" and the clip's edit word, SoundCloud's API
+    and YouTube's search at once, `budget` seconds at most. -> pool-shaped rows."""
+    song, artist = res.get("base_song") or "", res.get("base_artist") or ""
+    if not song:
+        return []
+    main = re.split(r"\s*[,&]\s*|\s+(?:feat\.?|ft\.?|x)\s+", artist or "")[0].strip()
+    core_song = re.sub(r"\s*[\(\[].*?[\)\]]", "", song).strip() or song
+    fam = _ladder_fam(res.get("speed"))
+    qs = []
+    for q in ([label] if label else []) + ["%s %s" % (main, core_song),
+                                           ("%s %s %s" % (main, core_song, "slowed" if fam == "slow" else "sped up"))
+                                           if fam in ("slow", "sped") else ""]:
+        q = (q or "").strip()
+        if q and q.lower() not in [x.lower() for x in qs]:
+            qs.append(q)
+    jobs = [("sc", q) for q in qs] + [("yt", qs[1] if len(qs) > 1 and label else qs[0])]
+    got, t0 = [], time.time()
+    budget = LADDER_SEARCH_S if budget is None else budget
+
+    def _one(job):
+        kind, q = job
+        if kind == "sc":
+            return E._sc_api_search(q, limit=20, timeout=max(1.0, budget))
+        return E._run_search_raw(("ytsearch6:", "youtube", q))
+    ex = ThreadPoolExecutor(max_workers=len(jobs))
+    try:
+        futs = [ex.submit(_one, j) for j in jobs]
+        for f in futs:
+            try:
+                got.extend(f.result(timeout=max(0.1, budget - (time.time() - t0))) or [])
+            except Exception:
+                pass
+    finally:
+        ex.shutdown(wait=False)        # hard-rules: a deadline must not re-block on its thread
+    E.tlog("ladder_search", time.time() - t0, queries=qs, rows=len(got))
+    return [dict(r, art=r.get("thumb")) for r in got]
+
+
+def _ladder_original(res):
+    """Step 3: the original release, playable. -> card or None."""
+    song, artist = res.get("base_song") or "", res.get("base_artist") or ""
+    for l in (res.get("links") or []):
+        u = (l or {}).get("url") or ""
+        if l.get("exact") and l.get("kind") in ("soundcloud", "youtube") and _ladder_playable(u):
+            return {"step": 3, "kind": "original", "title": song, "artist": artist,
+                    "source": l.get("kind"), "url": u, "art": res.get("art")}
+    pv = res.get("preview_url") or ""
+    if pv.startswith("https://audio-ssl.itunes.apple.com/") or (
+            pv.startswith("https://") and (urlparse(pv).hostname or "").endswith(".dzcdn.net")):
+        src = "apple" if "itunes.apple.com" in pv else "deezer"
+        ap = ""
+        for l in (res.get("links") or []):
+            if (l or {}).get("kind") == "apple" and l.get("exact"):
+                ap = l.get("url") or ""
+        return {"step": 3, "kind": "original", "title": song, "artist": artist, "source": src,
+                "url": ap or None, "preview": pv, "art": res.get("art") or _DZ_COVER.get(pv)}
+    return None
+
+
+def _version_ladder(res, pool=None, label="", search=True):
+    """res["version_card"] for a found answer (see above). Never fatal, never touches a crown."""
+    if not LADDER or not isinstance(res, dict):
+        return
+    try:
+        if res.get("result") != "found" or not res.get("base_song"):
+            return
+        ex = res.get("exact") or None
+        cl = res.get("closest") or {}
+        if (ex and (ex.get("url") or ex.get("title"))) or cl.get("kind") in ("crown", "upload"):
+            res["version_card"] = {"step": 1, "kind": "version"}
+            return
+        measured = [c for c in (res.get("candidates") or []) if isinstance(c, dict)]
+        rows = list(pool or []) + measured
+        pick, others = _ladder_pick(res, rows, label)
+        searched = False
+        if not pick and search:
+            rows += _ladder_search(res, label)
+            searched = True
+            pick, others = _ladder_pick(res, rows, label)
+        if pick:
+            cand_urls = {c.get("url") for c in measured}
+            card = {"step": 2, "kind": "title", "row": _ladder_row(pick, res),
+                    "others": [_ladder_row(r, res) for r in others
+                               if r.get("url") not in cand_urls][:LADDER_OTHERS],
+                    "label": label or None, "searched": searched}
+            if not card["row"].get("art") and res.get("art"):
+                card["row"]["art"] = res.get("art")
+        else:
+            if search:
+                _song_preview_fill(res)          # step 3 needs the studio preview when Apple gave none
+            card = _ladder_original(res)
+            if card is None:
+                q = " ".join(x for x in (re.split(r"\s*[,&]\s*", res.get("base_artist") or "")[0],
+                                         res.get("base_song")) if x).strip()
+                card = {"step": 4, "kind": "none", "q": q,
+                        "search": {"soundcloud": "https://soundcloud.com/search?q=" + quote(q),
+                                   "youtube": "https://www.youtube.com/results?search_query=" + quote(q)}}
+            card["searched"] = searched
+        if not res.get("art"):
+            res["art"] = ((card.get("row") or {}).get("art") or card.get("art")) or res.get("art")
+        res["version_card"] = card
+        E.tlog("version_ladder", 0.0, url=res.get("url"), step=card["step"], kind=card["kind"],
+               searched=searched, label=(label or "")[:60], pool=len(pool or []),
+               pick=((card.get("row") or {}).get("url") or card.get("url") or card.get("preview") or "")[:160],
+               others=len(card.get("others") or []))
+    except Exception as _ex:
+        E.tlog("version_ladder", 0.0, url=res.get("url"), error="%s: %s" % (type(_ex).__name__, str(_ex)[:120]))
+
+
+def ladder_versions(q):
+    """GET /versions: the ladder for a payload that has no card yet (the named path, an answer
+    saved before the ladder). Text search only: no Shazam, no audio download, no slot."""
+    g = lambda k: ((q.get(k) or [""])[0] or "").strip()[:200]
+    res = {"result": "found", "base_song": g("song"), "base_artist": g("artist"),
+           "speed": g("speed") or None, "art": g("art") or None, "candidates": [],
+           "links": [], "preview_url": None}
+    if not res["base_song"]:
+        return 400, {"ok": False, "error": "pass ?song=<title>&artist=<artist>"}
+    pv = g("preview")
+    if pv:
+        res["preview_url"] = pv
+    else:
+        try:
+            _dz = _deezer_studio(res["base_song"], res["base_artist"])
+            if _dz:
+                res["preview_url"] = _dz[0]
+        except Exception:
+            pass
+    _version_ladder(res, label=_ladder_label(g("label")), search=True)
+    card = res.get("version_card") or {}
+    if card.get("kind") == "original" and not card.get("art"):
+        card["art"] = res.get("art")
+    return 200, {"ok": True, "version_card": card, "art": res.get("art")}
 
 
 def _orig_measure_start(ctx):
@@ -11576,6 +11869,18 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 code, body = 502, {"ok": False, "error": "Search failed on our side. (%s)"
                                                          % str(e)[:80]}
+            return self._send(code, body)
+        if u.path == "/versions":
+            # RESULT LADDER: the version card for an answer that has none yet (the named path, an
+            # answer saved before the ladder). Text search only, the /search rate bucket.
+            _ra = RL.take(self, "search")
+            if _ra:
+                return self._send_ra(429, {"ok": False, "retry_after": _ra, "error":
+                                           "Searching too fast. Try again in a few seconds."}, _ra)
+            try:
+                code, body = ladder_versions(parse_qs(u.query, keep_blank_values=True))
+            except Exception as e:
+                code, body = 502, {"ok": False, "error": "Version search failed (%s)" % type(e).__name__}
             return self._send(code, body)
         if u.path == "/vkey":
             # SPEED FIX 1, item 5: the video key of a link, for the page's device copy. One
