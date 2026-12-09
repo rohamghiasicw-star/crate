@@ -323,6 +323,15 @@ class Mock:
                     if sc["final"].get("result") != "found":
                         return self._send(200, sc["final"])
                     return self._send(200, split(sc["final"]))
+                if u.path == "/versions":
+                    # RESULT LADDER (brief 2026-12-09): the engine's step-2 answer, an upload found by name
+                    return self._send(200, {"ok": True, "version_card": {
+                        "step": 2, "kind": "title", "searched": True,
+                        "row": {"url": "https://soundcloud.com/ledger-uploader/test-song", "title": "Test Song",
+                                "uploader": "Test Artist", "source": "soundcloud", "plays": 1234, "art": None},
+                        "others": [{"url": "https://soundcloud.com/ledger-uploader/test-song-slowed",
+                                    "title": "Test Song (Slowed)", "uploader": "Test Artist",
+                                    "source": "soundcloud", "plays": 99, "art": None}]}})
                 if u.path == "/progress":
                     p = {"pct": 30, "label": "Reading the clip"}
                     if sc and clip in mock.based and sc["final"].get("candidates"):
@@ -444,6 +453,9 @@ FACTS = r"""() => {
       n_pl:p.length, ipopen:!!(p[0]&&p[0].hasAttribute('data-ipopen')), dplay:p[0]?p[0].getAttribute('data-play'):null,
       top:a.classList.contains('top'), vis:vis(a), cf:((a.querySelector('.cf')||{}).textContent||'').trim()};}),
     nca:[].map.call(R.querySelectorAll('.nca'),function(e){return {vis:vis(e), line:((e.querySelector('.ncl')||{}).textContent||'').trim()};}),
+    top_pl:[].map.call(R.querySelectorAll('.list > .trk.top .pl'),function(e){return {ipopen:e.hasAttribute('data-ipopen'), vis:vis(e)};}),
+    vq:((document.getElementById('vfq')||{}).textContent||''),
+    vnone:[].map.call(R.querySelectorAll('.vnone'),function(e){return {vis:vis(e), links:[].map.call(e.querySelectorAll('a.vnbtn'),function(a){return a.href;})};}),
     fold:((R.querySelector('details.othv summary')||{}).textContent||'').replace(/\s+/g,' ').trim(),
     livelist:!!document.getElementById('livelist'),
     cover:ap?{inline:ap.classList.contains('inline'), vis:vis(ap), live:ap.classList.contains('live'),
@@ -583,7 +595,10 @@ async def run_browser(L, html, chrome):
 
         def closest_fact(label, f):
             heads = [s for s in f["sects"] if s in CLOSEST_HEADS]
-            card = any(r["top"] and r["vis"] for r in f["rows"]) or any(x["vis"] for x in f["nca"])
+            # RESULT LADDER (brief 2026-12-09): step 4, "No playable version found" with SoundCloud and
+            # YouTube searches typed in, is the card when nothing anywhere plays
+            card = (any(r["top"] and r["vis"] for r in f["rows"]) or any(x["vis"] for x in f["nca"])
+                    or any(x["vis"] and len(x["links"]) == 2 for x in f.get("vnone", [])))
             old = [t for t in OLD_LINES if t.lower() in (f["text"] or "").lower()]
             seen_closest.append({"scan": label, "heads": heads, "card": card, "old": old})
 
@@ -718,7 +733,17 @@ async def run_browser(L, html, chrome):
             await scan(pg, 3)
             await wait_final(pg)
             f = await pg.evaluate(FACTS)
+            try:
+                await pg.wait_for_function("()=>!document.querySelector('#result .vload')", timeout=8000)
+            except Exception:
+                pass
+            f = await pg.evaluate(FACTS)
             closest_fact("3 no crown, no links", f)
+            top = [r for r in f["rows"] if r["top"]]
+            L.check("R45", "ladder", "Nothing playable in the answer: the page asks /versions and the card plays an upload found by name, with its source badge and 'right version?'",
+                    len(top) == 1 and top[0]["href"].endswith("/ledger-uploader/test-song")
+                    and any(x["ipopen"] for x in f.get("top_pl", [])) and "right version" in (f.get("vq") or ""),
+                    {"top": top, "top_pl": f.get("top_pl"), "vq": f.get("vq")})
             tiles = [t["t"] for t in f["openin"]]
             L.check("R22", "dc7016a", "Open in row survives an empty links lookup (search tiles fill in)",
                     len(tiles) >= 4, tiles)

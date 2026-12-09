@@ -13542,7 +13542,40 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         result["corr_rows"] = [{"url": c.get("url"), "core": c.get("core"),
                                 "editmatch": c.get("editmatch")} for c in _corr_rows]
     pool_log(cands, ranked, keep, queries, since=_t_body)     # FIX 3: log only, reads the rows
+    result["pool_unmeasured"] = pool_unmeasured(cands)        # RESULT LADDER: display only
     return result
+
+
+# RESULT LADDER (Konnor's fix brief 2026-12-09, problems 1 and 2). The search keeps finding the
+# song's own uploads and the page never saw them: on KTE (EFFXCT) the hunt pool held
+# "KTE", "KTE (Slowed)" and "KTE (Super Slowed)" by effxct-music, and on Murder On The
+# Dancefloor the 273K-play "Murder On The Dancefloor (Radio Edit)", all "dl_failed". Measured
+# 2026-12-09 via api-v2 resolve: label uploads expose only cbc/ctr-encrypted HLS, so the engine
+# cannot (and must not) decode them, YouTube is bot-walled here, and only audio-scored rows
+# ever reached the payload. Those uploads still play in SoundCloud's own widget and YouTube's
+# own player. This hands the server the rows the hunt FOUND but never measured, so the closest
+# version card can offer one by name (server _version_ladder). Read only: no row here is
+# ranked, scored or crowned, and an audio-scored row never appears in it.
+POOL_UNMEASURED_MAX = 300      # internal to the server, never sent to the page
+
+
+def pool_unmeasured(cands):
+    out, seen = [], set()
+    try:
+        for c in cands or []:
+            u = c.get("url") or ""
+            if not u or u in seen or c.get("path") or c.get("core") is not None:
+                continue
+            seen.add(u)
+            out.append({"url": u, "title": c.get("title") or "", "uploader": c.get("uploader") or "",
+                        "source": c.get("source") or "", "plays": int(c.get("plays") or 0),
+                        "art": c.get("thumb") or None, "duration": int(_dur_s(c)),
+                        "tried": bool(c.get("_done"))})
+            if len(out) >= POOL_UNMEASURED_MAX:
+                break
+    except Exception:
+        pass
+    return out
 
 
 def prewarm():

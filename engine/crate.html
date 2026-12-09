@@ -1547,6 +1547,30 @@ a.trk:has(+ .plb:focus-visible) .pl{outline:2px solid var(--accent);outline-offs
   color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 5px 14px rgba(0,0,0,.42);
   transition:transform .14s}
 .nca .pl svg{width:17px;height:17px}
+/* RESULT LADDER (Konnor's brief 2026-12-09): the original release (step 3) sits on the crown's own
+   highlighted card, with its source badge under the line. Step 4 and the loading state below. */
+.nca.vtop{background:linear-gradient(135deg,color-mix(in oklab,var(--accent) 30%,var(--raise2)),var(--raise2));
+  border-color:color-mix(in oklab,var(--accent2) 45%,transparent);box-shadow:0 10px 26px rgba(0,0,0,.32)}
+.nca.vtop .ncl{color:color-mix(in oklab,var(--text) 78%,transparent)}
+.nca .mt{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:7px}
+.vnone{padding:14px;border-radius:16px;background:var(--raise);border:1px solid var(--line2)}
+.vnone .vnh{font-size:15px;font-weight:700;letter-spacing:-.01em}
+.vnone .vns{font-size:12.5px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+.vnone .vnb{display:flex;gap:8px;margin-top:11px}
+.vnbtn{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 12px;
+  border-radius:12px;background:var(--raise2);border:1px solid var(--line2);color:var(--text);text-decoration:none;
+  font-size:13px}
+.vnbtn img,.vnbtn svg{width:18px;height:18px;flex:none}
+.vnbtn b{font-weight:600}
+.vload{display:flex;align-items:center;gap:12px;padding:13px 14px;border-radius:16px;min-height:78px;
+  background:linear-gradient(135deg,color-mix(in oklab,var(--accent) 18%,var(--raise2)),var(--raise2));
+  border:1px solid color-mix(in oklab,var(--accent2) 30%,transparent)}
+.vload .vlart{width:52px;height:52px;border-radius:12px;flex:none;background:var(--raise2);animation:vlp 1.5s ease-in-out infinite}
+.vload .tt{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.vload .vlb{display:block;height:10px;border-radius:5px;background:var(--raise2);animation:vlp 1.5s ease-in-out infinite}
+.vload .vlb.w1{width:62%}.vload .vlb.w2{width:38%}
+.vload .vlt{font-size:12px;color:var(--muted)}
+@keyframes vlp{0%,100%{opacity:.55}50%{opacity:1}}
 .nca .pl[hidden]{display:grid!important;visibility:hidden}   /* beats the global [hidden]{display:none!important} */
 .nca .pl:focus-visible{outline:2px solid var(--accent2);outline-offset:3px}
 @media (hover:hover) and (pointer:fine){.nca .pl:hover{transform:scale(1.06)}}
@@ -4200,7 +4224,7 @@ function claimNote(list){
    instead of that ai card thing". Driven off the IC set so SoundCloud, Apple Music and
    Spotify follow suit automatically, and any source with no mark falls back to its name
    rather than disappearing. */
-var SRC_NAME={youtube:'YouTube', soundcloud:'SoundCloud', apple:'Apple Music',
+var SRC_NAME={youtube:'YouTube', soundcloud:'SoundCloud', apple:'Apple Music', deezer:'Deezer',
               spotify:'Spotify', bandcamp:'Bandcamp', audiomack:'Audiomack'};
 function srcChip(src){
   src=(src||'').toLowerCase();
@@ -4383,7 +4407,7 @@ function trackRow(c,top,tag,fresh,opt){var src=(c.source||'').toLowerCase(); opt
     // the same inline ring player, with SoundCloud's own widget beside the ring.
     '<span class="pl" aria-hidden="true"'+pdata+'>'+IC.play+'</span>'+
     '<span class="tt"><div class="nm">'+esc(c.title||'Untitled')+'</div>'+
-    '<div class="mt">'+confChip(c,!!top)+
+    '<div class="mt">'+confChip(c,!!top)+(opt.word?'<span class="cfw">'+esc(opt.word)+'</span>':'')+
       (src?srcChip(src):'')+
       (c.plays?'<span class="mono">'+plays(c.plays)+' plays</span>':'')+
       (tag?'<span class="lvtag">'+esc(tag)+'</span>':'')+'</div>'+
@@ -4588,20 +4612,101 @@ function ncSaid(d){
    version found yet." / "The original, slowed ~0.85x. No upload at this exact speed yet.") were
    a negative headline on a result that named the song, and they said the speed a second time;
    the version pill above already carries it (Fix 6: say the speed once, in the pill). */
+/* ---------- THE RESULT LADDER (Konnor's fix brief 2026-12-09, problems 1 and 2) ----------
+   "Whatever the app identifies, it must also hand the person something they can open and play."
+   The engine sends d.version_card (server _version_ladder): step 1 "version" is the crown or the
+   standing upload, drawn by the code below exactly as before; step 2 "title" is the best
+   SoundCloud / YouTube upload that names the song and its artist (or the reel's own audio label),
+   which the hunt found and could not measure (encrypted label uploads, the YouTube wall) or a
+   title search found; step 3 "original" is the original release with its preview; step 4 "none"
+   is "No playable version found" with the searches typed in. Steps 2 to 4 sit in the same
+   highlighted card the crown uses, with a play button, a source badge and real artwork. A card
+   with no ladder answer yet (the named path, an answer saved before the ladder) shows a loading
+   state while the page asks /versions (vcFetch), never a blank gap. */
+function vcOf(d){var v=d&&d.version_card; return (v&&typeof v==='object'&&v.kind)?v:null;}
+function vcRowPlay(r){
+  var u=String((r&&r.url)||''), m;
+  if(/^https:\/\/(m\.)?soundcloud\.com\/[^\/?#\s"'<>]+\/[^\/?#\s"'<>]+$/i.test(u) &&
+     !/^https:\/\/(m\.)?soundcloud\.com\/[^\/]+\/(sets|tracks|albums|likes|reposts|popular-tracks|followers|following)([\/?#]|$)/i.test(u))
+    return {sc:u};
+  if((m=u.match(/^https:\/\/(?:www\.|m\.)?(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/))) return {yt:m[1], url:u};
+  return null;}
+function vcTitleRow(d){var v=vcOf(d); return (v&&v.kind==='title'&&v.row&&vcRowPlay(v.row))?v.row:null;}
+/* The card waits on /versions: no ladder answer, nothing playable yet, and this is the final card. */
+function vcWaiting(d){var v=vcOf(d);
+  if(v&&v.kind!=='none') return false;
+  if(v&&v.kind==='none'&&v.searched!==false) return false;
+  if(!v&&ncPlay(d)) return false;
+  return !!(d&&d.result==='found'&&d.base_song&&VC_ASK[curURL]!=='done');}
+function vcNone(d){
+  var v=vcOf(d)||{}, q=v.q||((String(d.base_artist||'').split(/\s*[,&]\s*/)[0]||'')+' '+String(d.base_song||'')).trim();
+  var sc=(v.search&&v.search.soundcloud)||'https://soundcloud.com/search?q='+encodeURIComponent(q);
+  var yt=(v.search&&v.search.youtube)||'https://www.youtube.com/results?search_query='+encodeURIComponent(q);
+  return '<div class="vnone" role="note" aria-label="No playable version found">'+
+    '<div class="vnh">No playable version found</div>'+
+    '<div class="vns">Search for '+esc(q)+':</div>'+
+    '<div class="vnb"><a class="vnbtn" href="'+esc(sc)+'" target="_blank" rel="noopener">'+IC.soundcloud+'<b>SoundCloud</b></a>'+
+    '<a class="vnbtn" href="'+esc(yt)+'" target="_blank" rel="noopener">'+IC.youtube+'<b>YouTube</b></a></div></div>';}
+/* The step-2 card's other uploads by name, minus any row already listed (by url). */
+function vcOthers(d,listed){var v=vcOf(d); if(!v||v.kind!=='title'||!v.row) return [];
+  var seen={}; (listed||[]).forEach(function(c){if(c&&c.url) seen[c.url]=1;}); seen[v.row.url]=1;
+  return (v.others||[]).filter(function(c){if(!c||!c.url||seen[c.url]||!vcRowPlay(c)) return false; seen[c.url]=1; return true;});}
+/* "Other versions we checked" for a card that has no measured rows under it: shown only when there
+   is at least one, never an empty section. */
+function vcFold(d,listed,rank0){var x=vcOthers(d,listed); if(!x.length) return '';
+  return '<details class="othv"><summary><span>Other versions we checked · '+x.length+'</span>'+
+    '<span class="cv">'+IC.chev+'</span></summary><div class="list">'+
+    x.slice(0,12).map(function(c,i){return trackRow(c,false,'',false,{rank:i+(rank0||1), word:'Matched by name'});}).join('')+
+    '</div></details>';}
+/* Ask the engine for the ladder (GET /versions: text search only, no Shazam, no audio) and redraw
+   this same card, without its entrance, once it answers. One ask per clip per session. */
+var VC_ASK={}, VC_REFRESH=false;
+function vcFetch(d){
+  var u=curURL; if(!u||!d||VC_ASK[u]) return; VC_ASK[u]='busy';
+  var e=encodeURIComponent, lab=String(d.sound_name||d.credit||'');
+  var q='song='+e(d.base_song||'')+'&artist='+e(d.base_artist||'')+'&speed='+e(d.speed||'')+'&label='+e(lab)+
+    '&art='+e(/^https:\/\//i.test(String(d.art||''))?d.art:'')+'&preview='+e(NC_PREV.test(String(d.preview_url||''))?d.preview_url:'');
+  var done=function(j){
+    VC_ASK[u]='done';
+    if(curURL!==u||lastResult!==d) return;
+    var v=j&&j.ok&&j.version_card;
+    d.version_card=(v&&v.kind)?v:{kind:'none', searched:true};
+    if(v&&v.kind==='original'&&v.preview&&!d.preview_url) d.preview_url=v.preview;
+    if(!d.art&&j&&/^https:\/\//i.test(String(j.art||''))) d.art=j.art;
+    VC_REFRESH=true; try{renderResult(d);}finally{VC_REFRESH=false;}};
+  var ac=window.AbortController?new AbortController():null, tm=ac?setTimeout(function(){try{ac.abort();}catch(x){}},12000):0;
+  fetch(ENGINE+'/versions?'+q,{signal:ac?ac.signal:undefined}).then(function(r){return r.json();})
+    .catch(function(){return null;}).then(function(j){clearTimeout(tm); done(j);});}
+/* ONE RULE FOR THE QUESTION (brief: "Use 'right version?' whenever a version card is shown"): a crown,
+   any version row, or a playable card says "version"; only "No playable version found" asks "song". */
+function vcShown(d){return !!(ncCrowned(d)||(d&&(d.candidates||[]).length)||vcTitleRow(d)||ncPlay(d));}
+function vcLoading(){
+  return '<div class="vload" role="status" aria-label="Finding a version you can play">'+
+    '<span class="vlart"></span><span class="tt"><i class="vlb w1"></i><i class="vlb w2"></i>'+
+    '<span class="vlt">Finding a version you can play</span></span></div>';}
 function ncCard(d){
+  // RESULT LADDER step 2: the upload found by name, on the crown's card with its own play button
+  var _vr=vcTitleRow(d);
+  if(_vr){var _vp=vcRowPlay(_vr);
+    return trackRow(_vr,true,'',false,{ipid:_vp.yt||'', ipsc:!!_vp.sc, ipurl:_vp.sc||_vp.url, word:'Matched by name'});}
   var s=(d&&d.source_at_speed&&d.source_at_speed.title)?d.source_at_speed:null;
   var ttl=s?s.title:String(d.base_song||''), who=s?(s.artist||''):String(d.base_artist||'');
   var line='The original release';
   var pp=ncPlay(d), btn='';
+  // step 4 (nothing playable anywhere), or the loading state while /versions answers
+  if(!pp) return vcWaiting(d)?vcLoading():vcNone(d);
+  // step 3: the original release, highlighted, with its source badge
+  var _vc=vcOf(d), _src=(_vc&&_vc.kind==='original'&&_vc.source)?_vc.source:
+    pp.sc?'soundcloud':pp.yt?'youtube':pp.from==='Apple Music'?'apple':pp.from==='Deezer'?'deezer':'';
   if(pp){
     var plbl=ncLabel(d,pp);
     btn='<span class="pl" role="button" tabindex="0" aria-label="'+esc(plbl)+'" title="'+esc(plbl)+'"'+
       ' data-ipopen="1" data-ipid="'+esc(pp.yt||'')+'" data-ipurl="'+esc(pp.sc||pp.aud||pp.url||'')+'">'+IC.play+'</span>';}
-  return '<div class="nca" role="note" aria-label="'+esc(ttl+(who?' by '+who:'')+'. '+line)+'">'+
-    rowThumb({art:d.art||'', title:ttl, uploader:who})+
+  return '<div class="nca vtop" role="note" aria-label="'+esc(ttl+(who?' by '+who:'')+'. '+line)+'">'+
+    rowThumb({art:d.art||(_vc&&_vc.art)||'', title:ttl, uploader:who})+
     '<span class="tt"><div class="nm">'+esc(ttl)+'</div>'+
     (who?'<div class="by">'+esc(who)+'</div>':'')+
-    '<div class="ncl">'+esc(line)+'</div></span>'+btn+'</div>';}
+    '<div class="ncl">'+esc(line)+'</div>'+(_src?'<div class="mt">'+srcChip(_src)+'</div>':'')+'</span>'+btn+'</div>';}
 /* FIX 7: THE CLOSEST VERSION WITH NO CROWN. Which row stands on the closest version card when
    nothing was crowned: the engine's own pick (server `_closest_pick`, logged with its reason)
    when the payload carries one, else the same rule here for an older saved answer. A row can
@@ -4672,11 +4777,13 @@ var NC_PREV=/^https:\/\/(audio-ssl\.itunes\.apple\.com|[a-z0-9-]*preview[a-z0-9-
    the same thing): the song's own title, "a preview of" for the 30 s preview, and the original
    speed when the clip is not at normal speed. */
 function ncLabel(d,pp){
+  var _vr=vcTitleRow(d); if(_vr) return 'Play '+(_vr.title||'this version');
   var s=(d&&d.source_at_speed&&d.source_at_speed.title)?d.source_at_speed:null;
   var ttl=s?s.title:String((d&&d.base_song)||'');
   return (pp.aud?'Play a preview of ':'Play ')+ttl+(pp.orig?', at its original speed':'');}
 function ncPlay(d){
   if(!d) return null;
+  var _vr=vcTitleRow(d); if(_vr) return vcRowPlay(_vr);      // RESULT LADDER step 2
   var s=(d.source_at_speed&&d.source_at_speed.title)?d.source_at_speed:null;
   var nrm=function(x){return String(x||'').toLowerCase().replace(/\s+/g,' ').trim();};
   if(s && nrm(s.title)!==nrm(d.base_song)) return null;
@@ -4758,7 +4865,7 @@ function verdictRow(d){
   // on screen, as before: a crown or version rows ask about the version, a bare song the song
   // ROUND 5E: thanks only for what the engine has; a body still in the outbox reads as sending or not sent
   var q=(v&&st.out.length)?(st.out.some(function(b){return !!FB_FLY[b.id];})?'Sending…':FB_FAIL):
-    v==='right'?VF_THX_OK:v==='wrong'?VF_THX_NO:((ncCrowned(d)||((d.candidates||[]).length&&pk))?'Did we get the right version?':'Did we get the right song?');
+    v==='right'?VF_THX_OK:v==='wrong'?VF_THX_NO:(vcShown(d)?'Did we get the right version?':'Did we get the right song?');
   return '<div class="vfeed'+(v?' done is-'+v:'')+'" id="vfeed" role="group" aria-label="Rate this result">'+
     '<span class="vq" id="vfq" aria-live="polite">'+q+'</span><span class="vbx">'+
     '<button type="button" class="vy'+(v==='right'?' on':'')+'" id="vfy" aria-label="Right version"'+(v?' disabled':'')+'>'+VF_OK+'</button>'+
@@ -5153,7 +5260,7 @@ function renderResult(d,partial){
   lastResult=d;
   // WAVE 2026-09-30: the card the 4 s budget rebuilds mid-hunt, over the one on screen, is the same card:
   // it does not play its entrance again (the whole card used to fade in a second time right after the finish)
-  result.classList.toggle('wl-still', !!(HUNT_ON && !partial && document.getElementById('app').getAttribute('data-state')==='locked' &&
+  result.classList.toggle('wl-still', !!((HUNT_ON||VC_REFRESH) && !partial && document.getElementById('app').getAttribute('data-state')==='locked' &&
     result.querySelector('.hero')));
   backHandler=goHome;  // the top-left chevron always goes to Addify home (COMMIT-AUDIT F5)
   document.getElementById('share').hidden=!shareable(d);   // APPLYALL 2026-09-29 (build 3): no dead Share on a miss card
@@ -5622,7 +5729,7 @@ function renderResult(d,partial){
   var noCrown=false;           // a shelf rendered that explicitly declines to crown one
   // FIX 7: the closest version card when it is the song itself (ncCard), with its play band
   var songShelf=function(){return '<div class="sect">The closest version we found</div>'+
-    '<div class="list">'+ncCard(d)+'</div>'+ncBand(d);};
+    '<div class="list">'+ncCard(d)+'</div>'+ncBand(d)+vcFold(d,[],1);};
   /* SAME FIGURE AS THE ROWS. This note used to compare raw core and print it, so the
      one line meant to temper the crown printed "(100% vs 93%)" - core shown as 100%, the
      exact overclaim the chips no longer make - and read against rows that now carry a
@@ -5840,14 +5947,22 @@ function renderResult(d,partial){
     // holds the rest and never repeats the card; with nothing left it is not drawn.
     var _ork=byMatch(cands), _cl=closestRow(d,_ork);
     var _rest=_cl?_ork.filter(function(c){return c!==_cl;}):_ork;
+    // RESULT LADDER: the upload on the card (step 2) is never repeated in the fold, and the uploads
+    // the hunt found by name but could not measure join the fold after the measured rows
+    var _vtr=_cl?null:vcTitleRow(d);
+    if(_vtr) _rest=_rest.filter(function(c){return c.url!==_vtr.url;});
+    var _vx=_cl?[]:vcOthers(d,_rest);
     shelf='<div class="sect">The closest version we found</div>'+crowdCard+
       (_cl?'<div class="list">'+trackRow(_cl,true,'',false,{rank:1})+'</div>'
           :'<div class="list">'+ncCard(d)+'</div>'+ncBand(d))+
-      (_rest.length?'<details class="othv"><summary>'+
-        '<span>Other versions we checked · '+_rest.length+'</span>'+
+      ((_rest.length||_vx.length)?'<details class="othv"><summary>'+
+        '<span>Other versions we checked · '+(_rest.length+_vx.length)+'</span>'+
         '<span class="cv">'+IC.chev+'</span></summary><div class="list">'+
         _rest.slice(0,12).map(function(c,i){
-          return trackRow(c,false,'',false,{rank:i+(_cl?2:1)});}).join('')+'</div></details>':'');
+          return trackRow(c,false,'',false,{rank:i+(_cl?2:1)});}).join('')+
+        _vx.slice(0,Math.max(0,12-Math.min(12,_rest.length))).map(function(c,i){
+          return trackRow(c,false,'',false,{rank:Math.min(12,_rest.length)+i+(_cl?2:1), word:'Matched by name'});}).join('')+
+        '</div></details>':'');
     }}
   // ONE SEQUENCE (Roham 2026-09-26: "the hunting the exact version and finding the exact version
   // should be one sequence"). The hunt used to show its own 0-100% bar here, then a different
@@ -5872,7 +5987,9 @@ function renderResult(d,partial){
   // while the wave runs (partial render or the tracker) no version of any kind is drawn,
   // whichever path called us (a fold before /health's features landed drew the list).
   // The list lands with the final render when the wave reaches 100%.
-  if(hunting){ shelf='<div class="list" id="livelist" style="margin-top:11px"></div>'; plain=false; noCrown=false; }
+  // RESULT LADDER: the version card's place holds a loading state while the hunt runs, never a blank gap
+  if(hunting){ shelf='<div class="sect">The closest version we found</div><div class="list">'+vcLoading()+'</div>'+
+    '<div class="list" id="livelist" style="margin-top:11px"></div>'; plain=false; noCrown=false; }
   else shelf+=simEdits(d);          // CRATE_DIR_ALIGN: its own group under the versions
   // `pv` is built further up now - see the hoist note next to `var ex`.
   // Preview has left this row for the cover's own corner control (layout spec item 7), so
@@ -6028,6 +6145,7 @@ function renderResult(d,partial){
   if(agb) agb.onclick=goHome;
   var bkb=document.getElementById('backbtn');
   if(bkb) bkb.onclick=goHome;
+  if(!partial && !hunting && vcWaiting(d)) vcFetch(d);   // RESULT LADDER: fill the card's loading state
 }
 function songs(n){return n+(n===1?' song':' songs');}
 
