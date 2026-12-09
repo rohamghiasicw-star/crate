@@ -4680,6 +4680,17 @@ function vcFetch(d){
 /* ONE RULE FOR THE QUESTION (brief: "Use 'right version?' whenever a version card is shown"): a crown,
    any version row, or a playable card says "version"; only "No playable version found" asks "song". */
 function vcShown(d){return !!(ncCrowned(d)||(d&&(d.candidates||[]).length)||vcTitleRow(d)||ncPlay(d));}
+/* The in-app band for an upload card (the markup ncBand and the crown use), with the upload's own art. */
+function rowBand(c){
+  var art=String((c&&c.art)||'').replace(/-t\d+x\d+(\.\w+)$/,'-t500x500$1'); if(!/^https:\/\//i.test(art)) art='';
+  return '<div class="ipl" id="ipl" hidden'+(art?' data-art="'+esc(art)+'"':'')+'>'+
+    '<button class="ipbtn" id="iplbtn" type="button" aria-label="Pause">'+
+      '<svg class="iprg" viewBox="0 0 64 64" aria-hidden="true"><circle class="iprgbg" cx="32" cy="32" r="29"/><circle class="iprgfg" cx="32" cy="32" r="29"/></svg>'+
+      '<span class="ipgl">'+IC.pause+'</span>'+
+    '</button>'+
+    '<div class="ipvid" id="ipvid"></div>'+
+    '<button class="iplx" id="iplx" type="button" aria-label="Close">'+IC.x+'</button>'+
+  '</div>';}
 function vcLoading(){
   return '<div class="vload" role="status" aria-label="Finding a version you can play">'+
     '<span class="vlart"></span><span class="tt"><i class="vlb w1"></i><i class="vlb w2"></i>'+
@@ -5949,11 +5960,14 @@ function renderResult(d,partial){
     var _rest=_cl?_ork.filter(function(c){return c!==_cl;}):_ork;
     // RESULT LADDER: the upload on the card (step 2) is never repeated in the fold, and the uploads
     // the hunt found by name but could not measure join the fold after the measured rows
+    // RESULT LADDER: the closest upload plays in the same in-app band as the crown (one layout)
+    var _clp=_cl?vcRowPlay(_cl):null;
     var _vtr=_cl?null:vcTitleRow(d);
     if(_vtr) _rest=_rest.filter(function(c){return c.url!==_vtr.url;});
     var _vx=_cl?[]:vcOthers(d,_rest);
     shelf='<div class="sect">The closest version we found</div>'+crowdCard+
-      (_cl?'<div class="list">'+trackRow(_cl,true,'',false,{rank:1})+'</div>'
+      (_cl?'<div class="list">'+trackRow(_cl,true,'',false,_clp?{rank:1,ipid:_clp.yt||'',ipsc:!!_clp.sc,ipurl:_clp.sc||_clp.url}:{rank:1})+'</div>'+
+           (_clp?rowBand(_cl):'')
           :'<div class="list">'+ncCard(d)+'</div>'+ncBand(d))+
       ((_rest.length||_vx.length)?'<details class="othv"><summary>'+
         '<span>Other versions we checked · '+(_rest.length+_vx.length)+'</span>'+
