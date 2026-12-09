@@ -1117,6 +1117,11 @@ def _edit_worthy(src, fp):
     licensed track used straight is already exact from Shazam."""
     if src.get("is_original"):
         return True
+    # INSTAGRAM WITHHELD THE MUSIC INFO (logged out, clips_music_attribution_info null). The card
+    # shows "Original audio", so nothing says the clip is a plain licensed track: hunt. Reel
+    # DewW-59tQD9 stopped at "named" with 0 downloads while its audio was an outro edit.
+    if src.get("credit_withheld"):
+        return True
     # TIKTOK HUNTS LIKE INSTAGRAM (Konnor 2026-12-09: "Everytime I scan a song on TikTok it just
     # shows closest version and can't play it, can't find 'other version' ... It needs to be same
     # as how IG works"). A TikTok clip on a licensed sound at 1.0x stopped at /base (KTE, North
@@ -3077,7 +3082,8 @@ def _phase1(url, key, t0):
                 E.tlog("seek_plan", 0.0, entries=[
                     ((e.get("title") or "")[:40], e["m0"], e["s"], e["n"])
                     for e in ctx["seek_plan"]["entries"]],
-                    cut=[(t or "")[:40] for t in ctx["seek_plan"].get("cut") or []])
+                    cut=[(t or "")[:40] for t in ctx["seek_plan"].get("cut") or []],
+                    slide=(ctx["seek_plan"].get("slide") or {}).get("title"))
         # Joined last so it never delays the fingerprint. By now it has had the whole
         # Shazam sweep to finish in, so the budget is a backstop, not a wait.
         #
@@ -4543,7 +4549,30 @@ def _crown_other_song(top, base_title, reup=None, res=None):
     return None
 
 
-def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True):
+_SPEED_UP_WORD = re.compile(r"sped|speed|nightcore", re.I)
+
+
+def _speed_families(text):
+    """The speed directions a title claims: {"up"} for sped up / speed up / nightcore, {"down"}
+    for slowed / slow + reverb / super / ultra slowed / daycore, both, or none."""
+    return {("up" if _SPEED_UP_WORD.search(m.group(0)) else "down")
+            for m in _SPEED_CLAIM.finditer(text or "")}
+
+
+def _named_speed_ok(cand_title, named):
+    """SPEEDCLAIM vs SHAZAM'S OWN ENTRY (2026-12-10). When the catalogue entry Shazam matched at
+    1.0x is itself a speed edit ("FOCUS II (Slowed)", "Misery. (sped up)"), the clip playing at
+    1.0x against it IS that edit, so an upload whose title claims the same direction is
+    consistent with the clip, not a contradiction. Cases: DgrN5i0R4e7 refused all six rows
+    including "FOCUS 2 (Slowed)" (fp 0.842, reversed 0.662); Dd1ukvoqw_H refused "pupsies misery
+    sped up" (core 1.000, fp 0.959, reversed 0.672). Only the speed-claim rule stands down; the
+    tempo gate (measured vspeed), the fp floor and the null control still judge the row."""
+    nf = _speed_families(named)
+    cf = _speed_families(cand_title)
+    return bool(nf and cf and cf <= nf)
+
+
+def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None):
     """Why this candidate must not be crowned as the exact edit, or None if it may be.
 
     The two speed rules only fire when the clip was measured to be AT NORMAL SPEED. On a
@@ -4608,7 +4637,22 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
         # half of cog A: the refusal asserted a finding the engine did not have.
         _phrase = "nothing measured a speed shift on this clip"
     if speed_as_posted and _SPEED_CLAIM.search(title):
-        return "%s, candidate titles itself a speed edit" % _phrase
+        # ...and only for an upload that plays at the clip's own speed (rank_key's speed_exact
+        # band): the consistency argument is "the clip IS Shazam's speed edit at 1.0x", so an
+        # upload of it must measure 1.0x too. Test box 2026-12-09, FOCUS II with the YouTube
+        # upload unreachable: "quietshadow - FOCUS (slowed)" at vspeed 0.9625 would have taken
+        # the crown on this rule alone.
+        try:
+            _vs = abs(math.log(max(0.25, float(top.get("vspeed") or 1.0)), 2))
+        except (TypeError, ValueError):
+            _vs = 1.0
+        if not (_named_speed_ok(title, named) and _vs <= 0.03):
+            return "%s, candidate titles itself a speed edit" % _phrase
+        try:
+            E.tlog("speedclaim_named", 0.0, title=(top.get("title") or "")[:80],
+                   named=(named or "")[:80], url=(top.get("url") or "")[:120])
+        except Exception:
+            pass
 
     # -- RULE 2: the tilt check, judged on the LABEL view, unchanged from before the fix.
     # Deliberately NOT switched over to the measurement - see the docstring. `tilt_readable`
@@ -4677,7 +4721,7 @@ def _gate_rows(candidates, verified, rejects, clean_all, measured, base_title,
                 _why, _sv = _crown_tempo_mismatch(vc, measured, base_title, res=res)
                 if not _why:
                     _why = _crown_contradicts(vc, gate_label, mdir, measured=measured,
-                                              tilt_readable=(_sv is None))
+                                              tilt_readable=(_sv is None), named=base_title)
                 if not _why:
                     _why = _crown_other_song(vc, base_title, reup, res)
                 if _why:
@@ -6946,7 +6990,8 @@ def _phase2(ctx, on_cand=None):
                 if not _why:
                     _why = _crown_contradicts(_cand, _gate_label, mdir,
                                               measured=measured,
-                                              tilt_readable=(_sv is None))
+                                              tilt_readable=(_sv is None),
+                                              named=base_title)
                 if not _why:
                     _why = _crown_other_song(_cand, base_title, _reup, res)
                 if not _why:
@@ -7059,7 +7104,7 @@ def _phase2(ctx, on_cand=None):
                     _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
                     if not _w:
                         _w = _crown_contradicts(c, _gate_label, mdir, measured=measured,
-                                                tilt_readable=(_s is None))
+                                                tilt_readable=(_s is None), named=base_title)
                     if not _w:
                         _w = _crown_other_song(c, _corr.get("song") or base_title, _reup, res)
                     if not _w:
