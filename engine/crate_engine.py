@@ -9388,7 +9388,7 @@ SLIDE_MAX = int(os.environ.get("CRATE_SLIDE_MAX", 6))
 SLIDE_RESERVE = int(os.environ.get("CRATE_SLIDE_RESERVE", 2))
 SLIDE_START = 8.0                       # the head (0-20 s, verify slides 4 s more) is read already
 SLIDE_SPAN = float(os.environ.get("CRATE_SLIDE_SPAN", 200.0))
-SLIDE_FETCH_TIMEOUT = float(os.environ.get("CRATE_SLIDE_FETCH_TIMEOUT", 10.0))
+SLIDE_FETCH_TIMEOUT = float(os.environ.get("CRATE_SLIDE_FETCH_TIMEOUT", 16.0))   # async: never holds a batch
 SLIDE_JOIN_WAIT = float(os.environ.get("CRATE_SLIDE_JOIN_WAIT", 4.0))   # ranking pass, at most
 # a row read only because its title names the song must show SOME head evidence: Mac lab
 # 2026-12-10, International Love, the four title-only reads went to heads at fp 0.523-0.582 /
