@@ -216,6 +216,18 @@ class LandedGrace(unittest.TestCase):
         self.assertLess(took, E.RECALL_LANDED_WAIT + 0.5)
         self.assertIsNotNone(lane.landed_waited)
 
+    def test_finished_never_waits(self):
+        a = {"title": "Highest in the room - outro edit", "url": "u-a", "recall_why": "sc_first:2"}
+        c = {"title": "stuck", "url": "u-stuck", "recall_why": "length"}
+        lane = E._RecallLane("clip.wav", None, self.tmp)
+        lane.start([a, c])
+        time.sleep(0.3)
+        t0 = time.time()
+        got = lane.finished()
+        self.assertLess(time.time() - t0, 0.2)
+        lane.close()
+        self.assertEqual([x["url"] for x, _r in got], ["u-a"])
+
     def test_grace_off(self):
         old = E.RECALL_LANDED_WAIT
         E.RECALL_LANDED_WAIT = 0.0

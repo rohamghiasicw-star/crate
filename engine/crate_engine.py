@@ -7477,6 +7477,9 @@ RECALL_JOIN_WAIT = 4.0       # the ranking pass waits at most this for a lane ro
 # closed at 20.11 s, finished verifying at 20.74 s and was dropped; the scan crowned nothing.
 # A row still downloading is never waited for (kelthraxx's mashup rows held the old join 4 s).
 RECALL_LANDED_WAIT = float(os.environ.get("CRATE_RECALL_LANDED_WAIT", 2.0))
+# SETTLED LEAD (2026-12-10): on a settled hunt, a finished lane row at CORE_SAME whose raw fp
+# leads every settling row by FP_LEAD still joins the pool (see the ranking pass). 0 = off.
+RECALL_SETTLED_LEAD = _speed_flag("CRATE_RECALL_SETTLED_LEAD", True)
 RECALL_NICE = 15             # how much lower a lane job's CPU priority is (Linux; see _RecallLane)
 EQ_ALIGN_MIN = 5.0           # eq_aligned needs this much clip and upload side by side
 
@@ -8031,6 +8034,21 @@ class _RecallLane(object):
                 if lw > 0:
                     concurrent.futures.wait(late, timeout=lw)
                 self.landed_waited = round(time.time() - _t2, 2)
+        out = []
+        for c, f in futs:
+            if f.done() and not f.cancelled():
+                try:
+                    got = f.result()
+                except Exception:
+                    got = None
+                if got:
+                    out.append((c, got))
+        return out
+
+    def finished(self):
+        """[(row, scores)] for the jobs that have already finished. Never waits."""
+        with self.lock:
+            futs = list(self.jobs)
         out = []
         for c, f in futs:
             if f.done() and not f.cancelled():
@@ -13244,6 +13262,22 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     if _rc_lane is not None:
         _rc_settled = recall_settled(cands)
         _rc_got = [] if _rc_settled else _rc_lane.join(_hb)
+        _rc_lead = None
+        if _rc_settled and RECALL_SETTLED_LEAD:
+            # SETTLED, BUT A FINISHED LANE ROW IS CLEARLY THE BETTER RECORDING MATCH (2026-12-10,
+            # reel DewW-59tQD9 on the test box): "Edit audio" (core 0.967, fp 0.712) settled the
+            # hunt and the lane's "Highest in the room - outro edit" (core 1.000, fp 0.843; 0.977
+            # at 1:00, reversed 0.646) was dropped unread. A lane row that has ALREADY finished
+            # (no wait) joins only when it is at CORE_SAME and its raw fp leads every settling
+            # row by FP_LEAD, the same lead the ranking uses among saturated cores.
+            try:
+                _rc_best = max(float(c.get("fp") or 0) for c in cands if recall_settles(c))
+                _rc_got = [(c, r) for c, r in _rc_lane.finished()
+                           if (r.get("core") or 0) >= CORE_SAME
+                           and float(r.get("fp") or 0) >= _rc_best + FP_LEAD]
+                _rc_lead = round(_rc_best, 4)
+            except Exception:
+                _rc_got = []
         _rc_lane.close()
         _rc_took = []
         for c, r in _rc_got:
@@ -13262,7 +13296,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         try:                        # NEVER FATAL: the log line can never cost the scan
             tlog("recall_lane_end", 0.0, settled=_rc_settled, n=len(_rc_rows),
                  took=len(_rc_took), waited=_rc_lane.waited, stopped_at=_rc_lane.stopped_at,
-                 landed_waited=_rc_lane.landed_waited,
+                 landed_waited=_rc_lane.landed_waited, settled_lead_vs=_rc_lead,
                  since_start=round(time.time() - (_rc_lane.t0 or time.time()), 2),
                  rows=[[(c.get("title") or "")[:50], c.get("recall_why"),
                         (c.get("core") if c.get("recall_lane") else None),
