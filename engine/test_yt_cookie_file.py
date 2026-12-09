@@ -346,7 +346,18 @@ try:
     # YT DEAD SKIP on (the default): no today's route while it is dead, except one canary a window
     E.YT_DEAD_SKIP = True
     FakePopen.mode = "ok"
+
+    def counting_bot_wall(*a, **k):
+        route_calls.append(1)
+        raise RuntimeError("ERROR: [youtube] x: Sign in to confirm you're not a bot.")
+    E._dl_direct = counting_bot_wall
     E._YT_ROUTE["fails"] = E.YT_ROUTE_DEAD_AFTER
+    E._YT_ROUTE["wall"] = 0                    # dead, but not on the bot wall: no skip
+    E._YT_CANARY["t"] = time.time()
+    route_calls[:] = []
+    check("dead skip: a dead route that is not the bot wall is never skipped",
+          not E._yt_dead_skip("https://www.youtube.com/watch?v=zzzzzzzzzzz"))
+    E._YT_ROUTE["wall"] = E.YT_ROUTE_DEAD_AFTER
     E._YT_CANARY["t"] = time.time()            # canary not due
     s16 = mkscan(YT)
     route_calls[:] = []

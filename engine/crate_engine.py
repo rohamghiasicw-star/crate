@@ -716,20 +716,36 @@ def _ytckf_int(name, default, top):
 YT_CKF_PER_SCAN = _ytckf_int("CRATE_YT_CK_PER_SCAN", 2, 6)
 YT_CKF_PER_HOUR = _ytckf_int("CRATE_YT_CK_PER_HOUR", 60, 150)
 # ROUTE DEAD: today's YouTube route, failures in a row (process-wide; not CRATE_YT_WALL). See the header above.
-_YT_ROUTE = {"fails": 0}
+_YT_ROUTE = {"fails": 0, "wall": 0}
 YT_ROUTE_DEAD_AFTER = 3
 
 
 def _yt_route_note(ok):
     with _YTCKF_LOCK:
         _YT_ROUTE["fails"] = 0 if ok else _YT_ROUTE["fails"] + 1
+        if ok:
+            _YT_ROUTE["wall"] = 0
+
+
+# THE BOT WALL, as the in-process extract words it (the server's journal 2026-12-08..09: 643 of 643
+# YouTube errors "Sign in to confirm you're not a bot"). Only failures that say so count toward
+# YT DEAD SKIP: a row can also fail for itself (SABR-only formats, a removed video), and three of
+# those in a row on a host YouTube does not wall must never switch YouTube off there.
+_YT_WALL_TEXT = re.compile(r"not a bot|sign in to confirm|login_required", re.I)
+
+
+def _yt_wall_note(err):
+    if err and _YT_WALL_TEXT.search(err):
+        with _YTCKF_LOCK:
+            _YT_ROUTE["wall"] += 1
 
 
 def _yt_route_dead():
     return _YT_ROUTE["fails"] >= YT_ROUTE_DEAD_AFTER
 
 
-# YT DEAD SKIP (speed 2026-12-09, ~/crate-speedlab). While today's YouTube route is dead (above),
+# YT DEAD SKIP (speed 2026-12-09, ~/crate-speedlab). While today's YouTube route is dead (above)
+# and the last YT_ROUTE_DEAD_AFTER of its failures were the bot wall itself (_YT_WALL_TEXT),
 # a YouTube row with no cookie download left still ran it in full: the in-process extract, then
 # the yt-dlp subprocess, both refused. Live tlog 2026-12-03..09: 397 such rows, 0 landed, median
 # 5.3 s / p90 12.0 s each, ~4 a scan, every one a Python start and an extract on a box whose
@@ -737,13 +753,23 @@ def _yt_route_dead():
 # fails at once, the same empty row it ended as. One real try per YT_DEAD_CANARY_S still runs, so
 # a route that comes back is seen (its success clears the dead count, like any success).
 YT_DEAD_SKIP = _speed_flag("CRATE_YT_DEAD_SKIP", True)
+# YT SABR FALLBACK (reliability 2026-12-09). The fallback download asks for `player_client=android`
+# only (_YT_CLIENTS, the 2026-09-25 pick). YouTube now runs a SABR-only experiment on that client:
+# its https formats come back without a URL and yt-dlp stops with "Requested format is not
+# available". Lab tlog (diag, 2026-12-09): 77 of 147 YouTube downloads failed, 4.7 s median, and
+# the same id passes or fails from one request to the next (2Abk1jAONjw passed, then failed).
+# Measured on 10 failed ids, Homebrew yt-dlp 2026.08.19, one at a time: android 4/10, yt-dlp's
+# default clients 10/10 (median 2.2 s vs 2.5 s). A row android fails gets ONE retry with the
+# default clients; android stays first, so every row it serves today is fetched exactly as
+# before. Never on the bot wall (_YT_WALL_TEXT): there it could only fail again.
+YT_SABR_FALLBACK = _speed_flag("CRATE_YT_SABR_FALLBACK", True)
 YT_DEAD_CANARY_S = 120.0
 _YT_CANARY = {"t": 0.0}
 
 
 def _yt_dead_skip(url):
     """True: skip today's route for this YouTube row (dead, and the canary is not due)."""
-    if not (YT_DEAD_SKIP and _yt_route_dead()):
+    if not (YT_DEAD_SKIP and _yt_route_dead() and _YT_ROUTE["wall"] >= YT_ROUTE_DEAD_AFTER):
         return False
     now = time.time()
     with _YTCKF_LOCK:
@@ -761,6 +787,16 @@ def _ytckf_holds(scan, url):
     with _YTCKF_LOCK:
         return url in scan.picked and url not in scan.tried and scan.n < YT_CKF_PER_SCAN
 YT_CKF_TIMEOUT = 15.0            # dl_clip's own subprocess ceiling
+# COOKIE DOWNLOADS AT ONCE (reliability 2026-12-09, CRATE_YT_CK_CONC, 0 = no limit = as before).
+# Live tlog 2026-12-06..09 (yt-dlp 2026.12.6), each cookie download by how many ran beside it:
+# 1-4 at once 28 ok / 5 timeout; 5 at once 12 / 13; 6 at once 71 / 253 (+6 abandoned). A
+# download that runs into YT_CKF_TIMEOUT spends its slot and lands nothing, and the six rows a
+# scan reserves all start in the same wave. With a limit, a row waits for a free turn (at most
+# YT_CKF_CONC_WAIT s, and never past the hunt's cap) before it takes its slot. Unmeasured on the
+# box: it moves wall time (rows 4-6 start after rows 1-3), which is why it ships off.
+YT_CKF_CONC = _ytckf_int("CRATE_YT_CK_CONC", 0, 6)
+YT_CKF_CONC_WAIT = 20.0
+_YTCKF_SEM = threading.BoundedSemaphore(YT_CKF_CONC) if YT_CKF_CONC > 0 else None
 YT_CKF_PAUSE_AFTER = 3
 YT_CKF_PAUSE_S = 1800.0
 # Player clients for a cookie download. "" = yt-dlp's own pick for a signed-in session (2026.08.19:
@@ -972,6 +1008,24 @@ def _dl_yt_ckf(url, dst, seconds, abort, scan):
     failed): None unless the row holds a reserved slot, the caps allow it and a wav lands. Same
     sectioned command as dl_clip's subprocess plus --cookies <private copy>; killable by the hunt
     budget like abort.run (own process group, registered under its lock)."""
+    if abort is not None and abort.dead:
+        return None
+    if _YTCKF_SEM is None or not _ytckf_holds(scan, url):
+        return _dl_yt_ckf_go(url, dst, seconds, abort, scan)
+    _w0 = time.time()
+    while not _YTCKF_SEM.acquire(timeout=0.25):       # CRATE_YT_CK_CONC: wait for a turn
+        if (abort is not None and abort.dead) or time.time() - _w0 > YT_CKF_CONC_WAIT:
+            tlog("yt_ck_wait", time.time() - _w0, url=url, got=False)
+            return None
+    try:
+        if time.time() - _w0 > 0.5:
+            tlog("yt_ck_wait", time.time() - _w0, url=url, got=True)
+        return _dl_yt_ckf_go(url, dst, seconds, abort, scan)
+    finally:
+        _YTCKF_SEM.release()
+
+
+def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
     if abort is not None and abort.dead:
         return None
     sig = _ytckf_take(scan, url)
@@ -9087,6 +9141,7 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
     if DM_ON and _is_dm(url):
         return _dl_dm(url, dst, 0.0, seconds, timeout, abort)
     is_yt = "youtube.com" in url or "youtu.be" in url
+    _dxe = ""                                # the direct path's error text (YouTube rows)
     if is_yt and ytck is not None and _yt_route_dead() and _ytckf_holds(ytck, url):
         # ROUTE DEAD (YOUTUBE COOKIE FILE): today's route has failed on every recent YouTube row, so
         # a reserved row skips its ~3.6 s certain failure. A cookie miss still runs today's route.
@@ -9109,32 +9164,42 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
         if is_yt and _got:
             _yt_route_note(True)
         return _got
-    except Exception:
-        pass                                     # fall through to the proven subprocess
+    except Exception as _dx:
+        if is_yt:
+            _dxe = str(_dx)
+            _yt_wall_note(_dxe)                  # YT DEAD SKIP counts only the bot wall
     args = ytdlp_for(url) + [url, "-f", "bestaudio/best", "-x", "--audio-format", "wav",
                              "-o", dst.replace(".wav", ".%(ext)s"),
                              "--download-sections", "*0-%d" % seconds,
                              "--force-keyframes-at-cuts"]
-    if is_yt:
-        args += ["--extractor-args", _YT_CLIENTS]      # see _YT_CLIENTS
     _ck = is_yt and ytck is not None          # YOUTUBE COOKIE FILE: a failure may retry once with it
-    if abort is not None:
-        if not abort.run(args, timeout):     # own process group; counted for the server's tally
-            if is_yt and not abort.dead:
-                _yt_route_note(False)
-            return _dl_yt_ckf(url, dst, seconds, abort, ytck) if _ck else None
-    else:
+
+    def _sub(a):
+        """One yt-dlp subprocess try -> True when the wav landed (and the hunt still wants it)."""
+        if abort is not None:
+            return bool(abort.run(a, timeout)) and os.path.exists(dst)
         try:
             # server-kit: _run_ytdlp kills the whole process group on a timeout and counts
             # the download (CRATE_KILL_PGROUP=1); unset (the Mac) it is plain subprocess.run
-            _run_ytdlp(args, capture_output=True, text=True, timeout=timeout, check=True,
-                       kind="dl")
+            _run_ytdlp(a, capture_output=True, text=True, timeout=timeout, check=True, kind="dl")
         except Exception:
-            if is_yt:
-                _yt_route_note(False)
-            return _dl_yt_ckf(url, dst, seconds, abort, ytck) if _ck else None
-    if not os.path.exists(dst):
-        if is_yt:
+            return False
+        return os.path.exists(dst)
+
+    ok = _sub(args + (["--extractor-args", _YT_CLIENTS] if is_yt else []))     # see _YT_CLIENTS
+    if (not ok and is_yt and YT_SABR_FALLBACK and not (abort is not None and abort.dead)
+            and not _YT_WALL_TEXT.search(_dxe)):
+        # YT SABR FALLBACK: the android client's formats can come back URL-less (SABR-only), and
+        # "bestaudio/best" then has nothing to pick; yt-dlp's own client set still serves them
+        for f in _glob.glob(_glob.escape(os.path.splitext(dst)[0]) + ".*"):
+            try:
+                os.remove(f)                   # the failed try's parts
+            except OSError:
+                pass
+        ok = _sub(args)
+        tlog("yt_sabr_retry", 0.0, url=url, ok=ok)
+    if not ok:
+        if is_yt and not (abort is not None and abort.dead):
             _yt_route_note(False)
         return _dl_yt_ckf(url, dst, seconds, abort, ytck) if _ck else None
     if is_yt:
