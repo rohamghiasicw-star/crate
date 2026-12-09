@@ -11,7 +11,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Addify">
 <title>Addify. Name the sound in any clip</title>
-<script>if(window.ADDIFY_NATIVE||/Addify(-iOS)?\//.test(navigator.userAgent))document.documentElement.classList.add('native');</script>
+<script>if(window.ADDIFY_NATIVE||/Addify(-iOS)?\//.test(navigator.userAgent))document.documentElement.classList.add('native');
+/* LAUNCH 2026-12-09: a build whose native loading screen was redrawn to the launch spec says launch>=2; the splash then
+   takes that screen's ground (Home's) instead of the old BootView's #17141F */
+if(window.ADDIFY_NATIVE&&+window.ADDIFY_NATIVE.launch>=2)document.documentElement.classList.add('lx2');</script>
 <script>/* 2026-12-08 (Roham): the app page must not pinch- or double-tap-zoom. The viewport meta stops it in the
    WKWebView; these stop iOS's gesture zoom where the meta is ignored. */
 document.addEventListener('gesturestart',function(e){e.preventDefault();},{passive:false});
@@ -935,19 +938,66 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
 .cta.mic svg{width:17px;height:17px;vertical-align:-3px;margin-right:7px}
 .miccopy svg,.setrow .si svg{width:14px;height:14px}
 
-/* ---------- splash ---------- */
-.splash{position:fixed;inset:0;z-index:90;background:var(--bg);display:grid;place-items:center;
-  align-content:center;gap:14px;transition:opacity .4s}
+/* ---------- splash ----------
+   LAUNCH 2026-12-09 (Konnor's brief, Problem 4: one continuous launch). The app opens on the NATIVE loading
+   screen (ios/Addify/ContentView.swift BootView: SF "waveform" 44 pt, "Addify" title2 semibold, a spinner, on
+   #17141F, centred in the safe area), and iOS takes it off with no fade the moment this page finishes loading
+   (EngineWebView.swift pageLoaded). That native screen cannot change without an App Store build, so this splash
+   is drawn to sit EXACTLY on it: the same ground, the mark and the wordmark at the same centres, measured off
+   Konnor's Figure 9 (mark centre 55 px above the safe area's middle, wordmark line 13.5 px above it to 14.5 below, at
+   393 x 852). Only the glyph changes at the cut (bars to the app icon's wave tile) and the spinner goes; nothing
+   moves and the ground does not change. In the app the splash is already settled when it is uncovered (an
+   entrance there would blink the mark out and back); in a browser it is the first thing seen and plays the
+   brief's entrance. While it waits it breathes (a 1.5 s glow behind the tile, from zero, so nothing pops), then
+   it crossfades into Home over 300 ms as Home comes in: header, scan cluster 80 ms later, headline and paste
+   bar 80 ms after that. Reduce Motion: plain fades only. Timing lives in lxTry() at the boot. */
+.splash{position:fixed;inset:0;z-index:90;background:#15131d;transition:opacity .3s cubic-bezier(.33,0,.2,1);
+  --lx-st:env(safe-area-inset-top,0px); --lx-sb:env(safe-area-inset-bottom,0px)}
+:root[data-theme="light"] .splash{background:var(--card)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]) .splash{background:var(--card)}}
+html.native #splash{background:#17141F}   /* the native loading screen's ground (BootView), whatever the theme */
+html.native.lx2 #splash{background:#15131d}   /* a build with the launch spec (ADDIFY_NATIVE.launch 2): Home's ground */
 .splash[hidden]{display:none}
 .go2{color:var(--faint);display:grid;place-items:center;flex:none}
 .splash.bye{opacity:0;pointer-events:none}
-.spmark{width:84px;height:84px;border-radius:24px;display:grid;place-items:center;color:#fff;
-  background:linear-gradient(150deg,var(--accent2),var(--accent));
-  /* A zero-offset 70px accent halo is decoration, not depth, and on a dark ground it
-     reads as the mark emitting light. Black, offset, and tighter, so it sits instead. */
-  box-shadow:0 10px 26px rgba(0,0,0,.44);animation:pop .5s var(--ease) both}
-.spmark svg{width:44px;height:44px}
-.spname{font-size:19px;font-weight:750;letter-spacing:-.01em;animation:fade .5s .15s var(--ease) both}
+.lxc{position:absolute;left:0;right:0;height:0;top:calc(var(--lx-st) + (100% - var(--lx-st) - var(--lx-sb)) / 2)}
+/* the Home header's tile (#s-home .mtile: 34 px, wave 21 px) at the native mark's size, 46 px */
+.lxmark{position:absolute;left:50%;top:-55px;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:13.5px;
+  display:grid;place-items:center;color:#fff;background:linear-gradient(160deg,#9a90f8,#5b4de0)}
+.lxmark svg{width:28.4px;height:auto;display:block}
+.lxmark::before{content:"";position:absolute;inset:-34px;border-radius:50%;z-index:-1;pointer-events:none;
+  background:radial-gradient(closest-side,rgba(107,95,224,.5),rgba(107,95,224,0));opacity:0}
+.splash.lx-live .lxmark::before{animation:lxglow 1.5s ease-in-out infinite}
+/* the Home header's wordmark (#s-home .hd .brand: 700, -.02em, the page white) at the native one's size, 22 px */
+.lxname{position:absolute;left:0;right:0;top:-13.5px;height:28px;text-align:center;color:#F4F2FA;
+  font:700 22px/28px -apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",Roboto,sans-serif;
+  letter-spacing:-.02em;white-space:nowrap}
+:root[data-theme="light"] .lxname{color:var(--text)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]) .lxname{color:var(--text)}}
+html.native #splash .lxname{color:#F4F2FA}
+html:not(.native) .lxmark{animation:lxpop .35s cubic-bezier(.16,1,.3,1) both}
+html:not(.native) .lxname{animation:lxfade .3s cubic-bezier(.16,1,.3,1) .1s both}
+@keyframes lxpop{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes lxfade{from{opacity:0}to{opacity:1}}
+@keyframes lxglow{0%,100%{opacity:0}50%{opacity:1}}
+@keyframes lxorb{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+/* Home waits under the splash, then comes in as it fades: never a half-built Home, never a pop */
+body:has(> #splash:not([hidden]):not(.bye)) #s-home > .hd,
+body:has(> #splash:not([hidden]):not(.bye)) #s-home .orbwrap,
+body:has(> #splash:not([hidden]):not(.bye)) #s-home .tap,
+body:has(> #splash:not([hidden]):not(.bye)) #s-home .miccopy,
+body:has(> #splash:not([hidden]):not(.bye)) #s-home .form,
+body:has(> #splash:not([hidden]):not(.bye)) #tabbar{opacity:0}
+html.lx-in #s-home > .hd,html.lx-in #tabbar{animation:lxfade .34s cubic-bezier(.16,1,.3,1) backwards}
+html.lx-in #s-home .orbwrap{animation:lxorb .4s cubic-bezier(.16,1,.3,1) .08s backwards}
+html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{animation:lxfade .34s cubic-bezier(.16,1,.3,1) .16s backwards}
+@media (prefers-reduced-motion:reduce){
+  .splash{transition:opacity .3s ease!important}
+  html:not(.native) .lxmark,html:not(.native) .lxname{animation:lxfade .3s ease both!important}
+  html.native .lxmark,html.native .lxname,.splash.lx-live .lxmark::before{animation:none!important}
+  html.lx-in #s-home > .hd,html.lx-in #tabbar,html.lx-in #s-home .orbwrap,html.lx-in #s-home .tap,
+  html.lx-in #s-home .miccopy,html.lx-in #s-home .form{animation:lxfade .3s ease backwards!important}
+}
 
 /* ---------- onboarding ----------
    ONBOARDING v3 2026-09-30 (Konnor's redesign, addify-harness/onboarding3/KONNOR-ONBOARDING-SPEC.md):
@@ -2009,6 +2059,27 @@ html.native .tabbar{margin-left:calc(-1 * max(18px,env(safe-area-inset-right)));
 </style>
 </head>
 <body>
+<!-- Splash (LAUNCH 2026-12-09): in the markup, first in <body>, and visible from the very first frame, so no frame of
+     Home or of a bare ground ever comes before it. It sits exactly where the native loading screen draws its mark and
+     name (CSS above). A page opened by a share hides it here, in the same frame, as the scanning screen does below. -->
+<div class="splash" id="splash" aria-hidden="true">
+  <div class="lxc"><div class="lxmark"><svg viewBox="0 0 30 20" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round" aria-hidden="true"><path d="M3.4 10c2.2-8.6 5.5-8.6 7.7 0s5.5 8.6 7.7 0 5.5-8.6 7.7 0"/></svg></div>
+  <div class="lxname">Addify</div></div>
+</div>
+<script>/* LX: when the splash went on screen and what it waits for (lxTry at the boot). In the app it is uncovered when the
+   page finishes loading (the native screen comes off at WKWebView didFinish, right after the load event); in a browser
+   it is seen from the first frame. A failsafe takes it off at 4 s whatever happens to the boot script. */
+var LX={t0:(window.performance&&performance.now)?performance.now():0, load:0, boot:false, done:false, bye:0, tm:0,
+  nat:document.documentElement.classList.contains('native')};
+(function(){var s=document.getElementById('splash'), sh=false;
+  try{sh=/[?&](url|text|title)=/.test(location.search)||!!sessionStorage.getItem('addify-pending');}catch(e){}
+  if(sh) s.hidden=true;
+  else if(!LX.nat) setTimeout(function(){if(!LX.done) s.classList.add('lx-live');},350);   // breathes once the entrance is in
+  window.addEventListener('load',function(){LX.load=performance.now();
+    if(LX.nat&&!s.hidden) s.classList.add('lx-live');   // uncovered now: the glow starts from zero
+    if(typeof lxTry==='function') lxTry();});
+  setTimeout(function(){if(!LX.done&&typeof lxGo==='function') lxGo('failsafe');
+    else if(!LX.done){LX.done=true; s.classList.add('bye'); setTimeout(function(){s.hidden=true;},320);}},4000);})();</script>
 <div class="app" id="app" data-state="idle">
 <script>/* SHARE FIRST PAINT, first frame (Konnor 2026-10-03): a page opened by a share starts on the
    scanning screen, not Home. Boot below confirms it (shareFirstPaint) or puts Home back. */
@@ -2189,11 +2260,6 @@ html.native .tabbar{margin-left:calc(-1 * max(18px,env(safe-area-inset-right)));
   </div>
 
 
-<!-- Splash - one second on screen: logo, glow, done. -->
-<div class="splash" id="splash" hidden>
-  <div class="spmark" id="spmark"></div>
-  <div class="spname">Addify</div>
-</div>
 
 <!-- Onboarding v3 (2026-09-30, Konnor): three screens on one fixed card. -->
 <div class="onb" id="onb" hidden>
@@ -2297,7 +2363,6 @@ document.getElementById('back').innerHTML=IC.lchev;
 document.getElementById('share').innerHTML=IC.share;
 document.getElementById('plpic').innerHTML=waveGlyph(22);
 document.getElementById('plgo').innerHTML=IC.play;
-document.getElementById('spmark').innerHTML=waveGlyph(44);
 (function(){var t={ 'tb-home':IC.home,'tb-search':IC.search,'tb-lib':IC.save,'tb-prof':IC.user };
   Object.keys(t).forEach(function(id){document.querySelector('#'+id+' .ticon').innerHTML=t[id];});})();
 
@@ -8600,11 +8665,42 @@ function nav0(s){setState(s);}
 /* ============================================================
    SPLASH + ONBOARDING v3 - Konnor's three screens (2026-09-30)
    ============================================================ */
+/* LAUNCH 2026-12-09 (Konnor's brief, Problem 4). The boot calls splash() once Home is painted from local state
+   (finds, free-scan count, theme): nothing on the network is waited for (/trending fills in later). The splash
+   then leaves when all of these hold, and never later than LX_CAP after it could have:
+     - it has been on screen LX_MIN ms. In the app the native loading screen, drawn at the same place, has been up
+       since before this page was asked for, so the page's own load time counts towards it, and the page keeps at
+       least LX_NAT_MIN of its own so the glyph swap at the cut never reads as a blink;
+     - the plan is known (the first StoreKit answer, local, no network), so the scans pill never pops in;
+     - the system font is ready and Home has had its first layout (two frames).
+   Then: the splash fades out over 300 ms while Home comes in under it (CSS: header, scan cluster 92% to 100% at
+   80 ms, headline and paste bar at 160 ms). */
+var LX_MIN=600, LX_NAT_MIN=250, LX_CAP=600;
 function splash(){
-  var el=document.getElementById('splash');
-  el.hidden=false;
-  setTimeout(function(){el.classList.add('bye');},900);
-  setTimeout(function(){el.hidden=true;},1400);}
+  var el=document.getElementById('splash'); if(!el||LX.done) return;
+  if(el.hidden){el.hidden=false; LX.t0=performance.now(); if(!LX.nat) setTimeout(function(){el.classList.add('lx-live');},350);}   // a shared link that was not a clip: seen from now
+  LX.boot=true; lxTry();}
+/* when the splash may go: in the app, LX_MIN after navigation start (the native screen was up before it) and LX_NAT_MIN
+   after the page was uncovered; in a browser, LX_MIN after it was first seen */
+function lxSeen(){return LX.nat?Math.max(LX.load+LX_NAT_MIN,LX_MIN):LX.t0+LX_MIN;}
+function lxTry(){
+  if(LX.done||!LX.boot||LX.wait) return;
+  if(LX.nat&&!LX.load) return;                         // still under the native loading screen: the load event calls again
+  var due=lxSeen(), now=performance.now();
+  if(now<due){clearTimeout(LX.tm); LX.tm=setTimeout(lxTry,due-now); return;}
+  LX.wait=true;
+  var plan=new Promise(function(r){if(typeof PRO_KNOWN==='undefined'||PRO_KNOWN) r(); else proWaiters.push(r);});
+  var font=(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();
+  var cap=new Promise(function(r){setTimeout(function(){if(!LX.ready) LX.capped=true; r();},LX_CAP);});
+  Promise.race([Promise.all([plan,font]).then(function(){LX.ready=performance.now();}),cap]).then(function(){
+    requestAnimationFrame(function(){requestAnimationFrame(function(){lxGo('ready');});});});}
+function lxGo(why){
+  var el=document.getElementById('splash'), r=document.documentElement; if(LX.done) return;
+  LX.done=true; LX.why=why; LX.bye=performance.now(); clearTimeout(LX.tm);
+  if(!el||el.hidden){LX.gone=LX.bye; return;}
+  el.classList.add('bye'); r.classList.add('lx-in');      // same frame: the hold lifts as the stagger starts at 0
+  setTimeout(function(){el.hidden=true; el.classList.remove('lx-live'); LX.gone=performance.now();},320);
+  setTimeout(function(){r.classList.remove('lx-in');},700);}
 /* ONBOARDING v4 2026-11-12 (Konnor, War Room 2077). Two screens on one fixed card: what it
    does, then pin Addify to the share sheet, which is the last screen. Its one button, "Let's
    go", closes onboarding and lands on Home. Nothing in onboarding opens TikTok or Instagram,
