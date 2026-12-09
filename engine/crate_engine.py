@@ -6146,11 +6146,12 @@ async def fingerprint(audio, hints=None, hints_fn=None, stats=None, named_fn=Non
         if _heard_tok is not None:
             _HEARD.reset(_heard_tok)
     if fp and _heard_tok is not None:
-        _hs, _hd = set(), []
+        _hs, _hd = {}, []
         for h in _heard:
             k = ((h.get("title") or "").strip().lower(), (h.get("artist") or "").strip().lower())
             if k not in _hs:
-                _hs.add(k); _hd.append(h)
+                _hs[k] = dict(h, n=0); _hd.append(_hs[k])
+            _hs[k]["n"] += 1
         fp["heard"] = _hd[:24]
     if fp and decided_fn is not None:
         try:
@@ -7916,7 +7917,10 @@ def target_plan(base_title, heard=None, posted_rival=None, pair=None, edit_label
             seen.add(q.lower())
             out.append((q, kind, tuple(sorted(need))))
     others = []
-    for h in list(heard or []) + ([posted_rival] if posted_rival else []):
+    # a second song is one Shazam answered on 2+ probes (fp["heard"] counts them), or the posted
+    # 1.0x rival: a lone answer ("Feel it" on kyks, "confidential" on mason) is usually noise
+    cands2 = [h for h in (heard or []) if isinstance(h, dict) and int(h.get("n") or 1) >= 2]
+    for h in cands2 + ([posted_rival] if posted_rival else []):
         if not isinstance(h, dict) or _junk_id(h):
             continue
         t = h.get("title") or ""
@@ -7926,8 +7930,10 @@ def target_plan(base_title, heard=None, posted_rival=None, pair=None, edit_label
         if not _tgt_words(t) or _MIXY.search(t) or re.search(r"\d", _tgt_core(t)):
             continue                     # "Sety 30_4 Presents": a DJ set, not a song
         _ow, _bw = _tgt_words(t), _tgt_words(core)
-        if _ow <= _bw or _bw <= _ow:
-            continue                     # "Room" and "HIGHEST IN THE ROOM": one song, either way round
+        if _ow & _bw:
+            continue                     # a shared title word is one song family, not two songs:
+            # "Room" / "HIGHEST IN THE ROOM", "Dougie Freestyle" / "Teach Me How to Dougie" (mason:
+            # the pair search crowned "Teach Me How To Dougie (Freestyle)" there, gate 2026-12-09)
         others.append(_tgt_core(t))
     for p in (pair or [])[:2]:
         if p and _title_key(p) != bk and _title_key(p) not in [_title_key(o) for o in others]:

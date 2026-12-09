@@ -14,7 +14,7 @@ def row(title, dur, url=None, rank=1):
             "url": url or "https://soundcloud.com/x/%d" % abs(hash(title)), "mashup_rank": rank}
 
 
-LV_HEARD = [{"title": "LV Sandals", "artist": "EsDeeKid, fakemink & Rico Ace", "rate": 1.0},
+LV_HEARD = [{"title": "LV Sandals", "artist": "EsDeeKid, fakemink & Rico Ace", "rate": 1.0, "n": 2},
             {"title": "Softcore (sped up)", "artist": "SpeedGod", "rate": 1.2},
             {"title": "Softcore (Remix)", "artist": "Levis Remix", "rate": 1.12}]
 BTR_HEARD = [{"title": "Break the Rules (Hardstyle Remix)", "artist": "Teddy Specter", "rate": 1.12},
@@ -37,17 +37,25 @@ class Plan(unittest.TestCase):
         self.assertEqual([q for q, _k, _n in p],
                          ["Break the Rules hardstyle", "Break the Rules hardstyle slowed"])
 
+    def test_a_lone_answer_is_not_a_second_song(self):
+        h = [{"title": "Feel it", "artist": "x", "n": 1}]
+        self.assertEqual(E.target_plan("Three (Slowed)", h), [])
+
+    def test_shared_title_word_is_one_song_family(self):
+        h = [{"title": "Teach Me How to Dougie", "artist": "Cali Swag District", "n": 3}]
+        self.assertEqual(E.target_plan("Dougie Freestyle (feat. noli)", h), [])
+
     def test_one_song_heard_no_searches(self):
         h = [{"title": "Hot 'n' Cold", "artist": "Katy Perry"},
              {"title": "Hot N Cold (Sped Up) [Remix]", "artist": "Music Factory"}]
         self.assertEqual(E.target_plan("Hot 'n' Cold", h, None, None, "normal speed"), [])
 
     def test_dj_set_and_title_fragment_are_not_a_second_song(self):
-        h = [{"title": "Sety 30_4 Presents", "artist": "DJ xXx19xXx"}]
+        h = [{"title": "Sety 30_4 Presents", "artist": "DJ xXx19xXx", "n": 2}]
         self.assertEqual(E.target_plan("Hot 'n' Cold", h), [])
-        h = [{"title": "Room", "artist": "John Slow"}]
+        h = [{"title": "Room", "artist": "John Slow", "n": 2}]
         self.assertEqual(E.target_plan("HIGHEST IN THE ROOM", h), [])
-        h = [{"title": "HIGHEST IN THE ROOM", "artist": "Travis Scott"}]
+        h = [{"title": "HIGHEST IN THE ROOM", "artist": "Travis Scott", "n": 2}]
         self.assertEqual(E.target_plan("Room", h), [])
 
     def test_no_title_no_plan(self):
