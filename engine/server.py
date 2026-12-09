@@ -3261,21 +3261,31 @@ def _lyric_transcript(audio):
     """-> [(line, confidence)] for the clip's first LYRIC_SECS: whisper's lines (it marks
     sung lines with a note sign) with the mean probability of their tokens, or []."""
     import shutil, subprocess
-    tmp = tempfile.mkdtemp()
-    try:
-        wav = os.path.join(tmp, "stt.wav")
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", str(LYRIC_SECS),
-                        "-i", audio, "-ac", "1", "-ar", "16000", wav],
-                       check=True, timeout=20)
-        subprocess.run([WHISPER_BIN, "-m", WHISPER_MODEL, "-f", wav, "-nt", "-sns", "-np",
-                        "-t", "2", "-ojf", "-of", os.path.join(tmp, "stt")],
-                       capture_output=True, timeout=30)
-        with open(os.path.join(tmp, "stt.json"), "rb") as f:
-            segs = json.loads(f.read().decode("utf-8", "replace")).get("transcription") or []
-    finally:
-        # Transient, like every other copy. Not _cleanup(): that also empties the speed
-        # decode cache, which the hunt running beside this thread is still using.
-        shutil.rmtree(tmp, ignore_errors=True)
+    # CRATE_TARGET_LANE already transcribed this clip with the same binary, model and flags
+    # (E.whisper_segs): reuse its segments instead of a second whisper run
+    segs = None
+    if (getattr(E, "TARGET_LANE", False) and getattr(E, "TARGET_LYRIC", False)
+            and E._TGT_WHISPER_BIN == WHISPER_BIN and E._tgt_whisper_model() == WHISPER_MODEL):
+        try:
+            segs = E.whisper_segs(audio, LYRIC_SECS)
+        except Exception:
+            segs = None
+    if segs is None:
+        tmp = tempfile.mkdtemp()
+        try:
+            wav = os.path.join(tmp, "stt.wav")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", str(LYRIC_SECS),
+                            "-i", audio, "-ac", "1", "-ar", "16000", wav],
+                           check=True, timeout=20)
+            subprocess.run([WHISPER_BIN, "-m", WHISPER_MODEL, "-f", wav, "-nt", "-sns", "-np",
+                            "-t", "2", "-ojf", "-of", os.path.join(tmp, "stt")],
+                           capture_output=True, timeout=30)
+            with open(os.path.join(tmp, "stt.json"), "rb") as f:
+                segs = json.loads(f.read().decode("utf-8", "replace")).get("transcription") or []
+        finally:
+            # Transient, like every other copy. Not _cleanup(): that also empties the speed
+            # decode cache, which the hunt running beside this thread is still using.
+            shutil.rmtree(tmp, ignore_errors=True)
     out = []
     for seg in segs:
         cur, ps = "", []
@@ -6547,6 +6557,7 @@ def _phase2(ctx, on_cand=None):
                 comment_urls=_cmlinks,
                 pair=(mash or {}).get("pair"), on_cand=_emit,
                 posted_rival=(fp or {}).get("posted_rival"),   # ROOTFIX A (flag-gated)
+                heard=(fp or {}).get("heard"),     # CRATE_TARGET_LANE (flag-gated)
                 similar_edits=True,    # CRATE_DIR_ALIGN: a separate list, never in the pool
                 **({"comment_urls_more": _more_fn} if _more_fn is not None else {})))
             E.tlog("find_edit", time.time() - _t,
