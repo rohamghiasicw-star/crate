@@ -10130,7 +10130,7 @@ class _SeekRun(object):
             sec = os.path.join(tmp, "sl%d.wav" % idx)
             paths.append(sec)
             _tf = time.time()
-            got = dl_section(c["url"], sec, st, span, timeout=SLIDE_FETCH_TIMEOUT, abort=bud)
+            got = _slide_fetch(c["url"], sec, st, span, SLIDE_FETCH_TIMEOUT, bud, info)
             info["fetch"] = round(time.time() - _tf, 3)
             if not got or (bud is not None and bud.dead) or self.closed:
                 info["skip"] = "fetch"
@@ -10225,6 +10225,45 @@ class _SeekRun(object):
                         pass
             info["meas"] = out["meas"]
             tlog("seek_slide", time.time() - t0, **info)
+
+
+def _slide_fetch(url, dst, st, span, timeout, abort, info):
+    """CRATE_SEEK_SLIDE's fetch. A SoundCloud upload with no progressive mp3 (~96% of them since
+    2026-12, see SC_HLS_DIRECT) goes through its HLS rendition directly: the segments up to
+    st + span, fetched in parallel, cut at st. On the test box the yt-dlp section fallback for
+    those rows ran past 10 s on every phonkspeciallist STRUCT upload (2026-12-09), so the read
+    never happened. Anything else, or any failure here, is dl_section as before."""
+    if SC_HLS_DIRECT and "soundcloud.com" in (url or ""):
+        t0 = time.time()
+        full = dst + ".full.wav"
+        try:
+            _sc_media_url(track_url=url)
+        except _ScNoProgressive as e:
+            try:
+                dur = float((e.j or {}).get("duration") or 0) / 1000.0
+                secs = st + span if not dur else min(st + span, dur - 0.5)
+                if secs - st < 12:
+                    return None
+                _sc_hls_to_wav(e, full, secs, timeout, t0)
+                if abort is not None and abort.dead:
+                    return None
+                cut(full, dst, st, 1.0, span=secs - st)
+                info["via"] = "hls"
+                return dst
+            except Exception as ex:
+                info["hls_err"] = str(ex)[:60]
+            finally:
+                try:
+                    os.remove(full)
+                except OSError:
+                    pass
+        except Exception:
+            pass
+        left = timeout - (time.time() - t0)
+        if left < 3:
+            return None
+        timeout = left
+    return dl_section(url, dst, st, span, timeout=timeout, abort=abort)
 
 
 _SEEK_MIX = re.compile(r"\b(mash ?up|megamix|medley|vs\.?|versus)\b", re.I)
