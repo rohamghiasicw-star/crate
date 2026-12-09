@@ -7915,8 +7915,11 @@ def whisper_segs(audio, secs=30, timeout=None):
         wav = os.path.join(tmp, "stt.wav")
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", str(secs), "-i", audio,
                         "-ac", "1", "-ar", "16000", wav], check=True, timeout=20)
-        subprocess.run([_TGT_WHISPER_BIN, "-m", model, "-f", wav, "-nt", "-sns", "-np", "-t", "2",
-                        "-ojf", "-of", os.path.join(tmp, "stt")], capture_output=True,
+        # Linux (the server): lowest-priority CPU, like speed-wt's early lyric thread, so whisper
+        # takes only what wave 1 leaves idle (whichever caller runs it first, the memo serves both)
+        _nice = ["nice", "-n", "10"] if sys.platform.startswith("linux") else []
+        subprocess.run(_nice + [_TGT_WHISPER_BIN, "-m", model, "-f", wav, "-nt", "-sns", "-np", "-t", "2",
+                                "-ojf", "-of", os.path.join(tmp, "stt")], capture_output=True,
                        timeout=timeout or 30)
         with open(os.path.join(tmp, "stt.json"), "rb") as f:
             segs = json.loads(f.read().decode("utf-8", "replace")).get("transcription") or []
