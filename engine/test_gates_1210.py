@@ -52,6 +52,14 @@ class SpeedClaim(unittest.TestCase):
         self.assertIsNone(self._why("pupsies misery sped up", "Misery. (sped up)"))
         self.assertIsNone(self._why("FOCUS (VERY Slowed & Reverb)", "FOCUS II (Slowed)"))
 
+    def test_off_speed_upload_still_refuses(self):
+        r = S._crown_contradicts({"title": "quietshadow - FOCUS (slowed)", "uploader": "",
+                                  "vspeed": 0.9625}, "as posted", None, named="FOCUS II (Slowed)")
+        self.assertTrue(r.endswith("candidate titles itself a speed edit"))
+        self.assertIsNone(S._crown_contradicts({"title": "FOCUS 2 (Slowed)", "uploader": "",
+                                                "vspeed": 1.0193}, "as posted", None,
+                                               named="FOCUS II (Slowed)"))
+
     def test_plain_named_entry_still_refuses(self):
         self.assertTrue(self._why("Struct (slowed + reverb)", "Struct").endswith(
             "candidate titles itself a speed edit"))

@@ -4637,7 +4637,16 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
         # half of cog A: the refusal asserted a finding the engine did not have.
         _phrase = "nothing measured a speed shift on this clip"
     if speed_as_posted and _SPEED_CLAIM.search(title):
-        if not _named_speed_ok(title, named):
+        # ...and only for an upload that plays at the clip's own speed (rank_key's speed_exact
+        # band): the consistency argument is "the clip IS Shazam's speed edit at 1.0x", so an
+        # upload of it must measure 1.0x too. Test box 2026-12-09, FOCUS II with the YouTube
+        # upload unreachable: "quietshadow - FOCUS (slowed)" at vspeed 0.9625 would have taken
+        # the crown on this rule alone.
+        try:
+            _vs = abs(math.log(max(0.25, float(top.get("vspeed") or 1.0)), 2))
+        except (TypeError, ValueError):
+            _vs = 1.0
+        if not (_named_speed_ok(title, named) and _vs <= 0.03):
             return "%s, candidate titles itself a speed edit" % _phrase
         try:
             E.tlog("speedclaim_named", 0.0, title=(top.get("title") or "")[:80],
