@@ -332,14 +332,40 @@ try:
     got13 = dl(YT[1], 41, s12)
     check("route dead: a reserved row goes straight to the cookie download",
           bool(got13) and route_calls == [] and len(FakePopen.calls) == n0 + 2, (route_calls, len(FakePopen.calls) - n0))
+    # YT DEAD SKIP off: the pre-2026-12-09 behaviour, line for line
+    E.YT_DEAD_SKIP = False
     got14 = dl(YT[2], 42, s12)
-    check("route dead: an unreserved row still runs today's route, no cookie call",
+    check("route dead (skip off): an unreserved row still runs today's route, no cookie call",
           got14 is None and len(route_calls) == 1 and len(FakePopen.calls) == n0 + 2)
     FakePopen.mode = "fail"
     s15 = mkscan(YT)
     route_calls[:] = []
     got15 = dl(YT[0], 43, s15)
-    check("route dead + cookie miss: today's route still runs after it", got15 is None and len(route_calls) == 1)
+    check("route dead + cookie miss (skip off): today's route still runs after it",
+          got15 is None and len(route_calls) == 1)
+    # YT DEAD SKIP on (the default): no today's route while it is dead, except one canary a window
+    E.YT_DEAD_SKIP = True
+    FakePopen.mode = "ok"
+    E._YT_ROUTE["fails"] = E.YT_ROUTE_DEAD_AFTER
+    E._YT_CANARY["t"] = time.time()            # canary not due
+    s16 = mkscan(YT)
+    route_calls[:] = []
+    n1 = len(FakePopen.calls)
+    got16 = dl(YT[0], 44, s16)                 # reserved: the cookie download, as before
+    got17 = dl(YT[2], 45, s16)                 # unreserved: fails at once, no route, no cookie
+    check("dead skip: reserved row still takes its cookie download", bool(got16) and route_calls == []
+          and len(FakePopen.calls) == n1 + 1, (route_calls, len(FakePopen.calls) - n1))
+    check("dead skip: unreserved row fails at once, no route call, no cookie call",
+          got17 is None and route_calls == [] and len(FakePopen.calls) == n1 + 1)
+    FakePopen.mode = "fail"
+    s18 = mkscan(YT)
+    got18 = dl(YT[0], 46, s18)
+    check("dead skip + cookie miss: no route call after it", got18 is None and route_calls == [])
+    E._YT_CANARY["t"] = 0.0                    # canary due: the next row runs today's route once
+    got19 = dl(YT[2], 47, s18)
+    got20 = dl(YT[1], 48, mkscan([]))
+    check("dead skip: one canary per window runs today's route", got19 is None and got20 is None
+          and len(route_calls) == 1, route_calls)
     FakePopen.mode = "ok"
     E._yt_route_note(True)
     check("one success on today's route lifts it", not E._yt_route_dead())

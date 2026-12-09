@@ -729,6 +729,31 @@ def _yt_route_dead():
     return _YT_ROUTE["fails"] >= YT_ROUTE_DEAD_AFTER
 
 
+# YT DEAD SKIP (speed 2026-12-09, ~/crate-speedlab). While today's YouTube route is dead (above),
+# a YouTube row with no cookie download left still ran it in full: the in-process extract, then
+# the yt-dlp subprocess, both refused. Live tlog 2026-12-03..09: 397 such rows, 0 landed, median
+# 5.3 s / p90 12.0 s each, ~4 a scan, every one a Python start and an extract on a box whose
+# waves are CPU-bound (the recall lane's own note: wave 1 keeps 4 vCPUs busy). Now such a row
+# fails at once, the same empty row it ended as. One real try per YT_DEAD_CANARY_S still runs, so
+# a route that comes back is seen (its success clears the dead count, like any success).
+YT_DEAD_SKIP = _speed_flag("CRATE_YT_DEAD_SKIP", True)
+YT_DEAD_CANARY_S = 120.0
+_YT_CANARY = {"t": 0.0}
+
+
+def _yt_dead_skip(url):
+    """True: skip today's route for this YouTube row (dead, and the canary is not due)."""
+    if not (YT_DEAD_SKIP and _yt_route_dead()):
+        return False
+    now = time.time()
+    with _YTCKF_LOCK:
+        if now - _YT_CANARY["t"] >= YT_DEAD_CANARY_S:
+            _YT_CANARY["t"] = now
+            return False                   # this row is the canary: it runs today's route
+    tlog("yt_dead_skip", 0.0, url=url)
+    return True
+
+
 def _ytckf_holds(scan, url):
     """True when `url` holds one of this scan's reserved, untried cookie slots."""
     if scan is None:
@@ -8839,9 +8864,107 @@ def _sc_media_url_raw(track_url, timeout=12):
     trans = (j.get("media") or {}).get("transcodings") or []
     prog = [t for t in trans if (t.get("format") or {}).get("protocol") == "progressive"]
     if not prog:
-        raise RuntimeError("no progressive transcoding")
+        raise _ScNoProgressive(j, cid)
     j2 = json.loads(_cffi_get(prog[0]["url"] + "?client_id=" + cid, timeout=timeout).text)
     return j2["url"], 128, (j.get("duration") or 0) / 1000.0
+
+
+class _ScNoProgressive(RuntimeError):
+    """"no progressive transcoding", carrying the resolve answer so SC_HLS_DIRECT reads its HLS
+    transcoding without a second resolve. Still a RuntimeError: every caller that caught it
+    before catches it now."""
+
+    def __init__(self, j, cid):
+        RuntimeError.__init__(self, "no progressive transcoding")
+        self.j, self.cid = j, cid
+
+
+# SC_HLS_DIRECT (speed 2026-12-09, ~/crate-speedlab). SoundCloud stopped serving a progressive
+# mp3 for most uploads: live tlog 2026-09 (19,396 SoundCloud head downloads) 90% landed in under
+# 2.5 s on the direct path, median 1.1 s; live 2026-12-03..09 (1,042) 4%, median 8.6 s, because
+# _sc_media_url now raises "no progressive transcoding" on ~96% of rows (aac_160k / aac_96k HLS
+# only, checked on 12 sampled rows) and every one of them pays the yt-dlp subprocess (a Python
+# start + two API calls + an ffmpeg HLS pull, on a 4-vCPU box running ~16 of them at once).
+# This fetches the same HLS rendition yt-dlp's "bestaudio/best" picks (hls_aac_160k, its own
+# -F/-v output), only the segments covering the first `seconds` (+2 s), and runs the SAME two
+# ffmpeg steps yt-dlp runs (-t <seconds> into an mp4, then -vn into wav). Measured on 8 live
+# rows: the PCM is sample-for-sample identical to yt-dlp's wav on 8 of 8 (6 byte-identical
+# files, 2 differing only in the wav header's metadata), so verify() reads the same audio.
+# Anything else (no aac_160k, a playlist the parser does not know, the budget running out)
+# raises, and dl_clip falls back to the subprocess exactly as before.
+SC_HLS_DIRECT = _speed_flag("CRATE_SC_HLS_DIRECT", True)
+SC_HLS_PRESET = "aac_160k"
+
+
+def _sc_hls_to_wav(e, dst, seconds, budget, t0):
+    """SC_HLS_DIRECT: the head of a SoundCloud upload from its HLS rendition. `e` is the
+    _ScNoProgressive the resolve raised. Raises on anything unexpected (caller falls back)."""
+    def left():
+        r = budget - (time.time() - t0)
+        if r < 1.0:
+            raise RuntimeError("hls ate the budget")
+        return r
+    j, cid = e.j, e.cid
+    pick = [t for t in ((j.get("media") or {}).get("transcodings") or [])
+            if (t.get("format") or {}).get("protocol") == "hls"
+            and t.get("preset") == SC_HLS_PRESET and t.get("url")]
+    if not pick:
+        raise RuntimeError("no %s hls" % SC_HLS_PRESET)
+    q = "?client_id=" + cid
+    if j.get("track_authorization"):
+        q += "&track_authorization=" + urllib.parse.quote(str(j["track_authorization"]), safe="")
+    m3u = json.loads(_cffi_get(pick[0]["url"] + q, timeout=left()).text)["url"]
+    import curl_cffi.requests as creq
+    pl = creq.get(m3u, impersonate="chrome", timeout=left())
+    if pl.status_code != 200 or "#EXTM3U" not in (pl.text or "")[:64]:
+        raise RuntimeError("m3u8 %s" % pl.status_code)
+    lines = pl.text.splitlines()
+    if any(ln.startswith("#EXT-X-KEY") and "METHOD=NONE" not in ln for ln in lines):
+        raise RuntimeError("encrypted hls")
+    init = re.search(r'#EXT-X-MAP:URI="([^"]+)"', pl.text)
+    segs, cum = [], 0.0
+    for i, ln in enumerate(lines):
+        if ln.startswith("#EXTINF:") and i + 1 < len(lines):
+            segs.append(urllib.parse.urljoin(m3u, lines[i + 1].strip()))
+            cum += float(ln[8:].split(",")[0] or 0)
+            if cum >= seconds + 2:
+                break
+    if not segs:
+        raise RuntimeError("empty playlist")
+    urls = ([urllib.parse.urljoin(m3u, init.group(1))] if init else []) + segs
+    ex = ThreadPoolExecutor(max_workers=len(urls))     # not `with`: a deadline must not re-block
+    try:
+        futs = [ex.submit(creq.get, u, impersonate="chrome", timeout=left()) for u in urls]
+        parts = [f.result(timeout=left()) for f in futs]
+    finally:
+        ex.shutdown(wait=False)
+    for r in parts:
+        if r.status_code != 200 or not r.content:
+            raise RuntimeError("segment %s" % r.status_code)
+    raw, m4a = dst + ".hls.mp4", dst + ".hls.m4a"
+    try:
+        with open(raw, "wb") as f:
+            for r in parts:
+                f.write(r.content)
+        # yt-dlp's own two steps (its -v): the sectioned download, then FFmpegExtractAudio
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", "%.1f" % float(seconds),
+                        "-i", raw, "-f", "mp4", m4a],
+                       capture_output=True, timeout=left(), check=True)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", m4a, "-vn",
+                        "-movflags", "+faststart", dst],
+                       capture_output=True, timeout=left(), check=True)
+    finally:
+        for f in (raw, m4a):
+            try:
+                os.remove(f)                   # RETENTION: only the wav the caller asked for
+            except OSError:
+                pass
+    if not os.path.exists(dst) or os.path.getsize(dst) < 20_000:
+        raise RuntimeError("decode too small")
+    got = duration_of(dst) or 0
+    if got < seconds * 0.9:                    # same rule as _range_to_wav
+        raise RuntimeError("short decode %.1fs < %ds" % (got, seconds))
+    return dst
 
 
 def _range_to_wav(media_url, dst, kbps, seconds, budget):
@@ -8883,7 +9006,19 @@ def _dl_direct(url, dst, seconds, budget):
     t0 = time.time()
     is_yt = "youtube.com" in url or "youtu.be" in url
     if "soundcloud.com" in url:
-        media, kbps, _dur = _sc_media_url(track_url=url)
+        try:
+            media, kbps, _dur = _sc_media_url(track_url=url)
+        except _ScNoProgressive as e:
+            if not SC_HLS_DIRECT:
+                raise
+            try:
+                return _sc_hls_to_wav(e, dst, seconds, budget, t0)
+            except Exception:
+                try:
+                    os.remove(dst)             # a partial wav must not read as a download
+                except OSError:
+                    pass
+                raise
     else:
         info = _ydl_inproc(is_yt).extract_info(url, download=False)
         fmts = [f for f in (info.get("formats") or []) if f.get("url")]
@@ -8958,6 +9093,10 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
         _got = _dl_yt_ckf(url, dst, seconds, abort, ytck)
         if _got:
             return _got
+    if is_yt and _yt_dead_skip(url):
+        # YT DEAD SKIP: today's route is dead, and a reserved row already had its cookie try just
+        # above; an unreserved one could only fail and then be refused a cookie slot
+        return _dl_yt_ckf(url, dst, seconds, abort, ytck) if ytck is not None else None
     try:
         if abort is None:
             _got = _dl_direct(url, dst, seconds, min(6, timeout))
