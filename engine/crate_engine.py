@@ -6992,7 +6992,13 @@ def build_queries(credit_title, credit_author, base_title, base_artist, edit_lab
         add(credit_title)
 
     # 3) SHAZAM BASE SONG + edit-family tokens (only when Shazam is trusted)
-    if base_title and shazam_reliable:
+    # NOTHING ELSE TO SEARCH (2026-12-09, Roham: "This can't be happening"). Shazam split on
+    # ig:DeJFtm8h_cB ("lilith (instrumental)" Regona vs "Lilith" Saint Avangeline), which marks
+    # it unreliable, and with no comment hint and no named credit this list came back EMPTY:
+    # search_scyt nq=0, nothing fetched, "No match" in 2.8 s on a song Shazam had named. With
+    # nothing better on the belt, Shazam's own name is searched; every candidate is still
+    # audio-verified, so a wrong song cannot be crowned off it.
+    if base_title and (shazam_reliable or not q):
         core = re.sub(r"[\(\[].*?[\)\]]", "", base_title).strip()
         base = core if (core and core.lower() != base_title.lower()) else base_title
         add(base_title)                                         # verbatim Shazam title

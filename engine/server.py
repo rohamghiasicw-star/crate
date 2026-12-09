@@ -197,6 +197,60 @@ def _sound_cache_get(src):
     return out
 
 
+
+SUSPECT_RESCUE = os.environ.get("CRATE_SUSPECT_RESCUE", "1") != "0"
+
+
+def _suspect_rescue(fp, base_title, rows):
+    """-> (title, artist, row) when an audio-proven row (core >= CORE_SAME, arr >= 0.4) carries
+    the base's own song word and names an artist in its title ("lilith - saint evangeline _ best
+    part looped"), checked against Deezer for the proper spelling. None otherwise. Logs
+    suspect_rescue every call."""
+    import difflib, urllib.request
+    def toks(x):
+        return [t for t in re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", str(x or "")).lower())
+                if len(t) >= 3]
+    core_txt = re.sub(r"[\(\[].*?[\)\]]", " ", base_title or "").strip()
+    core_words = [t for t in toks(core_txt) if t not in ("the", "and", "feat")]
+    proven = [r for r in (rows or []) if isinstance(r, dict)
+              and (r.get("core") or 0) >= E.CORE_SAME and (r.get("arr") or 0) >= 0.4
+              and core_words and all(w in toks(r.get("title")) for w in core_words)]
+    pick, guess = None, None
+    for r in sorted(proven, key=lambda r: (-(r.get("core") or 0), -(r.get("arr") or 0))):
+        segs = [x.strip() for x in re.split(r"\s+[-_|~]+\s+|\s*[|_]\s*|\s+-\s*", r.get("title") or "") if x.strip()]
+        for sg in segs:
+            st = toks(sg)
+            if not st or all(w in core_words for w in st) or E.EDIT_WORDS.search(sg) or re.search(
+                    r"\b(best part|loop|looped|edit|version|audio|official|lyrics?)\b", sg, re.I):
+                continue
+            guess = sg
+            break
+        if guess:
+            pick = r
+            break
+    out = None
+    if pick and guess:
+        name, who = core_txt, guess
+        try:
+            d = json.load(urllib.request.urlopen(urllib.request.Request(
+                "https://api.deezer.com/search?limit=8&q=" + quote("%s %s" % (guess, core_txt)),
+                headers={"User-Agent": "Mozilla/5.0"}), timeout=5))
+            for dz in (d.get("data") or []):
+                t = dz.get("title") or ""; a = (dz.get("artist") or {}).get("name") or ""
+                if (all(w in toks(t) for w in core_words) and not E.EDIT_WORDS.search(t)
+                        and difflib.SequenceMatcher(None, a.lower(), guess.lower()).ratio() >= 0.75):
+                    name, who = t, a
+                    break
+        except Exception:
+            pass
+        if who == guess:
+            who = " ".join(w.capitalize() for w in guess.split())
+            name = name[:1].upper() + name[1:]
+        out = (name, who, pick)
+    E.tlog("suspect_rescue", 0.0, proven=len(proven), guess=(guess or "")[:60],
+           pick=("%s - %s" % (out[0], out[1]))[:80] if out else None)
+    return out
+
 def _phone_unconfirmed(res):
     """A result whose song was named by a PHONE (on-device ShazamKit) is client input: the
     title, artist, Shazam link and artwork all come from the phone. The audio check proves
@@ -7294,6 +7348,27 @@ def _phase2(ctx, on_cand=None):
         # If Shazam's ID is a likely-wrong cover AND nothing recovered the real song,
         # don't present the bogus name as the answer - say so honestly instead of
         # showing "Fade To Blue (Cover)" as if it were right (the Where-Have-You-Been case).
+        # SUSPECT RESCUE (2026-12-09, ig:DeJFtm8h_cB, Roham: "This can't be happening"). Shazam
+        # split between "lilith (instrumental)" by Regona (a cover, so suspect) and "Lilith" by
+        # Saint Avangeline. The hunt then found "lilith - saint evangeline _ best part looped"
+        # at core 1.000 / arr 0.55 (every other row under 0.6 core), withheld only because the
+        # clip plays 5% faster. The card still said "No match". When an audio-proven row
+        # (core >= CORE_SAME, arr >= 0.4) carries the base's own song word AND names another
+        # song Shazam heard in this clip, that song is the answer and the rows stay on screen.
+        if res.get("shazam_suspect") and not exact and SUSPECT_RESCUE:
+            try:
+                _rows = list(locals().get("verified") or [])
+                _rows += [c for _w, c in (locals().get("_rejects") or {}).values()]
+                _rows += list(candidates or [])
+                _rs = _suspect_rescue(fp, base_title, _rows)
+            except Exception as _rex:
+                _rs = None
+                E.tlog("suspect_rescue", 0.0, error=type(_rex).__name__)
+            if _rs:
+                res["base_rescued"] = {"was": res.get("base_song"), "was_artist": res.get("base_artist"),
+                                       "by": (_rs[2].get("title") or "")[:120]}
+                res["base_song"], res["base_artist"] = _rs[0], _rs[1]
+                res.pop("shazam_suspect", None)
         if res.get("shazam_suspect") and not exact:
             res["base_uncertain"] = True
             res["base_song_guess"] = res.get("base_song")
