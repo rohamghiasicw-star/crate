@@ -738,7 +738,7 @@ async def run_browser(L, html, chrome):
             top = [r for r in f["rows"] if r["top"]]
             L.check("R31", "fix7", "No crown: the engine's closest pick is on the closest version card at its real figure",
                     "The closest version we found" in f["sects"] and len(top) == 1 and top[0]["href"] == SC_FAST
-                    and top[0]["cf"] == "25% version match" and not f["nca"],
+                    and top[0]["cf"] == "" and not f["nca"],
                     {"sects": f["sects"], "top": top, "nca": f["nca"]})
             L.check("R32", "fix7", "The closest card is never repeated in the fold, and a different song is never on it",
                     f["fold"].startswith("Other versions we checked") and f["fold"].endswith("3")
@@ -747,6 +747,9 @@ async def run_browser(L, html, chrome):
             L.check("R33", "-", "No uncaught page errors during the closest-card scan", not ctx.errors, ctx.errors[:3])
             await ctx.close()
 
+        # 2026-12-09 (Konnor + Roham: "Whole percentage shit is wack", "either more accurate or taken
+        # out"): match percentages are off the cards, so a non-exact row carries no chip (cf "").
+        # The picks themselves (which upload, which card, which fold) are checked as before.
         async def scen10():
             ctx = await context()
             pg = await page(ctx)
@@ -757,7 +760,7 @@ async def run_browser(L, html, chrome):
             top = [r for r in f["rows"] if r["top"]]
             L.check("R34", "fix7", "An answer saved without the engine's pick gets the same card by the page's rule "
                                    "(figure, then speed gap), never the other-song row",
-                    len(top) == 1 and top[0]["href"] == SC_FAST and top[0]["cf"] == "25% version match",
+                    len(top) == 1 and top[0]["href"] == SC_FAST and top[0]["cf"] == "",
                     {"top": top})
             await ctx.close()
 
@@ -784,7 +787,7 @@ async def run_browser(L, html, chrome):
             top = [r for r in f["rows"] if r["top"]]
             L.check("R38", "fix7", "A title that only holds the song's word (inside a band name, any core) or a same-titled "
                                    "song by another artist (core under CORE_SAME) never reaches the closest card",
-                    len(top) == 1 and top[0]["href"] == SC_RIGHT and top[0]["cf"] == "25% version match",
+                    len(top) == 1 and top[0]["href"] == SC_RIGHT and top[0]["cf"] == "",
                     {"top": top})
             await ctx.close()
 
@@ -804,13 +807,13 @@ async def run_browser(L, html, chrome):
                                    "best other upload, at its own figure; the fold repeats neither",
                     sec == [SRC_HEAD, "The closest version we found"] and len(top) == 2
                     and top[0]["href"] == SC_SRC and top[1]["href"] == SC_SLOWBASS
-                    and top[1]["cf"] == "88% version match" and f["fold"] == "Other versions we checked · 1"
+                    and top[1]["cf"] == "" and f["fold"] == "Other versions we checked · 1"
                     and sum(1 for r in f["rows"] if r["href"] == SC_SRC) == 1
                     and sum(1 for r in f["rows"] if r["href"] == SC_SLOWBASS) == 1,
                     {"sects": f["sects"], "top": top, "fold": f["fold"]})
             L.check("R40", "fix8", "The source card prints its recording match (core, speed taken out), not the "
                                    "50 floor the speed gap gives its version figure",
-                    bool(top) and top[0]["cf"] == "86% recording match", top[:1])
+                    bool(top) and top[0]["cf"] == "", top[:1])
             n_ipl = await pg.evaluate("()=>document.querySelectorAll('#ipl').length")
             L.check("R41", "-", "One in-app player on the source screen, and no uncaught page errors",
                     n_ipl == 1 and not ctx.errors, {"ipl": n_ipl, "errors": ctx.errors[:3]})
@@ -829,7 +832,7 @@ async def run_browser(L, html, chrome):
             L.check("R42", "fix8", "With nothing else tied to the recording, the source card is followed by the "
                                    "song itself as the closest version, and no fold",
                     sec == [SRC_HEAD, "The closest version we found"] and len(top) == 1
-                    and top[0]["href"] == SC_SRC and top[0]["cf"] == "86% recording match"
+                    and top[0]["href"] == SC_SRC and top[0]["cf"] == ""
                     and any(x["vis"] and x["line"] == "The original release" for x in f["nca"])
                     and not f["fold"] and n_ipl == 1,
                     {"sects": f["sects"], "top": top, "nca": f["nca"], "fold": f["fold"], "ipl": n_ipl})
