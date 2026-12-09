@@ -622,7 +622,7 @@ class XAlert(object):
             self.why = ("on" if self.on else "no token" if not have
                         else "off (not the live port; ADDIFY_X_ALERT=1 turns it on)")
         self.api = env.get("ADDIFY_TG_API") or TG_API
-        self.wait = float(env.get("ADDIFY_X_ALERT_WAIT") or 60)
+        self.wait = float(env.get("ADDIFY_X_ALERT_WAIT") or 10)   # was 60 (Roham 2026-12-09: "why is there a delay")
         self.every = float(env.get("ADDIFY_X_ALERT_EVERY") or 600)
         self._send = sender or (lambda text: tg_send(self.token, self.chat, text, api=self.api))
         self._lock = threading.Lock()
@@ -659,8 +659,12 @@ class XAlert(object):
             if p is not None:                     # the X is waiting: attach what came in
                 p["pick"] = pick or p["pick"]
                 p["said"] = p["said"] or said
+                if pick:                          # the pick is in: send now, not at the X's timer
+                    t = threading.Timer(0.3, self._flush, args=(key,))
+                    t.daemon = True
+                    t.start()
                 return
-            if time.time() - self._sent.get(key, 0) < self.every:
+            if not pick and time.time() - self._sent.get(key, 0) < self.every:
                 return                            # rate limit: one per clip per 10 min
             self._pending[key] = {"url": url, "said": said, "pick": pick}
         # an X waits for its pick; a pick arriving on its own goes almost at once
