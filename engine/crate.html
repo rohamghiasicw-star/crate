@@ -2080,6 +2080,137 @@ html.native .tabbar{margin-left:calc(-1 * max(18px,env(safe-area-inset-right)));
 .tab.on{color:#fff}
 .tab.on .ticon{background:#6a5ce6}
 .tab.on svg{color:#fff;stroke-width:2.4}
+
+/* ============ UI CLEANUP 2026-12-10 (Konnor's "Addify cleanup: visual brief") ============
+   UI only: Home, Search, Your finds, Profile and the launch. Four colours: background #14121B, text #F4F3FA, muted
+   #9490AD, accent #6C5CE7. Cards are the text colour at 6%. No extra tag colours (the green Original tag and the
+   red Delete box are gone). The SCAN button, its two rings, its glow and the wave are NOT touched here: they keep
+   the literal colours of the HOME SPEC v2 block above. One dark theme (the moon button is gone). */
+:root,:root[data-theme="dark"]{--card:#14121B;--text:#F4F3FA;--accent:#6C5CE7}
+#s-home,#s-search,#s-lib,#s-prof,#tabbar{
+  --muted:#9490AD;--faint:#9490AD;--faint-r2:#9490AD;--warn:#9490AD;--good:#9490AD;
+  --raise:rgba(244,243,250,.06);--raise2:rgba(244,243,250,.1);
+  --line:rgba(244,243,250,.08);--line2:rgba(244,243,250,.12)}
+html[data-theme="dark"] .app[data-state="idle"],html[data-theme="dark"] .app[data-state="search"],
+html[data-theme="dark"] .app[data-state="library"],html[data-theme="dark"] .app[data-state="profile"]{background:#14121B}
+
+/* Home: "Unlimited" is plain muted text, the headline is "Tap to listen" over "or share a reel into Addify",
+   Paste is a solid accent pill. The free-scans counter (bars + "N left") keeps its own look: it is a warning. */
+#scanpill:not([data-lvl]){border:0;background:none;padding:0;color:var(--muted);font-size:14px;font-weight:500}
+#s-home .tap{margin:26px 0 0;max-width:320px;text-align:center}
+#s-home .tap b{display:block;color:var(--text);font-size:26px;line-height:1.2;font-weight:650;letter-spacing:-.01em}
+#s-home .tap span{display:block;margin-top:6px;color:var(--muted);font-size:16px;line-height:1.35;font-weight:400}
+#s-home .orbwrap{margin-top:auto}   /* with the form's auto margin: the scan cluster sits centred, the paste bar at the foot */
+#s-home .form{margin-top:auto;background:var(--raise);border:0}
+#s-home .form.focus{box-shadow:inset 0 0 0 1px var(--accent)}
+#s-home .form input::placeholder{color:var(--muted)}
+#s-home .form .pastebtn,#s-home .form .go{background:var(--accent);border:0;color:var(--text);padding:0 18px;font-weight:650}
+#s-home .mid{padding-bottom:18px}
+
+/* tab bar: the bold accent block behind the active icon stays; a small label under every icon, inactive muted */
+.tabbar{border-top-color:var(--line)}
+html[data-theme="dark"] .tabbar{background:#14121B}
+.tab{flex-direction:column;justify-content:flex-start;gap:3px;color:var(--muted)}
+.tab .ticon{width:56px;height:34px;border-radius:12px}
+.tab .tlbl{position:static;width:auto;height:auto;overflow:visible;clip:auto;font-size:11px;line-height:14px;font-weight:500}
+.tab.on{color:var(--text)}
+.tab.on .ticon{background:var(--accent)}
+.tab.on .tlbl{font-weight:650}
+.tab.on svg{color:var(--text)}
+
+/* titles: Search, Your finds and Profile share one header */
+#s-search .shd,#s-lib .lhd,#s-prof .shd{margin:6px 0 18px}
+#s-search .shtitle,#s-lib .shtitle,#s-prof .shtitle{font-size:30px;font-weight:750;letter-spacing:-.02em;line-height:1.15}
+#s-prof .shtitle:focus{outline:none}
+.shsub,.lsub{margin:6px 0 0;font-size:15px;color:var(--muted);font-weight:400}
+
+/* Search: one field, then three plain example rows with thin dividers */
+#s-search .sbox{background:var(--raise);border:1px solid transparent;border-radius:16px}
+#s-search .sbox:focus-within{border-color:var(--accent);box-shadow:none}
+#s-search .sbox .sico,#s-search .sbox input::placeholder{color:var(--muted)}
+#s-search .sex{display:flex;flex-direction:column;gap:0;margin-top:10px}
+#s-search .sexrow{min-height:64px;padding:13px 2px;border:0;border-radius:0;background:none;transition:opacity .15s}
+#s-search .sexrow+.sexrow{border-top:1px solid var(--line)}
+#s-search .sexrow:active{transform:none;background:none;opacity:.6}
+#s-search .sexb{gap:3px}
+#s-search .sexk{font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted);background:none;padding:0;border-radius:0}
+#s-search .sext{font-size:16px;font-weight:550;white-space:normal}
+#s-search .sexgo{color:var(--muted)}
+#s-search .srecent button{background:var(--raise);border:0;color:var(--text)}
+#s-search .srow,#s-search .srow.top{background:var(--raise);border-color:transparent}
+#s-search .srow .ar{color:var(--muted)}
+#s-search .conf,#s-search .conf.strong,#s-search .conf.possible{color:var(--muted);background:var(--raise)}
+#s-search .sadd{color:var(--text);border-color:var(--line2)}
+#s-search .sadd.did{color:var(--accent);border-color:var(--accent);background:transparent}
+#s-search .smsg{background:var(--raise)}
+
+/* Your finds: text tabs with an accent underline, plain rows, one muted line under the title */
+#s-lib .chips{gap:0 22px;flex-wrap:wrap;margin:0 0 6px;border-bottom:1px solid var(--line)}   /* a narrow phone with 5 tabs wraps: every tab stays on screen */
+#s-lib .chipf,#s-lib .chipf.amber{flex:none;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;
+  margin-bottom:-1px;min-height:46px;padding:4px 0 6px;font-size:15px;font-weight:500;color:var(--muted)}
+#s-lib .chipf::before{content:none}   /* the tab itself is 44 pt tall */
+#s-lib .chipf.on,#s-lib .chipf.amber.on{color:var(--text);font-weight:650;border-bottom-color:var(--accent);background:none}
+#s-lib .daylbl{color:var(--muted)}
+#s-lib .flist{gap:2px}
+#s-lib .frow{background:none;border:0;border-radius:0;padding:8px 0}
+#s-lib .fart{width:52px;height:52px;border-radius:10px;background:var(--raise);color:var(--muted)}
+#s-lib .frow .tt b{font-size:15.5px;font-weight:600}
+#s-lib .fmeta{display:block;margin-top:3px;font-size:13.5px;line-height:1.3;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#s-lib .fmeta .vchip,#s-lib .fmeta .vchip.edit,#s-lib .fmeta .vchip.orig,#s-lib .fmeta .vchip.note,#s-lib .fmeta .vchip.fixd,#s-lib .fmeta .fsrc{
+  display:inline;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit}
+#s-lib .fheart{color:var(--accent)}
+#s-lib .fplay{color:var(--accent)}
+#s-lib .fplay.fout{color:var(--muted)}
+#s-lib .urow{background:var(--raise);border:0}
+#s-lib .urow .uq{background:var(--raise2);color:var(--text)}
+#s-lib .urow .tt span{color:var(--muted);opacity:1}
+#s-lib .urow .retry{color:var(--text);background:var(--raise2)}
+#s-lib .dashcard,#s-search .dashcard{border:0;background:var(--raise)}
+
+/* Profile: avatar row, then two grouped lists; Delete account is muted underlined text at the bottom */
+#profbody{display:flex;flex-direction:column;flex:1 0 auto}
+#s-prof .avarow{gap:14px;margin:0 0 18px}
+#s-prof .ava,#s-prof .avarow .ava{width:56px;height:56px;background:var(--accent);color:var(--text)}
+#s-prof .avarow .pfname{font-size:18px}
+#s-prof .avarow span{font-size:14px}
+#s-prof .upcard{background:var(--raise);border:0}
+#s-prof .upbtn{background:var(--accent);color:var(--text)}
+#s-prof .sw::after{background:var(--text)}
+#s-prof .sect{color:var(--muted)}
+#s-prof .setlist{background:var(--raise);border-radius:16px;overflow:hidden}
+#s-prof .setrow{background:none;border:0;border-radius:0;margin:0;padding:0 16px;min-height:54px;color:var(--text);font-size:15.5px}
+#s-prof .setrow+.setrow{margin-top:0;border-top:1px solid var(--line)}
+#s-prof .setrow .go2{color:var(--muted)}
+#s-prof .setrow .st{display:block;margin:0;font-size:15.5px;font-weight:500;color:var(--text)}
+#s-prof .sw{background:var(--raise2)}
+#s-prof .sw.on{background:var(--accent)}
+.pfdelwrap{margin-top:auto;padding:28px 0 6px;text-align:center}
+.pfdel{min-height:44px;padding:0 14px;font-size:14px;font-weight:500;color:var(--muted);text-decoration:underline;
+  text-underline-offset:3px;background:none;border:0}
+.pfdel[aria-disabled="true"]{opacity:.6}
+#s-prof .pfdelmsg{background:var(--raise)}
+#s-prof .pfdelmsg button{background:var(--raise2)}
+
+/* launch (UI CLEANUP 2026-12-10): Home's ground, the bare wave on a faint track draws itself 0 to 100% in 900 ms,
+   "Addify" fades in, then the splash crossfades into Home. No tile, no glow, no spinner. The wave is the real one
+   (waveGlyph's path), only stroked twice. An app build whose native loading screen is still the old BootView
+   (#17141F, no launch>=2) keeps that ground and the name on, so the cut from it never flashes; the crossfade then
+   lands on Home's #14121B. */
+.splash{background:#14121B}
+html.native.lx2 #splash{background:#14121B}
+.lxmark{width:72px;height:48px;margin:-24px 0 0 -36px;border-radius:0;background:none;color:var(--accent)}
+.lxmark::before{display:none}
+.lxmark svg{width:72px;height:48px}
+.lxmark .lxtrack{stroke:rgba(244,243,250,.12)}
+.lxmark .lxdraw{stroke-dasharray:1 2;stroke-dashoffset:0}
+.lxname,html.native #splash .lxname{color:#F4F3FA}
+.splash.lx-draw .lxmark{animation:none}
+.splash.lx-draw .lxdraw{animation:lxdraw .9s cubic-bezier(.45,0,.25,1) both}
+.splash.lx-draw .lxname{animation:lxfade .25s ease .75s both}
+html.native:not(.lx2) .splash.lx-draw .lxname{animation:none}
+@keyframes lxdraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+html.lx-in #s-home > .hd,html.lx-in #tabbar,html.lx-in #s-home .orbwrap,html.lx-in #s-home .tap,
+html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards}
 </style>
 </head>
 <body>
@@ -2087,7 +2218,7 @@ html.native .tabbar{margin-left:calc(-1 * max(18px,env(safe-area-inset-right)));
      Home or of a bare ground ever comes before it. It sits exactly where the native loading screen draws its mark and
      name (CSS above). A page opened by a share hides it here, in the same frame, as the scanning screen does below. -->
 <div class="splash" id="splash" aria-hidden="true">
-  <div class="lxc"><div class="lxmark"><svg viewBox="0 0 30 20" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round" aria-hidden="true"><path d="M3.4 10c2.2-8.6 5.5-8.6 7.7 0s5.5 8.6 7.7 0 5.5-8.6 7.7 0"/></svg></div>
+  <div class="lxc"><div class="lxmark"><svg viewBox="0 0 30 20" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round" aria-hidden="true"><path class="lxtrack" d="M3.4 10c2.2-8.6 5.5-8.6 7.7 0s5.5 8.6 7.7 0 5.5-8.6 7.7 0"/><path class="lxdraw" pathLength="1" d="M3.4 10c2.2-8.6 5.5-8.6 7.7 0s5.5 8.6 7.7 0 5.5-8.6 7.7 0"/></svg></div>
   <div class="lxname">Addify</div></div>
 </div>
 <script>/* LX: when the splash went on screen and what it waits for (lxTry at the boot). In the app it is uncovered when the
@@ -2098,9 +2229,9 @@ var LX={t0:(window.performance&&performance.now)?performance.now():0, load:0, bo
 (function(){var s=document.getElementById('splash'), sh=false;
   try{sh=/[?&](url|text|title)=/.test(location.search)||!!sessionStorage.getItem('addify-pending');}catch(e){}
   if(sh) s.hidden=true;
-  else if(!LX.nat) setTimeout(function(){if(!LX.done) s.classList.add('lx-live');},350);   // breathes once the entrance is in
+  else if(!LX.nat) s.classList.add('lx-draw');   // UI CLEANUP 2026-12-10: seen from the first frame, the wave draws now
   window.addEventListener('load',function(){LX.load=performance.now();
-    if(LX.nat&&!s.hidden) s.classList.add('lx-live');   // uncovered now: the glow starts from zero
+    if(LX.nat&&!s.hidden) s.classList.add('lx-draw');   // uncovered now: the wave draws from zero
     if(typeof lxTry==='function') lxTry();});
   setTimeout(function(){if(!LX.done&&typeof lxGo==='function') lxGo('failsafe');
     else if(!LX.done){LX.done=true; s.classList.add('bye'); setTimeout(function(){s.hidden=true;},320);}},4000);})();</script>
@@ -2125,8 +2256,7 @@ var LX={t0:(window.performance&&performance.now)?performance.now():0, load:0, bo
           <span id="orbmark"></span><span class="scanword">SCAN</span>
         </button>
       </div>
-      <p class="tap"><b>Share a reel into Addify,</b> or tap to listen</p>
-      <div class="miccopy" id="miccopy"><span id="ico-mic"></span>Hears anything playing out loud</div>
+      <p class="tap"><b>Tap to listen</b><span>or share a reel into Addify</span></p>
       <form class="form" id="form" autocomplete="off">
         <span class="lk" id="ico-link"></span>
         <input id="url" type="text" placeholder="Paste a TikTok or Insta link" aria-label="Clip link" spellcheck="false" inputmode="url" autocomplete="off" autocapitalize="off">
@@ -2186,22 +2316,15 @@ var LX={t0:(window.performance&&performance.now)?performance.now():0, load:0, bo
   <section class="screen" id="s-lib">
     <div class="lhd">
       <div><h1 class="shtitle">Your finds</h1><p class="lsub" id="libsub"></p></div>
-      <button type="button" class="ib plain" id="libsort" aria-label="Oldest first"></button>
     </div>
-    <div class="search"><span id="ico-search"></span>
-      <input id="libq" type="text" placeholder='“that song from the reel…”' autocomplete="off" aria-label="Search your finds"></div>
     <div class="chips" id="libchips"></div>
-    <div id="libmonths"></div>
     <div id="libbody"></div>
     <p id="lstat" class="vh" role="status"></p>
   </section>
 
   <!-- ============ PROFILE ============ -->
   <section class="screen" id="s-prof">
-    <h1 class="vh" tabindex="-1">Profile</h1>
-    <div class="hd"><div class="brand" style="font-size:17px">Profile</div>
-      <button class="ib" id="theme" title="Switch theme" aria-label="Switch theme"></button>
-    </div>
+    <div class="shd"><h1 class="shtitle" tabindex="-1">Profile</h1></div>
     <div id="profbody"></div>
   </section>
 
@@ -2266,7 +2389,7 @@ var LX={t0:(window.performance&&performance.now)?performance.now():0, load:0, bo
     <button class="tab on" data-tab="idle" id="tb-home" aria-current="page" aria-label="Home"><span class="ticon"></span><span class="tlbl">Home</span></button>
     <button class="tab" data-tab="search" id="tb-search" aria-label="Search"><span class="ticon"></span><span class="tlbl">Search</span></button>
     <button class="tab" data-tab="library" id="tb-lib" aria-label="Finds"><span class="ticon"></span><span class="tlbl">Finds</span></button>
-    <button class="tab" data-tab="profile" id="tb-prof" aria-label="You"><span class="ticon"></span><span class="tlbl">You</span></button>
+    <button class="tab" data-tab="profile" id="tb-prof" aria-label="Profile"><span class="ticon"></span><span class="tlbl">Profile</span></button>
   </nav>
 </div>
 
@@ -2365,22 +2488,20 @@ function waveGlyph(w){w=w||24;
 function markGlyph(){return '<svg width="26" height="26" viewBox="0 0 24 24"><defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B6BFF"/><stop offset="1" stop-color="#5B4BE8"/></linearGradient></defs><rect x="1" y="1" width="22" height="22" rx="6.5" fill="url(#mg)"/><path d="M5 12c1.5-5.8 3.7-5.8 5.2 0s3.7 5.8 5.2 0 3.7-5.8 5.2 0" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>';}
 
 /* ---------- theme ---------- */
-var root=document.documentElement, themeBtn=document.getElementById('theme');
+var root=document.documentElement;
 function curTheme(){return root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark');}
-function paintTheme(){themeBtn.innerHTML=curTheme()==='dark'?IC.moon:IC.sun;
-  document.querySelector('meta[name=theme-color]').setAttribute('content', curTheme()==='dark'?'#150E33':'#EFEBFF');}
-try{var st=localStorage.getItem('crate-theme'); if(st) root.setAttribute('data-theme',st);}catch(e){}
+/* UI CLEANUP 2026-12-10 (Konnor's visual brief): four colours, one dark theme. The Profile moon button is gone, so a
+   stored light choice is no longer applied (it could not be switched back). The light tokens stay in the CSS unused. */
+function paintTheme(){
+  document.querySelector('meta[name=theme-color]').setAttribute('content', curTheme()==='dark'?'#14121B':'#EFEBFF');}
+root.setAttribute('data-theme','dark');
 paintTheme();
-themeBtn.onclick=function(){var n=curTheme()==='dark'?'light':'dark'; root.setAttribute('data-theme',n);
-  try{localStorage.setItem('crate-theme',n);}catch(e){} paintTheme(); pal=readPal(); paintHome();};
 document.getElementById('mark').innerHTML='<span class="mtile">'+waveGlyph(24)+'</span>';   // HOME SPEC 2026-12-08 (Konnor): 38pt tile, #9a90f8 to #5b4de0
 document.getElementById('orbmark').innerHTML=waveGlyph(66);
 document.getElementById('micorb').innerHTML='<span style="color:#fff">'+IC.mic2+'</span>';
 document.querySelector('#tip .ts').innerHTML=IC.spark;
 document.getElementById('ltipico').innerHTML=IC.spark;
 document.getElementById('ico-link').innerHTML=IC.link;
-document.getElementById('ico-mic').innerHTML=IC.mic;
-document.getElementById('ico-search').innerHTML=IC.search;
 document.getElementById('cancel').innerHTML=IC.x;
 document.getElementById('lcancel').innerHTML=IC.x;
 document.getElementById('back').innerHTML=IC.lchev;
@@ -3784,7 +3905,7 @@ var TIPS=[
   'Every match goes to your Finds.',   // POLISH 3 (LAWYER-05): was "Every match is auto-saved to your Found with Addify playlist."
   'Pin Addify in your share sheet to make it the first icon.'];
 function tipText(i){return (i===1&&!autoOn())
-  ? 'Add every match to Finds is off. Turn it on in the You tab.' : TIPS[i];}
+  ? 'Add every match to Finds is off. Turn it on in the Profile tab.' : TIPS[i];}
 var tipI=0, tipT=null;
 function tipsOn(){tipI=0; var b=document.getElementById('tip');
   document.getElementById('tiptxt').textContent=tipText(0); b.classList.remove('swap');
@@ -6806,7 +6927,7 @@ function paintHome(){
     wireTrows(tt);
   } else if(!a.length){
     tt.innerHTML='<div class="dashcard"><b>Your finds will land here</b>'+
-      '<span>'+(autoOn()?'Every match goes to your Finds.':'Add every match to Finds is off. Turn it on in the You tab.')+'</span></div>';   // POLISH 3 (LAWYER-05)
+      '<span>'+(autoOn()?'Every match goes to your Finds.':'Add every match to Finds is off. Turn it on in the Profile tab.')+'</span></div>';   // POLISH 3 (LAWYER-05)
   } else tt.innerHTML='';
   /* RECENT FINDS COME OFF HOME (Konnor, 2026-09-23): "Finds has its own tab and the
      playlist card is right here - three copies of the same list was too many." */
@@ -7049,8 +7170,8 @@ function fpOpen(i){
 function renderLib(){
   var all=loadCrate(), un=unmatched();
   var edits=all.filter(isEdit).length;
-  document.getElementById('libsub').textContent = all.length
-    ? songs(all.length)+(edits?' · '+edits+' of them edit'+(edits===1?'':'s'):'') : 'No finds yet';   // POLISH 3 (LAWYER-05): was 'Nothing saved yet'
+  // UI CLEANUP 2026-12-10 (Konnor's visual brief): "Title and song count only"
+  document.getElementById('libsub').textContent = all.length ? songs(all.length) : 'No finds yet';   // POLISH 3 (LAWYER-05): was 'Nothing saved yet'
   // ROUND 5D: Originals counts what the Originals filter lists (a find with a note is neither, APPLYALL finding 20)
   var chips=[['All',all.length],['Edits',edits],['Originals',all.filter(function(x){return !isEdit(x)&&!x.note;}).length]];
   var nLiked=all.filter(function(x){return isLiked(x.song,x.artist);}).length;
@@ -7065,23 +7186,7 @@ function renderLib(){
   Array.prototype.forEach.call(document.querySelectorAll('#libchips .chipf'),function(c){
     c.onclick=function(){libFilter=c.getAttribute('data-k'); renderLib();};});
 
-  /* finds by month. ROUND 5D (GAPS-UI-R5-03): the tiles count what the filter shows, so under Edits a month says how
-     many edits it holds and a month with none is not offered. A picked month stays (at 0) so it can be let go. */
-  var months={}, order=[];
-  all.filter(libKeep).forEach(function(x){var k=monthKey(x.ts); if(!months[k]){months[k]=0; order.push(k);} months[k]++;});
-  if(libMonth&&!months[libMonth]){months[libMonth]=0; order.push(libMonth);}
-  order.sort().reverse();
-  var mb=document.getElementById('libmonths');
-  if(order.length && libFilter!=='Unmatched'){
-    toggleRow(mb,'<div class="sect">Your finds by month</div><div class="mrow">'+order.map(function(k){
-      var y=+k.slice(0,4), m=+k.slice(5)-1, tint=MONTH_TINT[m];
-      return '<button type="button" class="mtile'+(libMonth===k?' on':'')+'" data-m="'+k+'" aria-pressed="'+(libMonth===k)+'">'+
-        '<span class="mcov" style="--mt:'+tint+'"><span class="mg">'+waveGlyph(22)+'</span>'+
-          '<span class="ml">'+MONTHS[m].slice(0,3).toUpperCase()+' '+y+'</span></span>'+   // APPLYALL 2026-09-29 (build 3): "SEP 26" read as September 26
-        '<b>'+MONTHS[m]+'</b><span>'+songs(months[k])+'</span></button>';}).join('')+'</div>','data-m');
-    Array.prototype.forEach.call(mb.querySelectorAll('.mtile'),function(t){
-      t.onclick=function(){var k=t.getAttribute('data-m'); libMonth=(libMonth===k)?'':k; renderLib();};});
-  } else mb.innerHTML='';
+  // UI CLEANUP 2026-12-10 (Konnor's visual brief): the "Your finds by month" tile row is gone; libMonth stays ''
 
   // ROUND 5C (RETURNING-USER-R5-04): '@handle' as the rows show it finds the creator, and the clip's link and its app
   // ('tiktok', 'instagram') find the find, as the empty state promises ("the reel you found it in, the creator")
@@ -7114,14 +7219,16 @@ function renderLib(){
     list.forEach(function(x){var g=dayGroup(x.ts); if(!groups[g]){groups[g]=[]; gorder.push(g);} groups[g].push(x);});
     gorder.forEach(function(g){
       html+='<div class="daylbl">'+esc(g)+'</div><div class="flist">'+groups[g].map(function(x){
-        var i=all.indexOf(x), sl=srcLine(x);
+        // UI CLEANUP 2026-12-10 (Konnor's visual brief): one muted line, "Slowed 0.75x · @handle", no coloured pills.
+        // The spans keep their classes (vchip, fsrc) for the code and tests that read them; CSS draws them as plain text.
+        var i=all.indexOf(x), sl=(x.handle&&!x.listen&&x.via!=='search')?'@'+esc(x.handle):srcLine(x);
         // ROUND 5B (A11Y-R4-01): two sibling buttons. The row's own button names the find; Play is beside it with its
         // own name, so the row's name never swallows "Play ..." and Space works on both (they are real buttons).
         return '<div class="frow" data-i="'+i+'">'+
           '<button type="button" class="fopen">'+
           '<span class="fart">'+(x.art?'<img src="'+esc(x.art)+'" alt="" loading="lazy" decoding="async" onerror="this.remove()">':'')+IC.note+'</span>'+
           '<span class="tt"><b>'+ttlHTML(x.title||x.song)+(isLiked(x.song,x.artist)?'<i class="fheart" aria-label="Liked">'+IC.heartfill+'</i>':'')+'</b>'+
-            '<span class="fmeta">'+vchip(x)+(x.fixed?'<span class="vchip fixd">Fixed</span>':'')+(sl?'<span class="fsrc">'+sl+'</span>':'')+'</span></span></button>'+
+            '<span class="fmeta">'+vchip(x)+(x.fixed?'<span class="fdot" aria-hidden="true"> · </span><span class="vchip fixd">Fixed</span>':'')+(sl?'<span class="fdot" aria-hidden="true"> · </span><span class="fsrc">'+sl+'</span>':'')+'</span></span></button>'+
           (x.url?fpHTML(x):'')+   // ROUND 5D: FINDS PLAY (below)
           '</div>';}).join('')+'</div>';});
     if(libFilter==='All'&&unq.length&&!libMonth){unShown=unq.length;
@@ -7168,11 +7275,7 @@ function unRow(x,i,arr){
   '<span class="tt"><b>Unmatched scan'+(x.handle?' · @'+esc(x.handle):'')+'</b>'+
   '<span>Not matched yet · tap Retry to scan it again</span></span>'+
   '<button type="button" class="retry" aria-label="'+(x.handle?'Retry scan'+n+' from @'+esc(x.handle):'Retry unmatched scan'+n)+'">Retry</button></div>';}
-document.getElementById('libq').oninput=function(){libQ=this.value; renderLib();};
-(function(){var s=document.getElementById('libsort'); if(!s) return;
-  s.innerHTML=IC.sort;
-  s.onclick=function(){libOldest=!libOldest; s.setAttribute('aria-label',libOldest?'Newest first':'Oldest first');
-    s.classList.toggle('flip',libOldest); renderLib();};})();
+// UI CLEANUP 2026-12-10 (Konnor's visual brief): Finds has no search field and no sort button; libQ stays '', newest first
 
 
 /* ---------- search ----------
@@ -7248,18 +7351,16 @@ function renderSearch(){
         b.classList.add('did'); b.innerHTML=IC.tick; b.setAttribute('aria-label',addLbl(sName(x,1),true));};});   // POLISH 3 (LAWYER-05): Add, not Save
     return;}
   var rec=sRecent(); sSay('');
-  body.innerHTML='<div class="sect">Three ways to search</div>'+
-    '<p class="sexcap">Tap one to try it. No reel needed.</p><div class="sex">'+
+  /* UI CLEANUP 2026-12-10 (Konnor's visual brief): title, one help line, one field, then the three examples as plain
+     rows (Lyric, Vibe, Creator) with thin dividers; a tap runs it. The "Three ways to search" header, its caption and
+     the "What comes back" card are gone. Recent searches stay, under the examples. */
+  body.innerHTML='<div class="sex">'+
     S_EX.map(function(e){return '<button type="button" class="sexrow" data-q="'+esc(e[0])+'" data-m="'+e[1]+'">'+
-      '<span class="sexi">'+IC[e[2]]+'</span>'+
-      '<span class="sexb"><span class="sexhd"><span class="sexk">'+e[1]+'</span>'+
-        '<span class="sexd">'+esc(e[3])+'</span></span>'+
+      '<span class="sexb"><span class="sexk">'+e[1].charAt(0).toUpperCase()+e[1].slice(1)+'</span>'+
         '<span class="sext">'+esc(e[0])+'</span></span>'+
       '<span class="sexgo">'+IC.rchev+'</span></button>';}).join('')+'</div>'+
     (rec.length?'<div class="sect">Recent searches</div><div class="srecent">'+
-      rec.map(function(q){return '<button type="button" data-q="'+esc(q)+'">'+esc(q)+'</button>';}).join('')+'</div>':'')+
-    '<div class="showsrch"><span class="sexi">'+IC.spark+'</span>'+
-      '<span><b>What comes back</b>Tap one to hear a preview. Add the right one to your Finds.</span></div>';
+      rec.map(function(q){return '<button type="button" data-q="'+esc(q)+'">'+esc(q)+'</button>';}).join('')+'</div>':'');
   Array.prototype.forEach.call(body.querySelectorAll('[data-q]'),function(b){
     b.onclick=function(){var q=b.getAttribute('data-q'), had=document.activeElement===b; inp.value=q; sRun(q,b.getAttribute('data-m')||'auto'); fkHand(had,body);};});}
 function sRun(q,mode){
@@ -7358,12 +7459,14 @@ function renderProf(){
       '<div class="setrow"><span class="st">Add every match to Finds</span><button class="sw'+(autoOn()?' on':'')+'" id="pfauto" role="switch" aria-checked="'+autoOn()+'" aria-label="Add every match to Finds"></button></div>'+
       '</div>'+   // APPLYALL 2026-09-29 (build 3): the "Notifications / iOS app" placeholder row is gone
     '<div class="sect">Manage</div><div class="setlist">'+
-      (loadCrate().length?'<button class="setrow" id="pfexp"><span class="si">'+IC.shareup+'</span><span class="st">Export finds</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // nothing to export: no row
-      '<button class="setrow" id="pfclear"><span class="si">'+IC.x+'</span><span class="st">Clear finds</span><span class="go2">'+IC.rchev+'</span></button>'+
-      (planOn()?'<button class="setrow" id="pfcancel"><span class="si">'+IC.x+'</span><span class="st">Manage subscription</span><span class="go2">'+IC.rchev+'</span></button>':'')+
-      '<a class="setrow" id="pfpriv" target="_blank" rel="noopener"><span class="si">'+IC.open+'</span><span class="st">Privacy policy</span><span class="go2">'+IC.rchev+'</span></a>'+
-      '<a class="setrow" id="pfsup" target="_blank" rel="noopener"><span class="si">'+IC.open+'</span><span class="st">Support</span><span class="go2">'+IC.rchev+'</span></a>'+
-      '<button class="setrow danger" id="pfdel"><span class="st">Delete account</span></button></div>'+
+      // UI CLEANUP 2026-12-10 (Konnor's visual brief): no leading icons (the X icons are gone), and Delete account is
+      // plain muted underlined text under the lists. Same button, same id, same confirm() and erase below, in the app.
+      (loadCrate().length?'<button class="setrow" id="pfexp"><span class="st">Export finds</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // nothing to export: no row
+      '<button class="setrow" id="pfclear"><span class="st">Clear finds</span><span class="go2">'+IC.rchev+'</span></button>'+
+      (planOn()?'<button class="setrow" id="pfcancel"><span class="st">Manage subscription</span><span class="go2">'+IC.rchev+'</span></button>':'')+
+      '<a class="setrow" id="pfpriv" target="_blank" rel="noopener"><span class="st">Privacy policy</span><span class="go2">'+IC.rchev+'</span></a>'+
+      '<a class="setrow" id="pfsup" target="_blank" rel="noopener"><span class="st">Support</span><span class="go2">'+IC.rchev+'</span></a></div>'+
+    '<div class="pfdelwrap"><button type="button" class="pfdel" id="pfdel"><span class="st">Delete account</span></button></div>'+
     '<div class="pfdelmsg" id="pfdelmsg" role="alert" hidden><span id="pfdeltxt">Couldn’t finish deleting. Try again.</span>'+
       '<button type="button" id="pfdelretry">Try again</button></div>';
   var _pn=document.getElementById('pfname');
@@ -8807,14 +8910,21 @@ function nav0(s){setState(s);}
      - the system font is ready and Home has had its first layout (two frames).
    Then: the splash fades out over 300 ms while Home comes in under it (CSS: header, scan cluster 92% to 100% at
    80 ms, headline and paste bar at 160 ms). */
-var LX_MIN=600, LX_NAT_MIN=250, LX_CAP=600;
+/* UI CLEANUP 2026-12-10 (Konnor's visual brief, launch): the wave draws itself 0 to 100% in 900 ms, "Addify" fades in
+   (750 to 1000 ms), then the splash crossfades into Home over 300 ms: about 1.35 s in all when Home is ready. LX_MIN is
+   the draw plus the name, counted from when the splash is first seen (in the app: when the native screen comes off,
+   LX.load). An app build whose native screen still shows the name (no launch>=2) keeps the name on and waits for the
+   draw only (LX_NAT_MIN). Reduce Motion: no draw, plain fades (CSS). */
+var LX_MIN=1000, LX_NAT_MIN=900, LX_CAP=600;
 function splash(){
   var el=document.getElementById('splash'); if(!el||LX.done) return;
-  if(el.hidden){el.hidden=false; LX.t0=performance.now(); if(!LX.nat) setTimeout(function(){el.classList.add('lx-live');},350);}   // a shared link that was not a clip: seen from now
+  if(el.hidden){el.hidden=false; LX.t0=performance.now(); el.classList.add('lx-draw');}   // a shared link that was not a clip: seen from now
   LX.boot=true; lxTry();}
 /* when the splash may go: in the app, LX_MIN after navigation start (the native screen was up before it) and LX_NAT_MIN
    after the page was uncovered; in a browser, LX_MIN after it was first seen */
-function lxSeen(){return LX.nat?Math.max(LX.load+LX_NAT_MIN,LX_MIN):LX.t0+LX_MIN;}
+function lxSeen(){var rm=false; try{rm=matchMedia('(prefers-reduced-motion:reduce)').matches;}catch(e){}
+  if(rm) return LX.nat?LX.load+250:LX.t0+300;   // nothing draws: a short hold, then the plain fade
+  return LX.nat?LX.load+(document.documentElement.classList.contains('lx2')?LX_MIN:LX_NAT_MIN):LX.t0+LX_MIN;}
 function lxTry(){
   if(LX.done||!LX.boot||LX.wait) return;
   if(LX.nat&&!LX.load) return;                         // still under the native loading screen: the load event calls again
@@ -8831,7 +8941,7 @@ function lxGo(why){
   LX.done=true; LX.why=why; LX.bye=performance.now(); clearTimeout(LX.tm);
   if(!el||el.hidden){LX.gone=LX.bye; return;}
   el.classList.add('bye'); r.classList.add('lx-in');      // same frame: the hold lifts as the stagger starts at 0
-  setTimeout(function(){el.hidden=true; el.classList.remove('lx-live'); LX.gone=performance.now();},320);
+  setTimeout(function(){el.hidden=true; el.classList.remove('lx-live','lx-draw'); LX.gone=performance.now();},320);
   setTimeout(function(){r.classList.remove('lx-in');},700);}
 /* ONBOARDING v4 2026-11-12 (Konnor, War Room 2077). Two screens on one fixed card: what it
    does, then pin Addify to the share sheet, which is the last screen. Its one button, "Let's
