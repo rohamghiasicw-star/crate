@@ -176,7 +176,7 @@ class NeverDowngrade(Base):
         S._vid_put(REEL, answer(phone=True))
         r = answer(YT, fig=90, secs=50.0)
         self.assertFalse(S._vid_put(REEL, r))
-        self.assertEqual(tlog("vid_skip")[-1]["why"], "weaker_than_stored")
+        self.assertEqual(tlog("vid_skip")[-1]["why"], "stored_stands")
         self.assertFalse(r["vid_ok"])
         self.assertEqual(crown_of(stored()), SC)
 

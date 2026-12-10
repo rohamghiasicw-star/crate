@@ -1114,7 +1114,7 @@ def _vid_put(key, res, base=None):
         with _VID_LOCK:
             _old = VID_CACHE.get(vk)
         if _old is not None and not VC.expired(_old) and not _may_replace(_old.get("res"), r):
-            ok, why = False, "weaker_than_stored"
+            ok, why = False, "stored_stands"
             r["vid_ok"] = False
     E.tlog("vid_store" if ok else "vid_skip", 0.0, url=key, vkey=vk, why=why,
            **({"phone_why": pwhy} if pwhy and pwhy != "ok" else {}))
@@ -1139,7 +1139,7 @@ def _vid_put(key, res, base=None):
         if (PROVEN_ON and _old is not None and _old.get("res") is not keep
                 and not VC.expired(_old) and not _may_replace(_old.get("res"), keep)):
             r["vid_ok"] = False       # a stronger row landed while this one was being built
-            E.tlog("vid_skip", 0.0, url=key, vkey=vk, why="weaker_than_stored")
+            E.tlog("vid_skip", 0.0, url=key, vkey=vk, why="stored_stands")
             return False
         VID_CACHE[vk] = e
         if len(VID_CACHE) > VID_MAX:
