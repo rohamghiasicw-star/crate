@@ -751,7 +751,9 @@ def _vid_get(vk, check_dead=True):
     # a row saved under an older, looser confirmed() rule (unsure / withheld crown, before
     # 2026-10-07) is dropped on read, so the good rows survive without a CRATE_VID_EPOCH bump
     ok, why = VC.confirmed(e.get("res"))
-    if not ok:
+    if not ok and not (PROVEN_ON and (e.get("res") or {}).get("user_locked")
+                       and (e.get("res") or {}).get("result") == "found"):
+        # (a user's check mark locked this answer: a person said it is right, _check_lock)
         _vid_drop(vk, "unconfirmed_" + why)
         return None
     now = time.time()
@@ -776,9 +778,313 @@ def _vid_replayed(res):
                 or r.get("replay"))
 
 
+# ------------------------------------------------ ONE REEL, ONE BEST ANSWER (2026-12-10)
+# ig:Dgt_4yINZ5f (UdieNnx - AKAI super slowed) crowned SoundCloud arala1320 at figure 100
+# ("Matched - exact version") at 23:18 UTC 12-09, then crowned YouTube Y9PFExaF1xY at figure
+# 90 ("closest version") for another user at 00:06 UTC 12-10. Both scans logged
+# vid_skip why=phone_named: the phone's ShazamKit named the song, so _vid_put and _cache_put
+# kept the answer out of every shared store and the second scan hunted from nothing (the
+# hunt races its downloads, so it landed on a weaker row). The deploy between them was not
+# what lost it: it was never saved.
+#   1. A PROVEN crown (_proven: the crown prints figure 100, the page's own "Matched - exact
+#      version", and VC.confirmed passes) goes in the video store (kind 'vid', survives
+#      deploys) even when a phone named the song, when the crowned upload's own title (fetched
+#      by the server, audio-verified against the clip by the server) names that song and its
+#      artist (_phone_proven). Phone text the crown cannot vouch for is scrubbed
+#      (_phone_scrub), so the 2026-09-27 rule (client input never reaches shared caches) holds
+#      for everything except what the server proved itself.
+#   2. Never downgrade (_may_replace): a stored row is replaced only by a strictly stronger
+#      answer (_strength), and a hunt that finishes weaker than the stored row is answered
+#      with the stored row (_hold_best). A proven row is replaced only by a correction.
+#   3. An X on the stored crown drops it (_x_drop), so a wrong proven crown cannot stick.
+#   4. ?nocache=1 still hunts and shows the tester the fresh answer, and corrections win.
+#   5. Owner's rule (2026-12-10): a user's check mark on "right version?" LOCKS the answer that
+#      user saw (_check_lock), the same as a proven crown; an X from any user clears it.
+# CRATE_PROVEN_HOLD=0 turns 1-3 and 5 off (the store behaves exactly as before).
+PROVEN_ON = E._speed_flag("CRATE_PROVEN_HOLD", True)
+_PROVEN_ART_HOSTS = ("mzstatic.com", "scdn.co", "sndcdn.com", "ytimg.com", "dzcdn.net",
+                     "shazam.com", "apple.com", "tiktokcdn.com", "cdninstagram.com", "fbcdn.net")
+_PROVEN_LINK_HOSTS = ("shazam.com", "apple.com")
+
+
+def _proven(res):
+    """True for a proven exact crown: a found, confirmed answer whose crown prints figure 100
+    (_row_figure: exact, never gated, never the source recording), the same flag the page's
+    "Matched - exact version" chip reads."""
+    r = res or {}
+    if r.get("result") != "found" or not r.get("base_song") or r.get("crown_is_source"):
+        return False
+    ex = r.get("exact") or None
+    if not isinstance(ex, dict) or not ex.get("url"):
+        return False
+    f = ex.get("fig")
+    if not isinstance(f, (int, float)) or isinstance(f, bool) or f < 100:
+        return False
+    return VC.confirmed(r)[0]
+
+
+def _locked(res):
+    """A LOCKED answer: proven by the engine (_proven) or confirmed right by a user's check mark
+    (user_locked, _check_lock). Owner's rule 2026-12-10: once a reel has an answer that is
+    right, it never changes; only an X (_x_drop), a correction or an admin delete clear it."""
+    r = res or {}
+    return bool(r.get("result") == "found" and r.get("base_song")
+                and (r.get("user_locked") or _proven(r)))
+
+
+def _strength(res):
+    """Order of answers for one reel: (2, 100) locked (proven, or a user's check mark), (1, fig)
+    any other found answer (its crown's figure, else the closest card's), (0, -1) anything
+    else. Two locked answers tie, so the stored one stays."""
+    r = res or {}
+    if r.get("result") != "found" or not r.get("base_song"):
+        return (0, -1)
+    if _locked(r):
+        return (2, 100)
+    f = (r.get("exact") or {}).get("fig")
+    if not isinstance(f, (int, float)) or isinstance(f, bool):
+        f = (r.get("closest") or {}).get("fig")
+    return (1, f if isinstance(f, (int, float)) and not isinstance(f, bool) else -1)
+
+
+def _may_replace(old, new):
+    """May `new` replace the stored answer `old` for one reel? Corrections win both ways;
+    otherwise only a strictly stronger answer, or an equal one over a row that is not proven."""
+    if (new or {}).get("from_correction"):
+        return True
+    if (old or {}).get("from_correction"):
+        return False
+    so, sn = _strength(old), _strength(new)
+    return sn > so or (sn == so and so[0] < 2)
+
+
+def _host_in(u, hosts):
+    try:
+        h = (urlparse(u if "://" in (u or "") else "https://" + (u or "")).hostname or "").lower()
+    except ValueError:
+        return False
+    return any(h == d or h.endswith("." + d) for d in hosts)
+
+
+def _phone_proven(res):
+    """-> (ok, why). A phone-named answer the server can stand behind: proven, one song (no
+    mashup list the crown cannot vouch for), and the crowned upload's own title names the
+    song and, when the credit has one, the artist."""
+    r = res or {}
+    if not _proven(r):
+        return False, "not_proven"
+    return _crown_vouches(r)
+
+
+def _crown_vouches(res):
+    """-> (ok, why): the crowned upload (title fetched by the server, audio verified against
+    the clip by the server) names the phone's song and artist, and there is one song."""
+    r = res or {}
+    if not isinstance(r.get("exact"), dict) or not r["exact"].get("url"):
+        return False, "no_crown"
+    if len(r.get("songs") or ()) > 1 or len(r.get("sections") or ()) > 1:
+        return False, "mashup"
+    ex = r.get("exact") or {}
+    sw = _closest_song_words(r.get("base_song"))
+    if not _closest_names_song(ex.get("title"), sw, _closest_words(r.get("base_artist"))):
+        return False, "crown_not_song"
+    an = _closest_artist_names(r.get("base_artist"))
+    if an and not _closest_artist_named(ex, an):
+        return False, "crown_not_artist"
+    return True, "ok"
+
+
+def _phone_scrub(d):
+    """Drop phone-supplied links and art the crown cannot vouch for (any host off the lists)."""
+    if not isinstance(d, dict):
+        return d
+    if d.get("shazam") and not _host_in(d["shazam"], _PROVEN_LINK_HOSTS):
+        d["shazam"] = None
+    if d.get("art") and not _host_in(d["art"], _PROVEN_ART_HOSTS):
+        d["art"] = None
+    d.pop("probes", None)
+    return d
+
+
+def _same_answer(a, b):
+    """True when two finished answers are the same scan's answer (stored copy vs the dict)."""
+    a, b = a or {}, b or {}
+    return ((a.get("exact") or {}).get("url") == (b.get("exact") or {}).get("url")
+            and a.get("secs") == b.get("secs") and a.get("base_song") == b.get("base_song"))
+
+
+def _hold_best(ctx, res):
+    """The stored answer for this reel when the hunt that just finished is weaker, else None.
+    Never for ?nocache=1 (the tester sees the fresh hunt), a correction scan, or a shadow."""
+    if not (PROVEN_ON and VID_CACHE_ON) or not isinstance(res, dict):
+        return None
+    if (ctx or {}).get("forced") or (ctx or {}).get("correction") is not None \
+            or res.get("from_correction"):
+        return None
+    vk = res.get("vkey")
+    if not vk:
+        return None
+    e = _vid_get(vk, check_dead=False)
+    if e is None or _may_replace(e.get("res"), res):
+        return None
+    out = dict(e["res"])
+    out.update(vid_hit=True, vkey=vk, replay=True, held=True)
+    E.tlog("proven_hold", 0.0, url=(ctx or {}).get("key"), vkey=vk,
+           kept=((out.get("exact") or {}).get("url")), kept_s=list(_strength(out)),
+           new=((res.get("exact") or {}).get("url")), new_s=list(_strength(res)))
+    return out
+
+
+# The answers the server finished recently, per reel, whether or not the store kept them (a
+# phone-named answer is not kept): a user's check mark names one of these, never an answer of
+# its own. RAM only, CHECK_TTL_S, newest RECENT_MAX reels.
+_RECENT = {}
+RECENT_MAX = 5000
+CHECK_TTL_S = float(os.environ.get("CRATE_CHECK_TTL_S", "86400") or 86400)
+
+
+def _recent_put(vk, r, base=None):
+    try:
+        phone = bool(_phone_unconfirmed(r))
+    except Exception:
+        phone = True
+    keep = {k: v for k, v in r.items()
+            if k not in ("cached", "_phone_named", "_phone_nomatch", "phone", "joined",
+                         "vid_hit", "replay", "busy", "vid_ok", "held")}
+    b = ({k: v for k, v in base.items()
+          if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "phone", "cached")}
+         if isinstance(base, dict) else None)
+    with _VID_LOCK:
+        lst = [x for x in _RECENT.pop(vk, []) if time.time() - x["t"] < CHECK_TTL_S][-3:]
+        lst.append({"t": time.time(), "res": keep, "base": b, "phone": phone})
+        _RECENT[vk] = lst
+        while len(_RECENT) > RECENT_MAX:
+            _RECENT.pop(next(iter(_RECENT)), None)
+
+
+def _said(r):
+    """(crown url, song) a user voted on: the page sends crown_url = the crown's url, or none."""
+    r = r or {}
+    return ((r.get("exact") or {}).get("url") or "", (r.get("base_song") or "").strip().lower())
+
+
+def _check_lock(obj):
+    """A user's check mark ("right version?" yes: kind result, verdict right) LOCKS the reel's
+    stored answer when it is the answer that user saw: the stored row is marked user_locked,
+    or, when nothing is stored (a phone-named answer, a not-sure list), the matching answer
+    this server finished for the reel in the last CHECK_TTL_S goes in locked. A phone-named
+    answer is locked only when its crown vouches for the song (_crown_vouches) and is
+    scrubbed like a proven one. Never over a different locked row: the first lock stands
+    until an X clears it. -> why (str), also logged as check_lock."""
+    o = obj or {}
+    if not (PROVEN_ON and VID_CACHE_ON) or o.get("kind") != "result" or o.get("verdict") != "right":
+        return None
+    url = o.get("url") if isinstance(o.get("url"), str) else ""
+    vk = _vkey_for(url, network=False) if url else None
+    if not vk:
+        return None
+    crown = (o.get("crown_url") or "").strip() if isinstance(o.get("crown_url"), str) else ""
+    song = (o.get("guess_song") or "").strip().lower() if isinstance(o.get("guess_song"), str) else ""
+
+    def seen(r):
+        cu, sg = _said(r)
+        return cu == crown and (bool(crown) or (bool(song) and sg == song))
+
+    why = "no_match"
+    with _VID_LOCK:
+        e = VID_CACHE.get(vk)
+    if e is not None and not VC.expired(e) and seen(e.get("res")):
+        if not e["res"].get("user_locked"):
+            e["res"]["user_locked"] = True
+            _vid_disk(vk, e)
+        why = "locked_stored"
+    elif e is not None and not VC.expired(e) and _locked(e.get("res")):
+        why = "other_locked_stands"
+    else:
+        with _VID_LOCK:
+            cands = [x for x in _RECENT.get(vk, []) if time.time() - x["t"] < CHECK_TTL_S
+                     and seen(x["res"])]
+        x = cands[-1] if cands else None
+        r = dict(x["res"]) if x else None
+        if r is None:
+            why = "not_seen"
+        elif r.get("result") != "found" or not r.get("base_song") or r.get("busy") \
+                or r.get("shazam_partial"):
+            why = "not_an_answer"
+        elif x["phone"] and not _crown_vouches(r)[0]:
+            why = "phone_" + _crown_vouches(r)[1]
+        else:
+            r["user_locked"] = True
+            b = dict(x["base"]) if isinstance(x.get("base"), dict) else None
+            if x["phone"]:
+                r["phone_proven"] = True
+                _phone_scrub(r)
+                _phone_scrub(b)
+            now = time.time()
+            ne = {"res": r, "base": b, "meta": VC.summary(vk, r, now, now), "t": now,
+                  "tv": now, "td": now}
+            with _VID_LOCK:
+                cur = VID_CACHE.get(vk)
+                if cur is not None and cur is not e:
+                    ne = None            # a newer row landed meanwhile: it stands
+                else:
+                    VID_CACHE[vk] = ne
+            if ne is not None:
+                _vid_disk(vk, ne)
+                why = "locked_recent"
+            else:
+                why = "raced"
+    E.tlog("check_lock", 0.0, url=url.split("?")[0], vkey=vk, crown=crown or None, why=why)
+    return why
+
+
+def _x_drop(obj):
+    """An X on a result (or the "Which one was it?" pick after it) drops the stored answer it
+    was about: the video row, URL rows and the TikTok sound row holding that crown. Only rows
+    whose crown is the X'd upload (or any, when the X named none). -> counts dict or None."""
+    o = obj or {}
+    kind, verdict = o.get("kind"), o.get("verdict")
+    if not ((kind == "result" and verdict == "wrong") or kind == "correction"):
+        return None
+    url = o.get("url") if isinstance(o.get("url"), str) else ""
+    if not url:
+        return None
+    crown = (o.get("crown_url") or "").strip() if isinstance(o.get("crown_url"), str) else ""
+
+    def hit(r):
+        return not crown or ((r or {}).get("exact") or {}).get("url") == crown
+
+    vk = _vkey_for(url, network=False)
+    key = url.split("?")[0]
+    dv = du = ds = 0
+    sids = set()
+    if vk:
+        with _VID_LOCK:
+            e = VID_CACHE.get(vk)
+        if e is not None and hit(e.get("res")):
+            sids.add(_corr_sid(e.get("res")))
+            dv = int(_vid_drop(vk, "x_mark"))
+    for ck, r in list(CACHE.items()):
+        if (ck == key or (vk and ((r or {}).get("vkey") == vk or VC.vkey_of(ck) == vk))) \
+                and (r or {}).get("result") == "found" and hit(r):
+            sids.add(_corr_sid(r))
+            CACHE.pop(ck, None)
+            _FAIL_AT.pop(ck, None)
+            _disk_put("url", ck, None)
+            du += 1
+    for sid in sids - {None}:
+        if sid in SOUND_CACHE and hit(SOUND_CACHE[sid]):
+            SOUND_CACHE.pop(sid, None)
+            _disk_put("sound", sid, None)
+            ds += 1
+    E.tlog("x_drop", 0.0, url=key, vkey=vk, crown=crown or None, vid=dv, urls=du, sounds=ds)
+    return {"vid": dv, "urls": du, "sounds": ds}
+
+
 def _vid_put(key, res, base=None):
     """Save a finished answer under its video key when it is confirmed (VC.confirmed) and the
-    server stands behind it (never a phone-named one, never a replayed one). Marks
+    server stands behind it (never a replayed one; a phone-named one only when _phone_proven),
+    and never over a stronger stored answer (_may_replace). Marks
     res["vid_ok"] for the page's device copy, which keeps phone-named answers too: the phone
     trusts its own scan. Logs vid_store / vid_skip with the reason, every finished scan."""
     r = res if isinstance(res, dict) else {}
@@ -788,26 +1094,53 @@ def _vid_put(key, res, base=None):
     r["vid_ok"] = bool(ok and vk and not replayed and VID_CACHE_ON)
     if not VID_CACHE_ON:
         return False
+    if vk and not replayed and PROVEN_ON:
+        _recent_put(vk, r, base)         # what this scan answered, for a later check mark
     if not vk:
         ok, why = False, "no_vkey"
     elif replayed:
         ok, why = False, "replayed"
-    elif ok and _phone_unconfirmed(r):
-        ok, why = False, "phone_named"
-    E.tlog("vid_store" if ok else "vid_skip", 0.0, url=key, vkey=vk, why=why)
+    phone = False
+    pwhy = None
+    if ok and vk and not replayed and _phone_unconfirmed(r):
+        # ONE REEL, ONE BEST ANSWER: a proven crown the server verified itself is kept even
+        # when the phone named the song (see _phone_proven); anything else stays phone-only
+        pok, pwhy = _phone_proven(r) if PROVEN_ON else (False, "off")
+        if pok:
+            phone, why = True, "phone_proven"
+        else:
+            ok, why = False, "phone_named"
+    if ok and vk and not replayed and PROVEN_ON:
+        with _VID_LOCK:
+            _old = VID_CACHE.get(vk)
+        if _old is not None and not VC.expired(_old) and not _may_replace(_old.get("res"), r):
+            ok, why = False, "weaker_than_stored"
+            r["vid_ok"] = False
+    E.tlog("vid_store" if ok else "vid_skip", 0.0, url=key, vkey=vk, why=why,
+           **({"phone_why": pwhy} if pwhy and pwhy != "ok" else {}))
     if not ok:
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
             if k not in ("cached", "_phone_named", "_phone_nomatch", "phone", "joined",
-                         "vid_hit", "replay", "busy", "vid_ok")}
+                         "vid_hit", "replay", "busy", "vid_ok", "held")}
     b = None
     if isinstance(base, dict):
         b = {k: v for k, v in base.items()
              if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "phone", "cached")}
+    if phone:
+        keep["phone_proven"] = True
+        _phone_scrub(keep)
+        _phone_scrub(b)
     e = {"res": keep, "base": b, "meta": VC.summary(vk, keep, now, now), "t": now, "tv": now,
          "td": now}
     with _VID_LOCK:
+        _old = VID_CACHE.get(vk)
+        if (PROVEN_ON and _old is not None and _old.get("res") is not keep
+                and not VC.expired(_old) and not _may_replace(_old.get("res"), keep)):
+            r["vid_ok"] = False       # a stronger row landed while this one was being built
+            E.tlog("vid_skip", 0.0, url=key, vkey=vk, why="weaker_than_stored")
+            return False
         VID_CACHE[vk] = e
         if len(VID_CACHE) > VID_MAX:
             for _k, _e in sorted(VID_CACHE.items(), key=lambda kv: kv[1].get("t", 0))[
@@ -970,6 +1303,16 @@ def _answer_get(key, link, half):
         CACHE.pop(key, None)             # consumed: this scan's own /edits must not read it
         _FAIL_AT.pop(key, None)
         c = None
+    if c is not None and PROVEN_ON and VID_CACHE_ON and not c.get("from_correction"):
+        # ONE REEL, ONE BEST ANSWER: a URL row (a nocache rescan, an older weaker scan) never
+        # beats a stronger answer the video store holds for the same reel
+        _uvk = c.get("vkey") or _vkey_for(link, network=False)
+        with _VID_LOCK:
+            _ue = VID_CACHE.get(_uvk) if _uvk else None
+        if _ue is not None and _strength(_ue.get("res")) > _strength(c) \
+                and not (half != "base" and key in SESSIONS):
+            E.tlog("cache_skip", 0.0, url=key, why="weaker_than_vid", vkey=_uvk)
+            c = None
     if c is None:
         if not VID_CACHE_ON:
             return None
@@ -3047,6 +3390,7 @@ def _phase1(url, key, t0):
                "res": res, "worth": worth, "comment_links": comment_links,
                "reupload": reup}
         ctx["correction"] = _corr          # CORRECTIONS 2026-09-29 (None almost always)
+        ctx["forced"] = _forced            # ?nocache=1: _hold_best shows the fresh hunt
         # SPEED FIX 1: what this /base answered, so a replay can answer the same way
         ctx["base_view"] = {k: v for k, v in res.items() if k not in ("peaks", "wave")}
         ctx["probe_hits"] = list(_fpstats.get("ohits") or [])   # SPEED FIX 2: fastorig's input
@@ -7590,6 +7934,9 @@ def _phase2(ctx, on_cand=None):
                     pass
         if ctx.get("shadow"):
             return res                   # SPEED FIX 2: the safety net never caches or counts
+        _held = _hold_best(ctx, res)     # ONE REEL, ONE BEST ANSWER: never downgrade
+        if _held is not None:
+            return _held
         if (_corr_res is None or not _corr_res["transient"]) and not res.get("hunt_budget"):
             # (a correction that was never even downloaded is retried on the next scan)
             # HUNT BUDGET: nor is a hunt the budget cut short cached (it ends early only when
@@ -8476,6 +8823,11 @@ def record_feedback(obj):
     # X-TO-FIX 2026-09-29: an X on a result (or the "Which one was it?" pick after it) also
     # lands in fixqueue.jsonl, same id so erasure reaches it, and DMs Roham from a daemon
     # thread (XALERT never blocks or fails this request).
+    try:
+        _x_drop(obj)                     # ONE REEL, ONE BEST ANSWER: an X'd stored crown goes,
+        _check_lock(obj)                 # and a check mark locks the answer that user saw
+    except Exception:
+        pass
     try:
         _fx = CX.fix_row(obj, row["id"], row["ts"])
         if _fx is not None:
@@ -11401,7 +11753,11 @@ def _unstore(key, res, sid=None):
     _FAIL_AT.pop(key, None)
     _disk_put("url", key, None)
     _vk = (res or {}).get("vkey")                  # SPEED FIX 1: and out of the video store
-    if _vk and _vk in VID_CACHE:
+    _ve = VID_CACHE.get(_vk) if _vk else None
+    # ONE REEL, ONE BEST ANSWER: only the row this answer wrote; a stored answer from an
+    # earlier scan (or the one _hold_best served) is not this hunt's to take back
+    if _ve is not None and not (PROVEN_ON and ((res or {}).get("held")
+                                               or not _same_answer(_ve.get("res"), res))):
         _vid_drop(_vk, "unstore")
     if isinstance(res, dict):
         res["vid_ok"] = False
@@ -12282,6 +12638,8 @@ class H(BaseHTTPRequestHandler):
                         on_cand(row)
                 res = _edits_job(link, oc) if path == "/edits/stream" else identify_edits(link)
                 starved, why, facts = _hunt_starved(tally, base_tally)
+                if (res or {}).get("held"):
+                    starved = False      # ONE REEL, ONE BEST ANSWER: the stored answer, not this hunt's
                 found = (res or {}).get("result") == "found"
                 crown = ((res or {}).get("exact") or {}).get("title") or ""
                 if starved and found and crown:
@@ -12298,7 +12656,7 @@ class H(BaseHTTPRequestHandler):
                     E.tlog("hunt_starved_uncached", time.time() - t_h0, url=key, why=why, **facts)
                     _unstore(key, res, sid)
                 elif (STARVE_HUNT_S > 0 and time.time() - t_h0 > STARVE_HUNT_S
-                      and found and not res.get("exact")):
+                      and found and not res.get("exact") and not res.get("held")):
                     # A hunt this slow was short of CPU or memory (kyks on the 1 GB test box:
                     # find_edit 167 s, no crown; alone it crowned in 23 s). Its "no crown" is
                     # not a finding, so it is not kept: the next scan of the clip hunts again.
