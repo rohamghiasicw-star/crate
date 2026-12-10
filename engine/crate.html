@@ -7309,6 +7309,11 @@ function renderSearch(){
   if(sState.busy){
     body.innerHTML='<p class="sresh">Looking…</p><div class="slist"><div class="sskel"></div><div class="sskel"></div><div class="sskel"></div></div>';
     sSay('Looking…'); return;}
+  /* OWNER LOCK 2026-12-11: an owner's code typed here turns owner mode on (server.py _owner_activate); the box
+     is emptied so the code is not left on screen, and it never goes into Recent searches (sRun) */
+  if(sState.err&&sState.own){inp.value=''; document.getElementById('sclear').hidden=true;
+    body.innerHTML='<div class="smsg"><b>Owner mode on</b><span>'+esc(sState.err)+'</span></div>';
+    sSay('Owner mode on'); return;}
   if(sState.err){
     body.innerHTML='<div class="smsg"><b>Search did not answer</b><span>'+esc(sState.err)+'</span>'+
       '<button type="button" id="sretry">Try again</button></div>';
@@ -7383,7 +7388,7 @@ function sRun(q,mode){
     document.getElementById('sscan').onclick=function(){nav('idle'); urlEl.value=q;
       if(typeof syncFormAction==='function') syncFormAction(); run(q);};
     return;}
-  var seq=++sSeq; sRemember(q);
+  var seq=++sSeq; if(!/^addify-owner-/i.test(q)) sRemember(q);
   sState={q:q,mode:mode||'auto',busy:true,res:null,err:''}; renderSearch();
   var ctl=('AbortController' in window)?new AbortController():null;
   var to=setTimeout(function(){if(ctl) ctl.abort();},14000);
@@ -7400,7 +7405,7 @@ function sRun(q,mode){
   ask(false)
     .then(function(d){ if(seq!==sSeq||d===null) return;          // a newer search won
       clearTimeout(to);
-      if(!d||!d.ok){sState.busy=false; sState.err=(d&&d.error)||'Try again in a moment.'; renderSearch(); return;}
+      if(!d||!d.ok){sState.busy=false; sState.own=!!(d&&d.owner); sState.err=(d&&d.error)||'Try again in a moment.'; renderSearch(); return;}
       /* One row per song. The engine can return the same track from YouTube and from
          SoundCloud; as two rows it reads like two different guesses. First one wins,
          since the engine already ranked them. */

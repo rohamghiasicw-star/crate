@@ -174,7 +174,24 @@ def summary(vkey, res, created=None, verified=None):
             "created": round(created or now, 1), "verified": round(verified or now, 1)}
 
 
+# OWNER LOCK (2026-12-11): an answer one of the two owners ticked right (server.py _check_lock)
+# never expires. server.py sets OWNER_KEEP to its kill switch (CRATE_OWNER_LOCK); without the
+# server (these helpers alone) it is off and every row lives VID_TTL_S, as before.
+OWNER_KEEP = lambda: False         # noqa: E731
+
+
+def owner_held(res):
+    """True for a stored answer an owner's check mark locked: found, a song, owner_locked."""
+    r = res or {}
+    return bool(r.get("owner_locked") and r.get("result") == "found" and r.get("base_song"))
+
+
 def expired(entry, now=None):
+    try:
+        if OWNER_KEEP() and owner_held((entry or {}).get("res")):
+            return False
+    except Exception:
+        pass
     now = time.time() if now is None else now
     try:
         return now - float(entry.get("t") or 0) > VID_TTL_S

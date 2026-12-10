@@ -32,6 +32,7 @@ import phone_probes as P     # on-device ShazamKit, off unless CRATE_PHONE_PROBE
 # unless ADDIFY_RATE_LIMIT / ADDIFY_STRICT_LINKS / ADDIFY_CLOSE_INTERNAL are set.
 import ratelimit as RL
 import vidcache as VC          # SPEED FIX 1: the video key and what a saved answer may be
+import owners as OWN          # OWNER LOCK 2026-12-11: which requests come from Roham or Konnor
 RL.configure(tlog=E.tlog)     # rl_seen / rl_refuse rows, only when CRATE_TIMING is set
 import find_song as _FS
 
@@ -530,8 +531,12 @@ def _disk_open():
     # live VC.VID_TTL_S from when they were made, so a deploy no longer empties them.
     db.execute("DELETE FROM kv WHERE kind NOT IN ('vid', 'short') AND (epoch != ? OR t < ?)",
                (_DISK["epoch"], time.time() - PERSIST_TTL))
-    db.execute("DELETE FROM kv WHERE kind IN ('vid', 'short') AND (epoch != ? OR t < ?)",
-               (VC.VID_EPOCH, time.time() - VC.VID_TTL_S))
+    # OWNER LOCK: an owner-locked answer is written under epoch 'owner' (_disk_put) and is never
+    # purged here, by age or by a CRATE_VID_EPOCH bump; only an owner's X, a correction or an
+    # admin delete removes it (_vid_drop)
+    db.execute("DELETE FROM kv WHERE kind IN ('vid', 'short') AND epoch != ? "
+               "AND (epoch != ? OR t < ?)",
+               (OWNER_EPOCH, VC.VID_EPOCH, time.time() - VC.VID_TTL_S))
     db.commit()
     _DISK["db"] = db
     return db
@@ -551,6 +556,8 @@ def _disk_put(kind, key, val, t=None):
                 # SPEED FIX 1: video rows carry their own epoch and their CREATED time, so a
                 # re-verify never extends the 90 days
                 ep = VC.VID_EPOCH if kind in ("vid", "short") else _DISK["epoch"]
+                if kind == "vid" and _owner_held(val.get("res")):
+                    ep = OWNER_EPOCH          # OWNER LOCK: kept for good (_disk_open)
                 db.execute("INSERT OR REPLACE INTO kv VALUES (?,?,?,?,?)",
                            (kind, key, ep, time.time() if t is None else float(t),
                             json.dumps({k: v for k, v in val.items() if k != "cached"})))
@@ -587,8 +594,9 @@ def _disk_load():
         with _DISK_LOCK:
             db = _disk_open()
             vrows = db.execute("SELECT kind, k, t, v FROM kv WHERE kind IN ('vid', 'short') "
-                               "AND epoch=? ORDER BY t DESC LIMIT ?",
-                               (VC.VID_EPOCH, VID_MAX * 2)).fetchall()
+                               "AND epoch IN (?, ?) ORDER BY (epoch = ?) DESC, t DESC LIMIT ?",
+                               (VC.VID_EPOCH, OWNER_EPOCH, OWNER_EPOCH,
+                                VID_MAX * 2)).fetchall()
         for kind, k, t, v in vrows:
             try:
                 val = json.loads(v)
@@ -701,6 +709,12 @@ def _vid_disk(vk, e):
 
 def _vid_drop(vk, why="drop"):
     with _VID_LOCK:
+        e = VID_CACHE.get(vk)
+        if e is not None and why not in _OWNER_CLEARS and _owner_held(e.get("res")):
+            # OWNER LOCK: expiry, a dead upload page, a shadow hunt, an unstore or another
+            # user's X never take an answer an owner ticked right
+            E.tlog("vid_drop", 0.0, vkey=vk, why=why, had=True, kept="owner_lock")
+            return False
         e = VID_CACHE.pop(vk, None)
     _disk_put("vid", vk, None)
     E.tlog("vid_drop", 0.0, vkey=vk, why=why, had=e is not None)
@@ -751,11 +765,16 @@ def _vid_get(vk, check_dead=True):
     # a row saved under an older, looser confirmed() rule (unsure / withheld crown, before
     # 2026-10-07) is dropped on read, so the good rows survive without a CRATE_VID_EPOCH bump
     ok, why = VC.confirmed(e.get("res"))
-    if not ok and not (PROVEN_ON and (e.get("res") or {}).get("user_locked")
-                       and (e.get("res") or {}).get("result") == "found"):
-        # (a user's check mark locked this answer: a person said it is right, _check_lock)
+    _own = _owner_held(e.get("res"))
+    if not ok and not _own and not (PROVEN_ON and not _owner_on()
+                                    and (e.get("res") or {}).get("user_locked")
+                                    and (e.get("res") or {}).get("result") == "found"):
+        # (an owner's check mark locked this answer, _check_lock; with CRATE_OWNER_LOCK=0 any
+        # user's check mark does, as before 2026-12-11)
         _vid_drop(vk, "unconfirmed_" + why)
         return None
+    if _own:
+        return e                 # OWNER LOCK: no dead-page check on the replay path, no drop
     now = time.time()
     exu = ((e.get("res") or {}).get("exact") or {}).get("url")
     if check_dead and exu and now - float(e.get("td") or 0) > VID_DEAD_RECHECK_S:
@@ -802,6 +821,31 @@ def _vid_replayed(res):
 #      user saw (_check_lock), the same as a proven crown; an X from any user clears it.
 # CRATE_PROVEN_HOLD=0 turns 1-3 and 5 off (the store behaves exactly as before).
 PROVEN_ON = E._speed_flag("CRATE_PROVEN_HOLD", True)
+# OWNER LOCK (Roham, 2026-12-11). Rule 5 above, narrowed: only a check mark from one of the two
+# owners (owners.py: Roham, Konnor, recognised by the addify_o cookie) LOCKS an answer, and that
+# lock is for good: it never expires (VC.expired), survives every deploy and a CRATE_VID_EPOCH
+# bump (epoch 'owner' on disk), holds even for an answer the store would not keep on its own
+# (unsure, a phone-named crown that does not vouch), and only an owner's X, a correction or an
+# admin delete clears it. Anyone else's check mark is a vote: it keeps a confirmed answer for the
+# normal VID_TTL_S and wins ties, but a stronger answer replaces it, an X from anyone clears it,
+# and it never stores an answer VC.confirmed refuses. Case: ig:DfU5PIKCL-K logged vid_skip
+# why=phone_named phone_why=not_proven and every repeat scan ran the full 45 s.
+# CRATE_OWNER_LOCK=0 turns this off: every user's check mark locks, as on 2026-12-10.
+OWNER_LOCK_ON = E._speed_flag("CRATE_OWNER_LOCK", True)
+OWNER_EPOCH = "owner"
+_OWNER_CLEARS = ("owner_x", "correction", "admin")
+
+
+def _owner_on():
+    return bool(OWNER_LOCK_ON and PROVEN_ON and VID_CACHE_ON)
+
+
+def _owner_held(res):
+    """An answer an owner's check mark locked, with the owner lock on."""
+    return _owner_on() and VC.owner_held(res)
+
+
+VC.OWNER_KEEP = _owner_on
 _PROVEN_ART_HOSTS = ("mzstatic.com", "scdn.co", "sndcdn.com", "ytimg.com", "dzcdn.net",
                      "shazam.com", "apple.com", "tiktokcdn.com", "cdninstagram.com", "fbcdn.net")
 _PROVEN_LINK_HOSTS = ("shazam.com", "apple.com")
@@ -824,27 +868,36 @@ def _proven(res):
 
 
 def _locked(res):
-    """A LOCKED answer: proven by the engine (_proven) or confirmed right by a user's check mark
-    (user_locked, _check_lock). Owner's rule 2026-12-10: once a reel has an answer that is
-    right, it never changes; only an X (_x_drop), a correction or an admin delete clear it."""
+    """A LOCKED answer: proven by the engine (_proven) or locked by a check mark (_check_lock):
+    an owner's (owner_locked), or with CRATE_OWNER_LOCK=0 anyone's (user_locked). Owner's rule
+    2026-12-10: once a reel has an answer that is right, it never changes; only an X (_x_drop),
+    a correction or an admin delete clear it. 2026-12-11: only an owner's X clears an owner's."""
     r = res or {}
-    return bool(r.get("result") == "found" and r.get("base_song")
-                and (r.get("user_locked") or _proven(r)))
+    if r.get("result") != "found" or not r.get("base_song"):
+        return False
+    if _owner_on():
+        return bool(r.get("owner_locked") or _proven(r))
+    return bool(r.get("user_locked") or _proven(r))
 
 
 def _strength(res):
-    """Order of answers for one reel: (2, 100) locked (proven, or a user's check mark), (1, fig)
-    any other found answer (its crown's figure, else the closest card's), (0, -1) anything
-    else. Two locked answers tie, so the stored one stays."""
+    """Order of answers for one reel: (3, 100, 1) an owner's lock, (2, 100, t) proven (or, with
+    CRATE_OWNER_LOCK=0, any user's check mark), (1, fig, t) any other found answer (its crown's
+    figure, else the closest card's), (0, -1, 0) anything else. t is 1 for an answer a user
+    (not an owner) ticked right: it wins a tie, never a stronger answer. Two locked answers
+    tie, so the stored one stays."""
     r = res or {}
     if r.get("result") != "found" or not r.get("base_song"):
-        return (0, -1)
+        return (0, -1, 0)
+    if _owner_held(r):
+        return (3, 100, 1)
     if _locked(r):
-        return (2, 100)
+        return (2, 100, 0) if not _owner_on() else (2, 100, int(bool(r.get("user_locked"))))
     f = (r.get("exact") or {}).get("fig")
     if not isinstance(f, (int, float)) or isinstance(f, bool):
         f = (r.get("closest") or {}).get("fig")
-    return (1, f if isinstance(f, (int, float)) and not isinstance(f, bool) else -1)
+    return (1, f if isinstance(f, (int, float)) and not isinstance(f, bool) else -1,
+            int(bool(r.get("user_locked"))) if _owner_on() else 0)
 
 
 def _may_replace(old, new):
@@ -968,14 +1021,20 @@ def _said(r):
     return ((r.get("exact") or {}).get("url") or "", (r.get("base_song") or "").strip().lower())
 
 
-def _check_lock(obj):
-    """A user's check mark ("right version?" yes: kind result, verdict right) LOCKS the reel's
-    stored answer when it is the answer that user saw: the stored row is marked user_locked,
-    or, when nothing is stored (a phone-named answer, a not-sure list), the matching answer
-    this server finished for the reel in the last CHECK_TTL_S goes in locked. A phone-named
-    answer is locked only when its crown vouches for the song (_crown_vouches) and is
-    scrubbed like a proven one. Never over a different locked row: the first lock stands
-    until an X clears it. -> why (str), also logged as check_lock."""
+def _check_lock(obj, owner=None):
+    """A check mark ("right version?" yes: kind result, verdict right) on the answer that user
+    saw: the reel's stored row when it is that answer, or else the matching answer this server
+    finished for the reel in the last CHECK_TTL_S (a phone-named answer, a not-sure list).
+
+    From an OWNER (`owner`: owners.who) it LOCKS that answer for good (owner_locked: never
+    expires, survives deploys, beats every other answer, only an owner's X, a correction or an
+    admin delete clear it), whatever the store would think of it on its own: unsure, or a
+    phone-named crown that does not vouch for the song (scrubbed like a proven one).
+    From anyone else (OWNER LOCK on) it is a vote (user_locked): it marks a stored row, or
+    stores a confirmed answer (VC.confirmed; a phone-named one only when its crown vouches,
+    _crown_vouches) for the normal VID_TTL_S, never over a stronger stored answer. With
+    CRATE_OWNER_LOCK=0 anyone's check mark locks, as on 2026-12-10. Never over a different
+    locked row: the first lock stands until an X clears it. -> why (str), logged as check_lock."""
     o = obj or {}
     if not (PROVEN_ON and VID_CACHE_ON) or o.get("kind") != "result" or o.get("verdict") != "right":
         return None
@@ -985,20 +1044,30 @@ def _check_lock(obj):
         return None
     crown = (o.get("crown_url") or "").strip() if isinstance(o.get("crown_url"), str) else ""
     song = (o.get("guess_song") or "").strip().lower() if isinstance(o.get("guess_song"), str) else ""
+    own = bool(owner) and _owner_on()
+    gate = _owner_on()                   # the 2026-12-11 rule (else: anyone's mark locks)
 
     def seen(r):
         cu, sg = _said(r)
         return cu == crown and (bool(crown) or (bool(song) and sg == song))
 
+    def mark(r):
+        r["user_locked"] = True
+        if own:
+            r["owner_locked"] = True
+            r["owner_by"] = owner
+            r["owner_t"] = round(time.time(), 1)
+
     why = "no_match"
     with _VID_LOCK:
         e = VID_CACHE.get(vk)
-    if e is not None and not VC.expired(e) and seen(e.get("res")):
-        if not e["res"].get("user_locked"):
-            e["res"]["user_locked"] = True
-            _vid_disk(vk, e)
-        why = "locked_stored"
-    elif e is not None and not VC.expired(e) and _locked(e.get("res")):
+    live = e if (e is not None and not VC.expired(e)) else None
+    if live is not None and seen(live.get("res")):
+        if not live["res"].get("user_locked") or (own and not live["res"].get("owner_locked")):
+            mark(live["res"])
+            _vid_disk(vk, live)
+        why = "owner_locked_stored" if own else "locked_stored"
+    elif live is not None and (_owner_held(live.get("res")) if own else _locked(live.get("res"))):
         why = "other_locked_stands"
     else:
         with _VID_LOCK:
@@ -1009,15 +1078,18 @@ def _check_lock(obj):
         if r is None:
             why = "not_seen"
         elif r.get("result") != "found" or not r.get("base_song") or r.get("busy") \
-                or r.get("shazam_partial"):
+                or (r.get("shazam_partial") and not own):
             why = "not_an_answer"
-        elif x["phone"] and not _crown_vouches(r)[0]:
+        elif x["phone"] and not own and not _crown_vouches(r)[0]:
             why = "phone_" + _crown_vouches(r)[1]
+        elif gate and not own and not VC.confirmed(r)[0]:
+            why = "vote_unconfirmed_" + VC.confirmed(r)[1]   # only an owner keeps an unsure answer
         else:
-            r["user_locked"] = True
+            mark(r)
             b = dict(x["base"]) if isinstance(x.get("base"), dict) else None
             if x["phone"]:
-                r["phone_proven"] = True
+                if _crown_vouches(r)[0]:
+                    r["phone_proven"] = True
                 _phone_scrub(r)
                 _phone_scrub(b)
             now = time.time()
@@ -1026,22 +1098,25 @@ def _check_lock(obj):
             with _VID_LOCK:
                 cur = VID_CACHE.get(vk)
                 if cur is not None and cur is not e:
-                    ne = None            # a newer row landed meanwhile: it stands
+                    ne, why = None, "raced"       # a newer row landed meanwhile: it stands
+                elif gate and live is not None and not _may_replace(live.get("res"), r):
+                    ne, why = None, "stored_stands"   # a vote never beats a stronger answer
                 else:
                     VID_CACHE[vk] = ne
             if ne is not None:
                 _vid_disk(vk, ne)
-                why = "locked_recent"
-            else:
-                why = "raced"
-    E.tlog("check_lock", 0.0, url=url.split("?")[0], vkey=vk, crown=crown or None, why=why)
+                why = "owner_locked_recent" if own else "locked_recent"
+    E.tlog("check_lock", 0.0, url=url.split("?")[0], vkey=vk, crown=crown or None, why=why,
+           **({"owner": owner} if own else {}))
     return why
 
 
-def _x_drop(obj):
+def _x_drop(obj, owner=None):
     """An X on a result (or the "Which one was it?" pick after it) drops the stored answer it
     was about: the video row, URL rows and the TikTok sound row holding that crown. Only rows
-    whose crown is the X'd upload (or any, when the X named none). -> counts dict or None."""
+    whose crown is the X'd upload (or any, when the X named none). An owner-locked video row
+    (_check_lock) goes only for an owner's X (`owner`: the owner's name, owners.who).
+    -> counts dict or None."""
     o = obj or {}
     kind, verdict = o.get("kind"), o.get("verdict")
     if not ((kind == "result" and verdict == "wrong") or kind == "correction"):
@@ -1063,7 +1138,7 @@ def _x_drop(obj):
             e = VID_CACHE.get(vk)
         if e is not None and hit(e.get("res")):
             sids.add(_corr_sid(e.get("res")))
-            dv = int(_vid_drop(vk, "x_mark"))
+            dv = int(_vid_drop(vk, "owner_x" if owner and _owner_on() else "x_mark"))
     for ck, r in list(CACHE.items()):
         if (ck == key or (vk and ((r or {}).get("vkey") == vk or VC.vkey_of(ck) == vk))) \
                 and (r or {}).get("result") == "found" and hit(r):
@@ -1077,7 +1152,8 @@ def _x_drop(obj):
             SOUND_CACHE.pop(sid, None)
             _disk_put("sound", sid, None)
             ds += 1
-    E.tlog("x_drop", 0.0, url=key, vkey=vk, crown=crown or None, vid=dv, urls=du, sounds=ds)
+    E.tlog("x_drop", 0.0, url=key, vkey=vk, crown=crown or None, vid=dv, urls=du, sounds=ds,
+           **({"owner": owner} if owner else {}))
     return {"vid": dv, "urls": du, "sounds": ds}
 
 
@@ -1143,8 +1219,9 @@ def _vid_put(key, res, base=None):
             return False
         VID_CACHE[vk] = e
         if len(VID_CACHE) > VID_MAX:
-            for _k, _e in sorted(VID_CACHE.items(), key=lambda kv: kv[1].get("t", 0))[
-                    :len(VID_CACHE) - VID_MAX]:
+            for _k, _e in sorted(((k_, e_) for k_, e_ in VID_CACHE.items()
+                                  if not _owner_held(e_.get("res"))),       # OWNER LOCK: kept
+                                 key=lambda kv: kv[1].get("t", 0))[:len(VID_CACHE) - VID_MAX]:
                 VID_CACHE.pop(_k, None)
     _vid_disk(vk, e)
     return True
@@ -8800,7 +8877,7 @@ def _fb_stored(row_id):
     return False
 
 
-def record_feedback(obj):
+def record_feedback(obj, owner=None):
     """/feedback - the no-match screen's "Yes - it's an edit" / "Not it" taps. This is
     training data for the edit database: every confirm links a clip to its base song.
 
@@ -8824,8 +8901,8 @@ def record_feedback(obj):
     # lands in fixqueue.jsonl, same id so erasure reaches it, and DMs Roham from a daemon
     # thread (XALERT never blocks or fails this request).
     try:
-        _x_drop(obj)                     # ONE REEL, ONE BEST ANSWER: an X'd stored crown goes,
-        _check_lock(obj)                 # and a check mark locks the answer that user saw
+        _x_drop(obj, owner)              # ONE REEL, ONE BEST ANSWER: an X'd stored crown goes,
+        _check_lock(obj, owner)          # and a check mark locks the answer that user saw
     except Exception:
         pass
     try:
@@ -11854,6 +11931,26 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _owner_activate(self, code):
+        """OWNER LOCK (owners.py): an owner typed their code into Search. A right code sets the
+        addify_o cookie on this phone's web view and says so in the search box's own words; a
+        wrong one says only that it is not a code. The code itself is never logged."""
+        who = OWN.name_of(code)
+        E.tlog("owner_activate", 0.0, ok=bool(who), **({"owner": who} if who else {}))
+        if not who:
+            return self._send(200, {"ok": False, "error": "That code doesn't work."})
+        b = json.dumps({"ok": False, "owner": True, "error":
+                        "Owner mode is on for this phone. Your check marks now save answers "
+                        "for good."}).encode()
+        xfp = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Set-Cookie", OWN.set_cookie(code, secure=(xfp == "https")))
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
     # APPLYALL 2026-09-29: the limiter's answers (only reached with ADDIFY_RATE_LIMIT on)
     def _send_ra(self, code, obj, retry_after):
         """A limiter answer: JSON with Retry-After, never cached by anything in between."""
@@ -12304,6 +12401,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send_ra(429, {"ok": False, "retry_after": _ra, "error":
                                            "Searching too fast. Try again in a few seconds."},
                                      _ra)
+            _oq = (sq.get("q") or [""])[0]
+            if OWN.looks_like_code(_oq):
+                return self._owner_activate(_oq)  # OWNER LOCK: never searched, never logged
             try:
                 code, body = search_text((sq.get("q") or [""])[0],
                                          (sq.get("mode") or ["auto"])[0])
@@ -12750,7 +12850,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/probes/result":
                 return self._send(*P.http_result(parse_qs(u.query), body))
             if u.path == "/feedback":
-                return self._send(200, record_feedback(RL.cap_body(json.loads(body.decode()))))
+                return self._send(200, record_feedback(RL.cap_body(json.loads(body.decode())),
+                                                       owner=OWN.who(self)))
             if u.path == "/feedback/erase":
                 return self._send(200, erase_feedback(
                     (RL.cap_body(json.loads(body.decode())) or {}).get("id")))

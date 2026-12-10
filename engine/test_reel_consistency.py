@@ -8,6 +8,13 @@ logged vid_skip why=phone_named, so the first answer was never stored anywhere.
 Proves: a proven crown (phone-named too) survives a deploy; never downgrade; a stronger answer
 replaces; a correction wins; an X clears; ?nocache=1 bypasses the hold; a user's check mark
 locks the answer that user saw (and an X clears that lock).
+
+OWNER LOCK (2026-12-11): only a check mark from an owner (Roham, Konnor: owners.py, the addify_o
+cookie) locks an answer, for good: it never expires, survives deploys and an epoch bump, holds
+even for an unsure or phone-named answer the store would not keep (ig:DfU5PIKCL-K, vid_skip
+why=phone_named phone_why=not_proven, ran the full 45 s on every repeat scan), and only an
+owner's X, a correction or an admin delete clears it. Anyone else's check mark is a vote: normal
+TTL, a stronger answer replaces it, any X clears it. CRATE_OWNER_LOCK=0 is the 12-10 behaviour.
 run: /usr/bin/python3 test_reel_consistency.py"""
 import json
 import os
@@ -74,10 +81,19 @@ def crown_of(r):
     return ((r or {}).get("exact") or {}).get("url")
 
 
-def fb(verdict, crown, url=REEL_TRACKED, kind="result", song="AKAI"):
+def fb(verdict, crown, url=REEL_TRACKED, kind="result", song="AKAI", owner=None):
     return S.record_feedback({"kind": kind, "url": url, "verdict": verdict,
                               "guess_song": song, "guess_artist": "UdieNnx",
-                              "crown_title": TITLE, "crown_url": crown})
+                              "crown_title": TITLE, "crown_url": crown}, owner=owner)
+
+
+class owner_lock_off(object):
+    """CRATE_OWNER_LOCK=0 for the block: every user's check mark locks (2026-12-10)."""
+    def __enter__(self):
+        S.OWNER_LOCK_ON = False
+
+    def __exit__(self, *a):
+        S.OWNER_LOCK_ON = True
 
 
 class Base(unittest.TestCase):
@@ -290,24 +306,47 @@ class NoCache(Base):
 
 class CheckMark(Base):
     def test_check_locks_the_stored_answer(self):
+        with owner_lock_off():                       # 2026-12-10: anyone's check mark locks
+            S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+            fb("right", YT)
+            self.assertTrue(stored()["user_locked"])
+            self.assertEqual(tlog("check_lock")[-1]["why"], "locked_stored")
+            # a proven crown found later does NOT replace an answer a user confirmed
+            self.assertFalse(S._vid_put(REEL, answer()))
+            self.assertIsNotNone(S._hold_best({"key": REEL}, answer()))
+            self.assertEqual(crown_of(stored()), YT)
+
+    def test_a_users_vote_keeps_the_answer_but_a_stronger_one_replaces_it(self):
         S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
-        fb("right", YT)
+        fb("right", YT)                              # not an owner
         self.assertTrue(stored()["user_locked"])
+        self.assertNotIn("owner_locked", stored())
         self.assertEqual(tlog("check_lock")[-1]["why"], "locked_stored")
-        # a proven crown found later does NOT replace an answer a user confirmed
-        self.assertFalse(S._vid_put(REEL, answer()))
-        self.assertIsNotNone(S._hold_best({"key": REEL}, answer()))
-        self.assertEqual(crown_of(stored()), YT)
+        # an equal answer does not replace a voted one, a stronger (proven) one does
+        self.assertFalse(S._vid_put(REEL, answer(YT, fig=90, secs=7.0)))
+        self.assertIsNone(S._hold_best({"key": REEL}, answer()))
+        self.assertTrue(S._vid_put(REEL, answer()))
+        self.assertEqual(crown_of(stored()), SC)
 
     def test_check_lock_survives_a_deploy_and_an_unsure_flag(self):
+        with owner_lock_off():
+            S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+            fb("right", YT)
+            stored()["unsure"] = True                # would be dropped on read if not locked
+            S._vid_disk(VK, S.VID_CACHE[VK])
+            self.deploy()
+            got = S._answer_get(REEL, REEL, "find")
+            self.assertEqual(crown_of(got), YT)
+            self.assertTrue(got["user_locked"])
+
+    def test_a_users_vote_never_keeps_an_unsure_answer(self):
         S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
         fb("right", YT)
-        stored()["unsure"] = True                    # would be dropped on read if not locked
+        stored()["unsure"] = True
         S._vid_disk(VK, S.VID_CACHE[VK])
         self.deploy()
-        got = S._answer_get(REEL, REEL, "find")
-        self.assertEqual(crown_of(got), YT)
-        self.assertTrue(got["user_locked"])
+        self.assertIsNone(S._answer_get(REEL, REEL, "find"))
+        self.assertNotIn(VK, S.VID_CACHE)
 
     def test_check_on_an_unstored_phone_answer_stores_it_locked(self):
         r = answer(YT, fig=90, phone=True, art="https://evil.example/a.png")
@@ -350,6 +389,258 @@ class CheckMark(Base):
         self.assertNotIn(VK, S.VID_CACHE)
         self.assertTrue(S._vid_put(REEL, answer()))
         self.assertEqual(crown_of(stored()), SC)
+
+
+# ------------------------------------------------------------------ OWNER LOCK (2026-12-11)
+import hashlib              # noqa: E402
+import io                   # noqa: E402
+import owners as OWN        # noqa: E402
+
+CODE_R = "addify-owner-" + "R" * 43           # test codes only; live ones are random
+CODE_K = "addify-owner-" + "k" * 43
+OWNER_ENV = {"ADDIFY_OWNER_KEYS": "roham:%s,konnor:%s" % (
+    hashlib.sha256(CODE_R.encode()).hexdigest(), hashlib.sha256(CODE_K.encode()).hexdigest())}
+REEL2 = "https://www.instagram.com/reel/DfU5PIKCL-K/"
+VK2 = "ig:DfU5PIKCL-K"
+
+
+def answer2(**kw):
+    """ig:DfU5PIKCL-K as live logged it: phone-named, closest version at figure 90, its crown's
+    title does not name the phone's song (phone_why=not_proven, never stored)."""
+    r = answer(YT, fig=90, phone=True, vkey=VK2, secs=45.3,
+               base_song="Paper Planes", base_artist="M.I.A.")
+    r["url"] = REEL2
+    r.update(kw)
+    return r
+
+
+def answer_for(reel, vk, crown=SC, **kw):
+    r = answer(crown, vkey=vk, **kw)
+    r["url"] = reel
+    return r
+
+
+def stored2():
+    return ((S.VID_CACHE.get(VK2) or {}).get("res") or {})
+
+
+class FakeH(object):
+    """Just enough of a request handler for owners.who and H._owner_activate."""
+    _send = S.H._send
+    def __init__(self, cookie="", xfp="https"):
+        self.headers = {"Cookie": cookie, "X-Forwarded-Proto": xfp}
+        self.out = io.BytesIO()
+        self.sent = []
+
+    def send_response(self, code):
+        self.sent.append(("status", code))
+
+    def send_header(self, k, v):
+        self.sent.append((k, v))
+
+    def end_headers(self):
+        pass
+
+    @property
+    def wfile(self):
+        return self.out
+
+
+class OwnerLock(Base):
+    def setUp(self):
+        Base.setUp(self)
+        OWN.reload(OWNER_ENV)
+
+    def tearDown(self):
+        OWN.reload({})
+        Base.tearDown(self)
+
+    # --- who is an owner
+    def test_owner_is_known_by_the_cookie_only(self):
+        self.assertEqual(OWN.who(FakeH("addify_o=" + CODE_R)), "roham")
+        self.assertEqual(OWN.who(FakeH("a=1; addify_o=" + CODE_K + "; b=2")), "konnor")
+        self.assertIsNone(OWN.who(FakeH("addify_o=addify-owner-" + "x" * 43)))
+        self.assertIsNone(OWN.who(FakeH("")))
+        OWN.reload({})                                # no keys on the box: nobody is
+        self.assertIsNone(OWN.who(FakeH("addify_o=" + CODE_R)))
+
+    def test_search_box_code_sets_the_cookie_and_is_never_logged(self):
+        h = FakeH()
+        S.H._owner_activate(h, CODE_R)
+        hdr = dict(h.sent)
+        self.assertIn("addify_o=" + CODE_R, hdr["Set-Cookie"])
+        for part in ("HttpOnly", "SameSite=Strict", "Secure", "Max-Age=315360000"):
+            self.assertIn(part, hdr["Set-Cookie"])
+        body = json.loads(h.out.getvalue())
+        self.assertTrue(body["owner"])
+        self.assertEqual(tlog("owner_activate")[-1]["owner"], "roham")
+        with open(os.environ["CRATE_TIMING"]) as f:
+            self.assertNotIn(CODE_R[13:], f.read())
+        bad = FakeH()
+        S.H._owner_activate(bad, "addify-owner-" + "z" * 43)
+        self.assertNotIn("Set-Cookie", dict(bad.sent))
+        self.assertNotIn("owner", json.loads(bad.out.getvalue()))
+        self.assertTrue(OWN.looks_like_code(CODE_R))
+        self.assertFalse(OWN.looks_like_code("addify owner songs"))
+
+    # --- an owner's check mark
+    def test_owner_check_on_an_unstored_phone_answer_locks_it(self):
+        r = answer2(art="https://evil.example/a.png")
+        self.assertFalse(S._vid_put(REEL2, r))        # live: vid_skip why=phone_named
+        self.assertEqual(tlog("vid_skip")[-1]["why"], "phone_named")
+        self.assertEqual(tlog("vid_skip")[-1]["phone_why"], "not_proven")
+        fb("right", YT, url=REEL2, song="Paper Planes")          # a user: refused
+        self.assertTrue(tlog("check_lock")[-1]["why"].startswith("phone_"))
+        self.assertNotIn(VK2, S.VID_CACHE)
+        fb("right", YT, url=REEL2, song="Paper Planes", owner="konnor")
+        self.assertEqual(tlog("check_lock")[-1]["why"], "owner_locked_recent")
+        self.assertEqual(tlog("check_lock")[-1]["owner"], "konnor")
+        self.assertTrue(stored2()["owner_locked"])
+        self.assertEqual(stored2()["owner_by"], "konnor")
+        self.assertIsNone(stored2()["art"])                       # scrubbed like a proven one
+        # the repeat scan answers from the store, no network, no hunt
+        t0 = time.time()
+        got = S._answer_get(REEL2, REEL2, "find")
+        self.assertLess(time.time() - t0, 0.5)
+        self.assertEqual(crown_of(got), YT)
+        self.assertTrue(got["vid_hit"])
+
+    def test_owner_check_keeps_an_unsure_answer(self):
+        r = answer(YT, fig=90, secs=50.0, unsure=True)
+        self.assertFalse(S._vid_put(REEL, r))         # unsure: the store refuses it
+        fb("right", YT)
+        self.assertTrue(tlog("check_lock")[-1]["why"].startswith("vote_unconfirmed_unsure"))
+        self.assertNotIn(VK, S.VID_CACHE)
+        fb("right", YT, owner="roham")
+        self.assertEqual(tlog("check_lock")[-1]["why"], "owner_locked_recent")
+        got = S._answer_get(REEL, REEL, "find")
+        self.assertEqual(crown_of(got), YT)
+        self.assertTrue(got["unsure"] and got["owner_locked"])
+
+    def test_owner_lock_beats_a_proven_crown_and_a_users_vote(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        self.assertEqual(tlog("check_lock")[-1]["why"], "owner_locked_stored")
+        self.assertFalse(S._vid_put(REEL, answer()))  # a proven crown found later
+        self.assertIsNotNone(S._hold_best({"key": REEL}, answer()))
+        S._recent_put(VK, answer(secs=3.0))           # another user saw SC and ticks it
+        fb("right", SC)
+        self.assertEqual(tlog("check_lock")[-1]["why"], "other_locked_stands")
+        self.assertEqual(crown_of(stored()), YT)
+        S.CACHE[REEL] = answer()                      # a URL row never beats it either
+        self.assertEqual(crown_of(S._answer_get(REEL, REEL, "find")), YT)
+
+    def test_owner_check_replaces_a_users_vote_and_a_proven_row(self):
+        S._vid_put(REEL, answer())                    # proven SC, voted by a user
+        fb("right", SC)
+        S._recent_put(VK, answer(YT, fig=90, secs=50.0))   # the owner's nocache rescan saw YT
+        fb("right", YT, owner="roham")
+        self.assertEqual(tlog("check_lock")[-1]["why"], "owner_locked_recent")
+        self.assertEqual(crown_of(stored()), YT)
+
+    def test_first_owner_lock_stands_until_an_owner_x(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        S._recent_put(VK, answer(secs=3.0))
+        fb("right", SC, owner="konnor")
+        self.assertEqual(tlog("check_lock")[-1]["why"], "other_locked_stands")
+        self.assertEqual(crown_of(stored()), YT)
+
+    # --- X marks
+    def test_a_users_x_never_clears_an_owner_lock(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        fb("wrong", YT)
+        fb("pick", YT, kind="correction")
+        self.assertEqual(crown_of(stored()), YT)
+        self.assertEqual(tlog("x_drop")[-1]["vid"], 0)
+        self.assertEqual(tlog("vid_drop")[-1]["kept"], "owner_lock")
+
+    def test_an_owners_x_clears_an_owner_lock(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        fb("wrong", YT, owner="konnor")
+        self.assertNotIn(VK, S.VID_CACHE)
+        self.assertEqual(tlog("x_drop")[-1]["owner"], "konnor")
+        self.assertTrue(S._vid_put(REEL, answer()))
+        self.deploy()
+        self.assertEqual(crown_of(stored()), SC)       # gone from disk too
+
+    def test_correction_and_admin_delete_clear_an_owner_lock(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        S._admin_delete(VK)
+        self.assertNotIn(VK, S.VID_CACHE)
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        CX._write_entries([{"url": REEL, "right_url": SC, "added_at": time.time()}], CX.PATH)
+        S.CORR.poll(force=True)
+        self.assertNotIn(VK, S.VID_CACHE)
+
+    # --- forever
+    def test_owner_lock_never_expires_a_users_vote_does(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        S._vid_put(REEL2, answer_for(REEL2, VK2))
+        fb("right", SC, url=REEL2)                     # a user's vote
+        old = time.time() - S.VC.VID_TTL_S - 86400
+        for k in (VK, VK2):
+            S.VID_CACHE[k]["t"] = old
+            S._vid_disk(k, S.VID_CACHE[k])
+        self.assertFalse(S.VC.expired(S.VID_CACHE[VK]))
+        self.assertTrue(S.VC.expired(S.VID_CACHE[VK2]))
+        self.deploy()                                  # the startup purge runs by age
+        self.assertIn(VK, S.VID_CACHE)
+        self.assertNotIn(VK2, S.VID_CACHE)
+        self.assertEqual(crown_of(S._answer_get(REEL, REEL, "find")), YT)
+
+    def test_owner_lock_survives_a_restart_and_an_epoch_bump(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        S._vid_put(REEL2, answer_for(REEL2, VK2))
+        was = S.VC.VID_EPOCH
+        try:
+            S.VC.VID_EPOCH = "vid2"                    # "drop every saved answer at once"
+            self.deploy()
+        finally:
+            S.VC.VID_EPOCH = was
+        self.assertNotIn(VK2, S.VID_CACHE)
+        got = S._answer_get(REEL, REEL, "find")
+        self.assertEqual(crown_of(got), YT)
+        self.assertTrue(got["owner_locked"])
+
+    def test_owner_lock_outlives_dead_page_unstore_shadow_and_eviction(self):
+        S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+        fb("right", YT, owner="roham")
+        calls = []
+        S._source_is_dead = lambda u: calls.append(u) or True
+        S.VID_CACHE[VK]["td"] = 0
+        self.assertEqual(crown_of(S._answer_get(REEL, REEL, "find")), YT)
+        self.assertEqual(calls, [])                    # no dead check on the replay path
+        S._unstore(REEL, dict(stored()))
+        self.assertFalse(S._vid_drop(VK, "fast_shadow"))
+        self.assertIn(VK, S.VID_CACHE)
+        was = S.VID_MAX
+        try:
+            S.VID_MAX = 1
+            S.VID_CACHE[VK]["t"] = 1.0                 # the oldest row in RAM
+            S._vid_put(REEL2, answer_for(REEL2, VK2))
+            S._vid_put("https://www.instagram.com/reel/Zz9/",
+                       answer_for("https://www.instagram.com/reel/Zz9/", "ig:Zz9"))
+        finally:
+            S.VID_MAX = was
+        self.assertIn(VK, S.VID_CACHE)
+
+    # --- kill switch
+    def test_kill_switch_makes_an_owner_tick_an_ordinary_lock(self):
+        with owner_lock_off():
+            S._vid_put(REEL, answer(YT, fig=90, secs=50.0))
+            fb("right", YT, owner="roham")
+            self.assertTrue(stored()["user_locked"])
+            self.assertNotIn("owner_locked", stored())
+            fb("wrong", YT)                            # anyone's X clears it, as on 12-10
+            self.assertNotIn(VK, S.VID_CACHE)
+            self.assertIsNone(S._answer_get(REEL, REEL, "find"))
 
 
 if __name__ == "__main__":
