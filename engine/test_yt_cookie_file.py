@@ -5,6 +5,8 @@ The cookie file is a fixture this test writes with made-up values (FAKEVALUE-...
 proves none of them reaches /health's block or the tlog. Everything lives in a temp dir that is
 removed at the end.
 
+Section 13 runs three accounts (CRATE_YT_COOKIES_FILES): rotation, per-account caps, pause, expiry.
+
 Run:  /usr/bin/python3 engine/test_yt_cookie_file.py      (exit 0 = all PASS)
 """
 import json, os, shutil, stat, subprocess, sys, tempfile, threading, time, types
@@ -15,7 +17,7 @@ SCR = tempfile.mkdtemp(prefix="ytckf_test_")
 TLOG = os.path.join(SCR, "tlog.jsonl")
 os.environ["CRATE_TIMING"] = TLOG
 os.environ.setdefault("CRATE_PHONE_PROBES", "0")
-for k in ("CRATE_YT_COOKIES_FILE", "CRATE_YT_CK_PER_SCAN", "CRATE_YT_CK_PER_HOUR",
+for k in ("CRATE_YT_COOKIES_FILE", "CRATE_YT_COOKIES_FILES", "CRATE_YT_CK_PER_SCAN", "CRATE_YT_CK_PER_HOUR",
           "CRATE_YT_COOKIES_CLIENTS", "PORT"):
     os.environ.pop(k, None)
 import crate_engine as E                                   # noqa: E402
@@ -385,6 +387,155 @@ try:
           (E._ytckf_int("CRATE_YT_CK_PER_SCAN", 2, 6), E._ytckf_int("CRATE_YT_CK_PER_HOUR", 60, 150)) == (6, 150))
     os.environ.pop("CRATE_YT_CK_PER_SCAN"), os.environ.pop("CRATE_YT_CK_PER_HOUR")
     stubs()
+
+    # ---- 13. several accounts (CRATE_YT_COOKIES_FILES, 2026-12-11) ---------------------------------
+    CKB = os.path.join(SCR, "yt-cookies-roham2003.txt")
+    CKC = os.path.join(SCR, "yt-cookies-rg-rohamresults.txt")
+    os.environ["CRATE_YT_COOKIES_FILE"], os.environ["CRATE_YT_COOKIES_FILES"] = CK, " %s, %s ,,%s,%s" % (CKB, CK, CKC, CKB)
+    check("env: FILE + FILES union, de-duplicated, FILE first", E._ytckf_parse_paths() == [CK, CKB, CKC],
+          E._ytckf_parse_paths())
+    os.environ.pop("CRATE_YT_COOKIES_FILE")
+    check("env: FILES alone works, its first is the first account", E._ytckf_parse_paths()[0] == CKB)
+    os.environ.pop("CRATE_YT_COOKIES_FILES")
+    check("env: neither set -> no accounts", E._ytckf_parse_paths() == [])
+
+    def clone(dst, exp_login=None):
+        if exp_login is not None:
+            write_cookies(exp_login, now + 400 * 86400)
+            shutil.copyfile(CK, dst)
+            write_cookies(now + 90 * 86400, now + 400 * 86400)
+        else:
+            shutil.copyfile(CK, dst)
+        os.chmod(dst, 0o640)
+        t = time.time() + 0.01 * _bump()
+        os.utime(dst, (t, t))
+
+    def reset_multi():
+        reset_state()
+        E._YTCKF_ACCTS.clear()
+        E._YTCKF_RR[0] = 0
+
+    def ck_rows(n):
+        rows = [json.loads(ln) for ln in open(TLOG) if '"yt_ck"' in ln]
+        return [r for r in rows if r.get("stage") == "yt_ck"][-n:]
+
+    YTN = ["https://www.youtube.com/watch?v=mult%07d" % i for i in range(22)]
+    write_cookies(now + 90 * 86400, now + 400 * 86400)
+    clone(CKB)
+    clone(CKC)
+    saved_paths, saved_scan = (E.YT_CKF_PATH, list(E.YT_CKF_PATHS)), E.YT_CKF_PER_SCAN
+    E.YT_CKF_PATH, E.YT_CKF_PATHS, E.YT_CKF_PER_SCAN = CK, [CK, CKB, CKC], 6
+    stubs()
+    reset_multi()
+    FakePopen.mode, FakePopen.calls = "ok", []
+    sigs0 = [E._ytckf_sig(p) for p in (CK, CKB, CKC)]
+    s = E._ytckf_arm()
+    check("3 accounts: per-scan cap = 6 x 3 live = 18", s is not None and s.cap == 18, s and s.cap)
+    s.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    check("3 accounts: 18 rows reserved of 22", len(s.picked) == 18, len(s.picked))
+    got = [dl(u, 100 + i, s) for i, u in enumerate(YTN[:6])]
+    rr = [r.get("acct") for r in ck_rows(6)]
+    check("rotation: 6 rows go A, B, C, A, B, C",
+          rr == [os.path.basename(p) for p in (CK, CKB, CKC) * 2] and all(got), rr)
+    got = [dl(u, 110 + i, s) for i, u in enumerate(YTN[6:22])]
+    per = {os.path.basename(p): n for p, n in s.per.items()}
+    check("per-scan cap per account: 6 each, 18 in all, rows 19-22 get none",
+          sum(1 for g in got if g) == 12 and s.n == 18 and sorted(per.values()) == [6, 6, 6]
+          and len(FakePopen.calls) == 18, (per, s.n, len(FakePopen.calls)))
+    check("each account counts its own hour", [len(E._ytckf_acct(p)["hour"]) for p in (CK, CKB, CKC)] == [6, 6, 6])
+    check("each copy came from a file with the same 4 youtube rows, no google rows",
+          all(c["ck"].get("yt_rows") == 4 and c["ck"].get("google") is False for c in FakePopen.calls))
+    check("no cookie file written (mtime, size and mode untouched)",
+          [E._ytckf_sig(p) for p in (CK, CKB, CKC)] == sigs0
+          and all(stat.S_IMODE(os.stat(p).st_mode) == 0o640 for p in (CK, CKB, CKC)))
+
+    # one account at its hour cap: skipped, the other two carry the scan
+    reset_multi()
+    FakePopen.calls = []
+    E._YTCKF["hour"][:] = [time.time() - 10] * E.YT_CKF_PER_HOUR
+    s = E._ytckf_arm()
+    check("hour cap: A full -> cap 6 x 2 = 12", s is not None and s.cap == 12, s and s.cap)
+    s.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    got = [dl(u, 130 + i, s) for i, u in enumerate(YTN[:14])]
+    per = {os.path.basename(p): n for p, n in s.per.items()}
+    check("hour cap: A gets none, B and C 6 each", sum(1 for g in got if g) == 12
+          and per == {os.path.basename(CKB): 6, os.path.basename(CKC): 6}
+          and len(E._YTCKF["hour"]) == E.YT_CKF_PER_HOUR, per)
+    E._ytckf_acct(CKB)["hour"][:] = [time.time() - 10] * (E.YT_CKF_PER_HOUR - 1)
+    s = E._ytckf_arm()
+    s.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    got = [dl(u, 150 + i, s) for i, u in enumerate(YTN[:4])]
+    check("hour cap mid-scan: B's last slot spent, then only C", sum(1 for g in got if g) == 4
+          and s.per.get(CKB) == 1 and s.per.get(CKC) == 3 and CK not in s.per, s.per)
+
+    # refusals are counted per account; a paused account is skipped
+    reset_multi()
+    FakePopen.mode, FakePopen.calls = "refused", []
+    s = E._ytckf_arm()
+    s.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    [dl(u, 170 + i, s) for i, u in enumerate(YTN[:3])]
+    check("3 refusals spread over 3 accounts: none paused (streak is per account)",
+          [E._ytckf_state(path=p)[0] for p in (CK, CKB, CKC)] == ["refused"] * 3)
+    E._YTCKF_RR[0] = 1
+    sB = E._YtCkfScan(cap=6)
+    sB.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    E._YTCKF_RR[0] = 1
+    dl(YTN[0], 190, sB)
+    E._YTCKF_RR[0] = 1
+    dl(YTN[1], 191, sB)
+    check("B refused 3 in a row: B paused, A and C still refused (usable)",
+          [E._ytckf_state(path=p)[0] for p in (CK, CKB, CKC)] == ["refused", "paused", "refused"],
+          [E._ytckf_state(path=p)[0] for p in (CK, CKB, CKC)])
+    FakePopen.mode, FakePopen.calls = "ok", []
+    s = E._ytckf_arm()
+    check("paused B: cap 6 x 2 = 12", s is not None and s.cap == 12, s and s.cap)
+    s.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    got = [dl(u, 200 + i, s) for i, u in enumerate(YTN[:4])]
+    rr = [r.get("acct") for r in ck_rows(4)]
+    check("paused B skipped: rows go to A and C only", all(got) and os.path.basename(CKB) not in rr
+          and set(rr) == {os.path.basename(CK), os.path.basename(CKC)}, rr)
+    h = E.yt_cookie_health()
+    hs = {a["file"]: a["state"] for a in h.get("accounts", [])}
+    check("health: per-account states by basename", hs == {os.path.basename(CK): "ok",
+          os.path.basename(CKB): "paused", os.path.basename(CKC): "ok"}, hs)
+    check("health: route state = best account, live 2, totals summed",
+          h["state"] == "ok" and h["live"] == 2 and h["cap_scan_now"] == 12
+          and h["cap_hour_total"] == 3 * E.YT_CKF_PER_HOUR
+          and h["counts"].get("refused") == 5 and h["counts"].get("ok") == 4
+          and h["used_hour"] == 9, h)
+    check("health: legacy keys all present", all(k in h for k in (
+        "state", "cap_scan", "cap_hour", "file_age_h", "signed_in", "auth_expires", "days_left",
+        "used_hour", "counts", "last_kind", "last_ok_ago_s", "last_try_ago_s")), sorted(h))
+    hj = json.dumps(h)
+    check("health: no cookie value, no directory, only basenames", "FAKEVALUE" not in hj and SCR not in hj, hj)
+
+    # an expired login is skipped too; all three out -> no budget
+    clone(CKC, exp_login=now - 86400)
+    check("expired C: state expired", E._ytckf_state(path=CKC)[0] == "expired")
+    s = E._ytckf_arm()
+    check("expired C + paused B: cap 6 x 1 = 6, all on A", s is not None and s.cap == 6, s and s.cap)
+    s.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    got = [dl(u, 220 + i, s) for i, u in enumerate(YTN[:7])]
+    check("expired C + paused B: A takes 6, row 7 none", sum(1 for g in got if g) == 6
+          and s.per == {CK: 6}, s.per)
+    E._YTCKF.update({"streak": 3, "streak_sig": E._ytckf_sig(CK), "last_try": time.time()})
+    check("A paused too: no account usable -> no budget, health paused",
+          E._ytckf_arm() is None and E.yt_cookie_health()["state"] == "paused" and E.yt_cookie_health()["live"] == 0)
+    log = open(TLOG).read()
+    check("tlog names accounts by basename only", '"acct": "yt-cookies-roham2003.txt"' in log
+          and SCR + "/yt-cookies" not in log and "FAKEVALUE" not in log)
+
+    # one file: the multi keys never appear, the scan cap is the single cap
+    write_cookies(now + 90 * 86400, now + 400 * 86400)          # a new A file ends its pause
+    clone(CKC)
+    E.YT_CKF_PATHS = [CK]
+    s = E._ytckf_arm()
+    h = E.yt_cookie_health()
+    check("one file via FILES: cap 6, no accounts/live keys",
+          s is not None and s.cap == 6 and "accounts" not in h and "live" not in h, (s and s.cap, sorted(h)))
+    E.YT_CKF_PATH, E.YT_CKF_PATHS = saved_paths
+    E.YT_CKF_PER_SCAN = saved_scan
+    write_cookies(now + 90 * 86400, now + 400 * 86400)
 
     # ---- 11. nothing secret leaves -----------------------------------------------------------------
     h = json.dumps(E.yt_cookie_health())

@@ -14,7 +14,7 @@ accounting / hunt count), wave 1 = 14 concurrent candidate downloads.
 
 Guards (it refuses to start when any is tripped):
   * a live engine is running on this box (/run/addify/engine.using exists);
-  * any relay, cookie or session variable is set (CRATE_SHAZAM_PROXIES, CRATE_YT_COOKIES_FILE,
+  * any relay, cookie or session variable is set (CRATE_SHAZAM_PROXIES, CRATE_YT_COOKIES_FILE(S),
     ADDIFY_YT_COOKIES, IG_COOKIE_FILE, IG_LOCAL_SESSION);
   * PORT is 8788 (the live port; use the default 18788).
 And every Python socket in this process may connect to loopback only.
@@ -36,7 +36,7 @@ import threading
 import time
 
 PORT = int(os.environ.setdefault("PORT", "18788"))
-_BAD_ENV = ("CRATE_SHAZAM_PROXIES", "CRATE_YT_COOKIES_FILE", "ADDIFY_YT_COOKIES",
+_BAD_ENV = ("CRATE_SHAZAM_PROXIES", "CRATE_YT_COOKIES_FILE", "CRATE_YT_COOKIES_FILES", "ADDIFY_YT_COOKIES",
             "IG_COOKIE_FILE", "IG_LOCAL_SESSION")
 
 

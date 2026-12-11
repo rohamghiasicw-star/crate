@@ -703,7 +703,35 @@ def _is_yt_row(c):
 #     (the whole Google account), and yt-dlp, which parses untrusted pages, never needs them.
 #   * no cookie value reaches a log, /health or an error text: the health check keeps only each
 #     line's name and expiry, and yt-dlp's error text is cut to one line with URLs removed.
-YT_CKF_PATH = (os.environ.get("CRATE_YT_COOKIES_FILE") or "").strip()
+# SEVERAL ACCOUNTS (2026-12-11): CRATE_YT_COOKIES_FILES = comma-separated paths, each a separate
+# throwaway login (the union with CRATE_YT_COOKIES_FILE, de-duplicated, in that order). Each file
+# is its own account with its own state: hour cap (YT_CKF_PER_HOUR each), refusal streak and
+# pause, verdict and expiry cache. A scan may spend YT_CKF_PER_SCAN on each account that is usable
+# with hourly room when it starts; each cookie download goes to the next such account in turn
+# (round-robin, process-wide), so a refused, paused or expired login is skipped and the rest keep
+# working. One file alone behaves exactly as before. YT_CKF_PATH stays the first account (its
+# state is the legacy _YTCKF dict, and server.py gates /health's block on it).
+def _ytckf_parse_paths():
+    out = []
+    for raw in [os.environ.get("CRATE_YT_COOKIES_FILE") or ""] + \
+            (os.environ.get("CRATE_YT_COOKIES_FILES") or "").split(","):
+        p = raw.strip()
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+YT_CKF_PATHS = _ytckf_parse_paths()
+YT_CKF_PATH = YT_CKF_PATHS[0] if YT_CKF_PATHS else ""
+
+
+def _ytckf_paths():
+    """Every configured cookie file (account), the first one YT_CKF_PATH, no repeats."""
+    out = []
+    for p in [YT_CKF_PATH] + list(YT_CKF_PATHS):
+        if p and p not in out:
+            out.append(p)
+    return out
 
 
 def _ytckf_int(name, default, top):
@@ -785,7 +813,8 @@ def _ytckf_holds(scan, url):
     if scan is None:
         return False
     with _YTCKF_LOCK:
-        return url in scan.picked and url not in scan.tried and scan.n < YT_CKF_PER_SCAN
+        return (url in scan.picked and url not in scan.tried
+                and scan.n < getattr(scan, "cap", YT_CKF_PER_SCAN))
 YT_CKF_TIMEOUT = 15.0            # dl_clip's own subprocess ceiling
 # COOKIE DOWNLOADS AT ONCE (reliability 2026-12-09, CRATE_YT_CK_CONC, 0 = no limit = as before).
 # Live tlog 2026-12-06..09 (yt-dlp 2026.12.6), each cookie download by how many ran beside it:
@@ -810,9 +839,33 @@ _YTCKF_REFUSED = re.compile(r"not a bot|cookies are no longer valid|login_requir
                             r"http error 429|too many requests", re.I)
 _YTCKF_TLS = threading.local()   # this scan's budget, set by find_edit on the scan thread
 _YTCKF_LOCK = threading.Lock()
-_YTCKF = {"hour": [], "counts": {}, "streak": 0, "streak_sig": None, "verdict": None,
-          "verdict_sig": None, "last_ok": None, "last_try": None, "last_kind": None,
-          "info": None, "info_sig": None}
+
+
+def _ytckf_blank():
+    return {"hour": [], "counts": {}, "streak": 0, "streak_sig": None, "verdict": None,
+            "verdict_sig": None, "last_ok": None, "last_try": None, "last_kind": None,
+            "info": None, "info_sig": None}
+
+
+_YTCKF = _ytckf_blank()          # the first account's (YT_CKF_PATH) state, as before
+_YTCKF_ACCTS = {}                # every other account's state, by path
+_YTCKF_RR = [0]                  # round-robin: the account index the next download starts at
+
+
+def _ytckf_acct(path):
+    """The state dict of one account (cookie file). YT_CKF_PATH keeps the legacy _YTCKF."""
+    if not path or path == YT_CKF_PATH:
+        return _YTCKF
+    with _YTCKF_LOCK:
+        a = _YTCKF_ACCTS.get(path)
+        if a is None:
+            a = _YTCKF_ACCTS[path] = _ytckf_blank()
+        return a
+
+
+def _ytckf_label(path):
+    """An account as /health and the tlog name it: the file's basename, never its contents."""
+    return os.path.basename(path or "") or "?"
 
 
 def _ytckf_live():
@@ -823,15 +876,16 @@ def _ytckf_live():
     return getattr(m, "PORT", None) == 8788
 
 
-def _ytckf_sig():
+def _ytckf_sig(path=None):
     """(mtime, size, readable) of the cookie file, or None when there is none."""
-    if not YT_CKF_PATH:
+    path = YT_CKF_PATH if path is None else path
+    if not path:
         return None
     try:
-        st = os.stat(YT_CKF_PATH)
+        st = os.stat(path)
     except OSError:
         return None
-    return (st.st_mtime, st.st_size, os.access(YT_CKF_PATH, os.R_OK))
+    return (st.st_mtime, st.st_size, os.access(path, os.R_OK))
 
 
 def _ytckf_epoch(e):
@@ -845,17 +899,19 @@ def _ytckf_epoch(e):
     return e
 
 
-def _ytckf_info(sig):
+def _ytckf_info(sig, path=None):
     """Names and expiry times of the file's YouTube cookies (cached per file version). A cookie's
     value field is split off and dropped on the line it is read; nothing keeps it."""
+    path = YT_CKF_PATH if path is None else path
+    acct = _ytckf_acct(path)
     with _YTCKF_LOCK:
-        if _YTCKF["info_sig"] == sig and _YTCKF["info"] is not None:
-            return _YTCKF["info"]
+        if acct["info_sig"] == sig and acct["info"] is not None:
+            return acct["info"]
     info = {"readable": bool(sig and sig[2]), "rows": 0, "signed_in": False, "expires": None}
     if info["readable"]:
         login, sid = [], []
         try:
-            with open(YT_CKF_PATH, "r", encoding="utf-8", errors="replace") as f:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
                 for line in f:
                     if line.startswith("#HttpOnly_"):
                         line = line[10:]
@@ -883,7 +939,7 @@ def _ytckf_info(sig):
             end = min(max((e or inf) for e in login), max((e or inf) for e in sid))
             info["expires"] = None if end == inf else int(end)
     with _YTCKF_LOCK:
-        _YTCKF["info"], _YTCKF["info_sig"] = info, sig
+        acct["info"], acct["info_sig"] = info, sig
     return info
 
 
@@ -897,17 +953,19 @@ def _ytckf_yt_row(line):
     return "\t" in line and (d == "youtube.com" or d.endswith(".youtube.com"))
 
 
-def _ytckf_state(now=None):
-    """-> (state, sig, info). off: no file configured. idle: configured, no file yet. unreadable.
-    not_signed_in: no LOGIN_INFO + SID cookie for youtube.com in it. expired: their expiry passed.
-    paused: YouTube refused this file YT_CKF_PAUSE_AFTER times in a row (for YT_CKF_PAUSE_S).
-    ready: usable, not tried yet. ok / refused: what YouTube said to the last try with this file."""
-    if not YT_CKF_PATH:
+def _ytckf_state(now=None, path=None):
+    """-> (state, sig, info) of one account (default: YT_CKF_PATH). off: no file configured.
+    idle: configured, no file yet. unreadable. not_signed_in: no LOGIN_INFO + SID cookie for
+    youtube.com in it. expired: their expiry passed. paused: YouTube refused this file
+    YT_CKF_PAUSE_AFTER times in a row (for YT_CKF_PAUSE_S). ready: usable, not tried yet.
+    ok / refused: what YouTube said to the last try with this file."""
+    path = YT_CKF_PATH if path is None else path
+    if not path:
         return "off", None, None
-    sig = _ytckf_sig()
+    sig = _ytckf_sig(path)
     if sig is None:
         return "idle", None, None
-    info = _ytckf_info(sig)
+    info = _ytckf_info(sig, path)
     if not info["readable"]:
         return "unreadable", sig, info
     if not info["signed_in"]:
@@ -915,24 +973,37 @@ def _ytckf_state(now=None):
     now = time.time() if now is None else now
     if info["expires"] is not None and info["expires"] <= now:
         return "expired", sig, info
+    acct = _ytckf_acct(path)
     with _YTCKF_LOCK:
-        if (_YTCKF["streak_sig"] == sig and _YTCKF["streak"] >= YT_CKF_PAUSE_AFTER
-                and now - (_YTCKF["last_try"] or 0.0) < YT_CKF_PAUSE_S):
+        if (acct["streak_sig"] == sig and acct["streak"] >= YT_CKF_PAUSE_AFTER
+                and now - (acct["last_try"] or 0.0) < YT_CKF_PAUSE_S):
             return "paused", sig, info
-        v = _YTCKF["verdict"] if _YTCKF["verdict_sig"] == sig else None
+        v = acct["verdict"] if acct["verdict_sig"] == sig else None
     return (v or "ready"), sig, info
 
 
 _YTCKF_USABLE = ("ready", "ok", "refused")
+# the best state among the accounts names the whole route on /health (one file: its own state)
+_YTCKF_RANK = ("ok", "ready", "refused", "paused", "expired", "not_signed_in", "unreadable",
+               "idle", "off")
+
+
+def _ytckf_room(acct, now):
+    """Under the lock: prune the account's rolling hour, -> True while it has room left."""
+    acct["hour"][:] = [t for t in acct["hour"] if now - t < 3600.0]
+    return len(acct["hour"]) < YT_CKF_PER_HOUR
 
 
 class _YtCkfScan(object):
-    """One per find_edit call: cookie downloads spent, the rows reserved for one, the urls
-    already tried and which wavs a cookie download made."""
+    """One per find_edit call: cookie downloads spent (in all and per account), the rows reserved
+    for one, the urls already tried and which wavs a cookie download made. `cap` = YT_CKF_PER_SCAN
+    x the accounts usable with hourly room when the scan started (_ytckf_arm; 1 by default)."""
 
-    def __init__(self):
+    def __init__(self, cap=None):
         self.n = 0
-        self.picked = []          # urls, in reservation order (at most YT_CKF_PER_SCAN)
+        self.cap = YT_CKF_PER_SCAN if cap is None else cap
+        self.per = {}             # path -> cookie downloads this scan spent on that account
+        self.picked = []          # urls, in reservation order (at most self.cap)
         self.tried = set()
         self.paths = set()
 
@@ -942,7 +1013,7 @@ class _YtCkfScan(object):
         new = []
         with _YTCKF_LOCK:
             for c in rows:
-                if len(self.picked) >= YT_CKF_PER_SCAN:
+                if len(self.picked) >= self.cap:
                     break
                 u = (c or {}).get("url") or ""
                 if u and _is_yt_row(c) and u not in self.picked:
@@ -952,11 +1023,21 @@ class _YtCkfScan(object):
 
 
 def _ytckf_arm():
-    """find_edit: a fresh budget for this scan, or None (route off, not live, file not usable)."""
+    """find_edit: a fresh budget for this scan, or None (route off, not live, no usable file)."""
     if not YT_CKF_PATH or YT_CKF_PER_SCAN <= 0 or not _ytckf_live():
         return None
     try:
-        return _YtCkfScan() if _ytckf_state()[0] in _YTCKF_USABLE else None
+        now = time.time()
+        usable, room = 0, 0
+        for p in _ytckf_paths():
+            if _ytckf_state(now, p)[0] in _YTCKF_USABLE:
+                usable += 1
+                acct = _ytckf_acct(p)
+                with _YTCKF_LOCK:
+                    room += 1 if _ytckf_room(acct, now) else 0
+        if not usable:
+            return None
+        return _YtCkfScan(YT_CKF_PER_SCAN * max(1, room))
     except Exception:                          # never let the route stop a scan
         return None
 
@@ -967,24 +1048,41 @@ def _ytckf_scan():
 
 def _ytckf_take(scan, url):
     """Spend one cookie download on `url` if it holds one of the scan's reserved slots, was not
-    tried yet, the file is usable and both caps allow it. -> the file's sig, or None."""
+    tried yet, and an account is usable with room under its own caps (YT_CKF_PER_SCAN this scan,
+    YT_CKF_PER_HOUR this hour). Accounts are tried round-robin from where the last download left
+    off. -> (path, sig) of the account it goes to, or None."""
     if scan is None or not _ytckf_live():
         return None
-    state, sig, _info = _ytckf_state()
-    if state not in _YTCKF_USABLE:
+    paths = _ytckf_paths()
+    if not paths:
         return None
     now = time.time()
+    states = {}
     with _YTCKF_LOCK:
-        if scan.n >= YT_CKF_PER_SCAN or url not in scan.picked or url in scan.tried:
+        if scan.n >= scan.cap or url not in scan.picked or url in scan.tried:
             return None
-        _YTCKF["hour"][:] = [t for t in _YTCKF["hour"] if now - t < 3600.0]
-        if len(_YTCKF["hour"]) >= YT_CKF_PER_HOUR:
-            return None
-        scan.n += 1
-        scan.tried.add(url)
-        _YTCKF["hour"].append(now)
-        _YTCKF["last_try"] = now
-    return sig
+        start = _YTCKF_RR[0] % len(paths)
+    for k in range(len(paths)):
+        i = (start + k) % len(paths)
+        p = paths[i]
+        state, sig, _info = _ytckf_state(now, p)
+        states[p] = state
+        if state not in _YTCKF_USABLE:
+            continue
+        acct = _ytckf_acct(p)
+        with _YTCKF_LOCK:
+            if scan.n >= scan.cap or url in scan.tried:
+                return None
+            if scan.per.get(p, 0) >= YT_CKF_PER_SCAN or not _ytckf_room(acct, now):
+                continue
+            scan.n += 1
+            scan.per[p] = scan.per.get(p, 0) + 1
+            scan.tried.add(url)
+            acct["hour"].append(now)
+            acct["last_try"] = now
+            _YTCKF_RR[0] = i + 1
+        return p, sig
+    return None
 
 
 def _ytckf_err(err):
@@ -1028,9 +1126,11 @@ def _dl_yt_ckf(url, dst, seconds, abort, scan):
 def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
     if abort is not None and abort.dead:
         return None
-    sig = _ytckf_take(scan, url)
-    if sig is None:
+    took = _ytckf_take(scan, url)
+    if took is None:
         return None
+    path, sig = took
+    acct = _ytckf_acct(path)
     for f in _glob.glob(_glob.escape(os.path.splitext(dst)[0]) + ".*"):
         try:
             os.remove(f)                       # the failed try's parts
@@ -1040,7 +1140,7 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
     ok, timed_out, err, ck, p = False, False, "", None, None
     try:
         fd, ck = tempfile.mkstemp(prefix=".ytck-", suffix=".txt", dir=os.path.dirname(dst) or None)
-        with open(YT_CKF_PATH, "r", encoding="utf-8", errors="replace") as src:
+        with open(path, "r", encoding="utf-8", errors="replace") as src:
             rows = [ln if ln.endswith("\n") else ln + "\n" for ln in src if _ytckf_yt_row(ln)]
         with os.fdopen(fd, "w") as out:                  # youtube.com rows only (see above)
             out.write("# Netscape HTTP Cookie File\n")
@@ -1090,30 +1190,32 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
         kind = "ok" if ok else _ytckf_kind(err, timed_out)
     now = time.time()
     with _YTCKF_LOCK:
-        _YTCKF["counts"][kind] = _YTCKF["counts"].get(kind, 0) + 1
-        _YTCKF["last_kind"] = kind
+        acct["counts"][kind] = acct["counts"].get(kind, 0) + 1
+        acct["last_kind"] = kind
         if kind == "ok":
-            _YTCKF["last_ok"] = now
-            _YTCKF["verdict"], _YTCKF["verdict_sig"] = "ok", sig
-            _YTCKF["streak"], _YTCKF["streak_sig"] = 0, sig
+            acct["last_ok"] = now
+            acct["verdict"], acct["verdict_sig"] = "ok", sig
+            acct["streak"], acct["streak_sig"] = 0, sig
         elif kind == "refused":
-            _YTCKF["streak"] = (_YTCKF["streak"] + 1) if _YTCKF["streak_sig"] == sig else 1
-            _YTCKF["streak_sig"] = sig
-            _YTCKF["verdict"], _YTCKF["verdict_sig"] = "refused", sig
-        hour = len(_YTCKF["hour"])
+            acct["streak"] = (acct["streak"] + 1) if acct["streak_sig"] == sig else 1
+            acct["streak_sig"] = sig
+            acct["verdict"], acct["verdict_sig"] = "refused", sig
+        hour = len(acct["hour"])
+    multi = len(_ytckf_paths()) > 1
     tlog("yt_ck", now - t0, url=url, ok=ok, kind=kind, scan_n=scan.n, hour_n=hour,
-         **({} if ok else {"err": _ytckf_err(err)}))
+         **dict(({"acct": _ytckf_label(path)} if multi else {}),
+                **({} if ok else {"err": _ytckf_err(err)})))
     if not ok:
         return None
     scan.paths.add(dst)
     return dst
 
 
-def yt_cookie_health():
-    """/health's `yt_cookies` block: state, caps, counts and times. Never a cookie value."""
-    now = time.time()
-    state, sig, info = _ytckf_state(now)
-    h = {"state": state, "cap_scan": YT_CKF_PER_SCAN, "cap_hour": YT_CKF_PER_HOUR}
+def _ytckf_acct_health(path, now):
+    """One account's block: state, file age, sign-in and expiry, this hour, counts and times.
+    Never a cookie value."""
+    state, sig, info = _ytckf_state(now, path)
+    h = {"state": state}
     if sig is not None:
         h["file_age_h"] = round(max(0.0, now - sig[0]) / 3600.0, 1)
     if info and info.get("readable"):
@@ -1121,14 +1223,62 @@ def yt_cookie_health():
         if info.get("expires"):
             h["auth_expires"] = time.strftime("%Y-%m-%d", time.gmtime(info["expires"]))
             h["days_left"] = round((info["expires"] - now) / 86400.0, 1)
+    acct = _ytckf_acct(path)
     with _YTCKF_LOCK:
-        h["used_hour"] = sum(1 for t in _YTCKF["hour"] if now - t < 3600.0)
-        h["counts"] = dict(_YTCKF["counts"])
-        if _YTCKF["last_kind"]:
-            h["last_kind"] = _YTCKF["last_kind"]
+        h["used_hour"] = sum(1 for t in acct["hour"] if now - t < 3600.0)
+        h["counts"] = dict(acct["counts"])
+        if acct["last_kind"]:
+            h["last_kind"] = acct["last_kind"]
         for k in ("last_ok", "last_try"):
-            if _YTCKF[k]:
-                h[k + "_ago_s"] = int(now - _YTCKF[k])
+            if acct[k]:
+                h[k + "_ago_s"] = int(now - acct[k])
+    return h
+
+
+def yt_cookie_health():
+    """/health's `yt_cookies` block: state, caps, counts and times. Never a cookie value.
+    One file: exactly the block it always was. Several: the same keys, now for the route as a
+    whole (state = the best account's; used_hour and counts summed; last_* the most recent; the
+    file/sign-in/expiry keys are the first account's), plus `accounts` (one block per file, by
+    basename), `live` (usable accounts) and `cap_scan_now` / `cap_hour_total`."""
+    now = time.time()
+    paths = _ytckf_paths()
+    if len(paths) <= 1:
+        h = _ytckf_acct_health(YT_CKF_PATH, now)
+        return dict({"state": h.pop("state"), "cap_scan": YT_CKF_PER_SCAN,
+                     "cap_hour": YT_CKF_PER_HOUR}, **h)
+    accts = []
+    for p in paths:
+        a = _ytckf_acct_health(p, now)
+        accts.append(dict({"file": _ytckf_label(p)}, **a))
+    first = accts[0]
+    best = min((a["state"] for a in accts),
+               key=lambda s: _YTCKF_RANK.index(s) if s in _YTCKF_RANK else len(_YTCKF_RANK))
+    h = {"state": best, "cap_scan": YT_CKF_PER_SCAN, "cap_hour": YT_CKF_PER_HOUR}
+    for k in ("file_age_h", "signed_in", "auth_expires", "days_left"):
+        if k in first:
+            h[k] = first[k]
+    h["used_hour"] = sum(a["used_hour"] for a in accts)
+    counts = {}
+    for a in accts:
+        for k, v in a["counts"].items():
+            counts[k] = counts.get(k, 0) + v
+    h["counts"] = counts
+    tried = [a for a in accts if "last_try_ago_s" in a]
+    if tried:
+        latest = min(tried, key=lambda a: a["last_try_ago_s"])
+        if "last_kind" in latest:
+            h["last_kind"] = latest["last_kind"]
+    for k in ("last_ok_ago_s", "last_try_ago_s"):
+        vals = [a[k] for a in accts if k in a]
+        if vals:
+            h[k] = min(vals)
+    live = [a for a in accts if a["state"] in _YTCKF_USABLE]
+    room = sum(1 for a in live if a["used_hour"] < YT_CKF_PER_HOUR)
+    h["live"] = len(live)
+    h["cap_scan_now"] = YT_CKF_PER_SCAN * max(1, room) if live else 0
+    h["cap_hour_total"] = YT_CKF_PER_HOUR * len(paths)
+    h["accounts"] = accts
     return h
 
 
