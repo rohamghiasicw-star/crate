@@ -819,7 +819,9 @@ def _count_hit(scan, hit, meta=None):
     if scan is not None and (hit is None or isinstance(hit, dict)):
         off, rate = (meta if isinstance(meta, (tuple, list)) and len(meta) == 2 else (None, None))
         scan.setdefault("hits", []).append(
-            {"t": str((hit or {}).get("title") or "")[:200], "off": off, "rate": rate})
+            {"t": str((hit or {}).get("title") or "")[:200], "off": off, "rate": rate,
+             # server.py _nf_split: (1 + timeskew) / rate is the clip's speed this answer implies
+             "sk": (hit or {}).get("timeskew")})
     return hit
 
 

@@ -128,14 +128,15 @@ S.SCAN_RESULT_S = 0.0
 
 # 4. hit counting and the hunt flag on /health
 scan = {"hits": []}
-FS._count_hit(scan, {"title": "Flights", "artist": "a"}, (0.0, 1.0))
+FS._count_hit(scan, {"title": "Flights", "artist": "a", "timeskew": -0.036}, (0.0, 1.0))
 FS._count_hit(scan, None, (6.0, 1.12))
 FS._count_hit(scan, {"title": None})
 FS._count_hit(scan, "junk")
 FS._count_hit(None, {"title": "x"})
-check("answers recorded with offset and rate", scan["hits"],
-      [{"t": "Flights", "off": 0.0, "rate": 1.0}, {"t": "", "off": 6.0, "rate": 1.12},
-       {"t": "", "off": None, "rate": None}])
+check("answers recorded with offset, rate and timeskew", scan["hits"],
+      [{"t": "Flights", "off": 0.0, "rate": 1.0, "sk": -0.036},
+       {"t": "", "off": 6.0, "rate": 1.12, "sk": None},
+       {"t": "", "off": None, "rate": None, "sk": None}])
 P.HUNT, _on = True, P.ON
 P.ON = True
 check("health says hunt when on", P.health().get("hunt"), True)

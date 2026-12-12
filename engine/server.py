@@ -89,6 +89,10 @@ SCAN_DEADLINE_S = float(os.environ.get("ADDIFY_SCAN_DEADLINE_S", "88") or 88)
 #                 the Apple/Deezer catalogue confirms) and answers "busy" only when none of it
 #                 names the song. Such a scan is never cached (res["shazam_partial"]).
 NAME_FALLBACK = os.environ.get("ADDIFY_NAME_FALLBACK", "0").strip() == "1"
+# ADDIFY_NAME_SPLIT (default on, only acts under NAME_FALLBACK)  a throttled scan whose answers
+#                 split across 2-3 songs keeps fp's name when the split is a coherent mashup,
+#                 not a thin answer: see _nf_split. "0" = the old rule (any rival = evidence).
+NAME_SPLIT = os.environ.get("ADDIFY_NAME_SPLIT", "1").strip() != "0"
 # FIX 4 round 2 (issue #11): an early name (/progress "named") is held back from a scan Shazam
 # refused, or one that waited this long for Shazam slots: such a scan can still end "busy", and
 # the page put the name on screen and then the busy card over it (Thunder LOFI on 2026-11-01;
@@ -2298,9 +2302,9 @@ def _name_fallback(fp, scan, src, hint_texts):
     rows = []
     for h in ((scan or {}).get("hits") or []):
         if isinstance(h, dict):
-            rows.append((_nf_key(h.get("t")), h.get("off"), h.get("rate")))
+            rows.append((_nf_key(h.get("t")), h.get("off"), h.get("rate"), h.get("sk")))
         else:
-            rows.append((_nf_key(h), None, None))
+            rows.append((_nf_key(h), None, None, None))
     hits = [r for r in rows if r[0]]
     out = {"mode": "evidence", "agree": 0, "hits": len(hits), "answered": len(rows)}
     k = _nf_key((fp or {}).get("title"))
@@ -2308,6 +2312,15 @@ def _name_fallback(fp, scan, src, hint_texts):
         return out
     mine = [r for r in hits if r[0] == k]
     out["agree"] = len(mine)
+    if mine and len(mine) != len(hits) and NAME_SPLIT and len(rows) >= 5:
+        try:
+            split = _nf_split(k, hits)
+        except (TypeError, ValueError, ZeroDivisionError):
+            split = None                   # a malformed answer row: the old rule decides
+        if split is not None:             # a coherent mashup: fp keeps its name and songs
+            out["mode"] = "kept"
+            out["split"] = split
+            return out
     if not mine or len(mine) != len(hits):      # nothing agrees, or a rival song answered
         return out
     offs = set(r[1] for r in mine if r[1] is not None)
@@ -2323,6 +2336,64 @@ def _name_fallback(fp, scan, src, hint_texts):
         if any(k in _nf_key(x) for x in said):
             out["mode"] = "kept"
     return out
+
+
+def _nf_split(k, hits):
+    """ADDIFY_NAME_SPLIT: a throttled scan whose answers name more than one song. Keep fp's
+    name (k) only when the split reads as a coherent mashup, never as a thin or rival answer.
+    hits = [(key, off, rate, sk)], answered rows only; the caller already asked for 5 answers.
+    -> the other carried titles ([] = one song plus a stray) or None (evidence, as before).
+      - a window is one (off, rate): a memo replay of the same window counts once
+      - a title is carried by 2+ windows; a title one window named is a stray (the mashup
+        pass's MASHUP_MIN_SUPPORT doctrine); at most one stray answer, 1-3 titles carried
+      - fp's title is carried by windows at two offsets or an as-posted probe (the kept rule),
+        by strictly more windows than any other title, AND it was heard both as posted and at
+        a counter-speed rate at one implied clip speed, (1 + timeskew) / rate within 2%.
+        This is what keeps "as posted names a re-upload of the edit, the counter-speed sweep
+        names the real song" busy: LV Sandals (DgzaSJUB6gz) was throttled with "LV Sandals"
+        at 2 as-posted windows and one counter-speed "Softcore (Sped Up)", and all three full
+        scans of that reel named "Softcore (Remix)". Same shape in the replay: Mist /
+        Streetlight Serenade, PONTO SUAVE / Trndsttr, Fa$Ter / Find Your Way.
+      - no two titles share a word of 4+ letters: "Dougie Freestyle" vs "Teach Me How to
+        Dougie" (mason) is two readings of one song, the wrong crown SERVER-VERIFY-2 B1 caught
+      - every carried title's answers imply one clip speed (2%) where Shazam gave a timeskew
+    Replayed on 796 recorded unthrottled scans (213 clips) cut to every K >= 5 answers, fp taken
+    as the most-windowed title: 42 cuts newly kept, 0 naming a base the full scan did not.
+    Df7MRMkPfat (12 Dec 2026, 13 answers, 5 refused): "Loved You in the Open Road" at 3 windows
+    (as posted at 0 s and 6 s and at rate 1.08, speed 0.964), "My Own X Rj" at 2 (1.206), one
+    stray: kept, where it had answered busy."""
+    wins = {}
+    for key, off, rate, sk in hits:
+        wins.setdefault(key, {})[(off, rate)] = sk
+    mine = wins.get(k) or {}
+
+    def _posted(r):
+        return r is not None and abs(float(r) - 1.0) <= 0.021
+    offs = set(o for o, _ in mine if o is not None)
+    if len(mine) < 2 or not (len(offs) >= 2 or any(_posted(r) for _, r in mine)):
+        return None
+    carried = [g for g in wins if len(wins[g]) >= 2]
+    strays = sum(len(wins[g]) for g in wins if len(wins[g]) < 2)
+    if len(carried) > 3 or strays > 1:
+        return None
+    if any(len(wins[g]) >= len(mine) for g in carried if g != k):
+        return None
+    sp_p = [1.0 + float(sk) for (o, r), sk in mine.items() if sk is not None and _posted(r)]
+    sp_x = [(1.0 + float(sk)) / float(r) for (o, r), sk in mine.items()
+            if sk is not None and r and not _posted(r)]
+    if not any(abs(a / b - 1.0) <= 0.02 for a in sp_p for b in sp_x):
+        return None
+    words = [set(w for w in g.split() if len(w) >= 4) for g in wins]
+    for i in range(len(words)):
+        for j in range(i + 1, len(words)):
+            if words[i] & words[j]:
+                return None
+    for g in carried:
+        sp = [(1.0 + float(sk)) / float(r) for (o, r), sk in wins[g].items()
+              if sk is not None and r]
+        if len(sp) >= 2 and max(sp) / min(sp) > 1.02:
+            return None
+    return [g for g in carried if g != k]
 
 
 def _scan_name_held(s):
@@ -3126,7 +3197,7 @@ def _phase1(url, key, t0):
                     return _busy_result(key, "shazam", t0, _scan["why"] or "timeout"), None
                 E.tlog("name_fallback", 0.0, url=key, mode=_nfb["mode"],
                        agree=_nfb["agree"], hits=_nfb["hits"], why=_scan["why"] or "timeout",
-                       title=((fp or {}).get("title") or "")[:80])
+                       title=((fp or {}).get("title") or "")[:80], split=_nfb.get("split"))
                 res["shazam_partial"] = {"mode": _nfb["mode"], "why": _scan["why"] or "timeout",
                                          "hits": _nfb["hits"], "agree": _nfb["agree"]}
                 if _nfb["mode"] != "kept":
