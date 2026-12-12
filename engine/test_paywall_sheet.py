@@ -338,7 +338,7 @@ async def main_async(html, shots):
                                   ["Privacy Policy", "https://support.addify.app/privacy.html", "_blank"],
                                   ["Restore purchases", "#", None]], st["links"])
         out.check("K2", "Title 'Addify+' (Option A, polish 3) and the used-up wording with what Plus gives (reviewer runs 2: IAP-5, LIT-3)",
-                  st["title"] == "Addify+" and st["sub"] == "You used your 5 free scans. Get unlimited scans and keep finding versions.", st["sub"])
+                  st["title"] == "Addify+" and st["sub"] == "You used your 3 free scans. Get unlimited scans and keep finding versions.", st["sub"])
         out.check("K3", "Old paywall markup is gone", st["oldClasses"] == 0, st["oldClasses"])
         out.check("K4", "Backdrop is 60% black; sheet is #16161A", st["dim"] == "rgba(0, 0, 0, 0.6)"
                   and st["sheetBg"] == "rgb(22, 22, 26)", (st["dim"], st["sheetBg"]))
@@ -377,7 +377,7 @@ async def main_async(html, shots):
         await ctx.close()
 
         ctx = await ctx_for(W, H, D)
-        pg = await page_with(ctx, {"products": "normal"}, used=3)
+        pg = await page_with(ctx, {"products": "normal"}, used=1)
         st = await opened(pg)
         out.check("K5", "Opened with scans left (pill / You tab): it says how many are left, never 'you used'",
                   st["sub"] == "You have 2 free scans left. Get unlimited scans and keep finding versions.", st["sub"])
