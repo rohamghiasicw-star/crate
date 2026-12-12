@@ -12453,6 +12453,12 @@ class H(BaseHTTPRequestHandler):
             # The network is ratelimit's salted hash (salt in memory, IPv6 by /64), the count is in memory
             # only: the privacy policy's "abuse limits" line. No install or device identifier is sent or kept.
             return self._send(200, _free_guard(u.path, RL.client_ip(self)[0]))
+        if u.path == "/ev":
+            # ONBOARDING v5 2026-12-12 (Konnor): a step name only (onb_open, onb_s1, onb_s2, onb_skip, onb_start,
+            # first_scan), so the stats page can show where new installs drop. Nothing is kept here: the step is
+            # read off the access log's path. No install, device or person identifier is sent.
+            _e = ((parse_qs(u.query).get("e") or [""])[0])[:24]
+            return self._send(200, {"ok": bool(re.fullmatch(r"[a-z0-9_]+", _e))})
         if u.path == "/fixes":
             # X-TO-FIX 2026-09-29: which of these clips now have a correction. The page asks
             # on open with the links the user X'd, to say "we found the exact version".

@@ -1091,6 +1091,43 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .ob3 .obfoot{margin-top:calc(14.5 * var(--k));line-height:calc(17 * var(--k))}
 .ob3 .oblater{margin-top:calc(14.5 * var(--k))}
 
+/* ONBOARDING v5 2026-12-12 (Konnor, "Addify onboarding, clean version"): two skippable slides.
+   1 Welcome: a reel card with the wave and a green "Exact version found" line, one headline, one button.
+   2 How to scan: Instagram / TikTok text tabs, three steps that light up in turn, "Start scanning". */
+.obskip{display:block;margin:calc(4 * var(--k)) auto 0;font-size:calc(12 * var(--k));line-height:calc(16 * var(--k));
+  color:var(--faint);flex:none;padding:calc(6 * var(--k)) calc(14 * var(--k));min-height:44px;box-sizing:border-box}
+.obreel{position:relative;width:calc(118 * var(--k));height:calc(158 * var(--k));margin:calc(22 * var(--k)) auto 0;flex:none;
+  border-radius:calc(18 * var(--k));overflow:hidden;border:1px solid var(--line);
+  background:radial-gradient(120% 80% at 30% 15%,color-mix(in oklab,var(--accent2) 55%,transparent),transparent 60%),
+    linear-gradient(170deg,#2a2342,#141019 70%);box-shadow:0 calc(12 * var(--k)) calc(30 * var(--k)) rgba(0,0,0,.45)}
+.obreel .rw{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:calc(58 * var(--k));height:calc(58 * var(--k));
+  border-radius:calc(16 * var(--k));display:grid;place-items:center;color:#fff;
+  background:linear-gradient(150deg,var(--accent2),var(--accent));box-shadow:0 calc(8 * var(--k)) calc(20 * var(--k)) rgba(0,0,0,.4)}
+.obreel .rw svg{width:100%;height:100%}
+.obreel .rb{position:absolute;left:calc(10 * var(--k));right:calc(10 * var(--k));bottom:calc(12 * var(--k));display:flex;gap:calc(3 * var(--k));
+  align-items:flex-end;height:calc(16 * var(--k))}
+.obreel .rb i{flex:1;border-radius:2px;background:rgba(255,255,255,.55)}
+.obfound{display:inline-flex;align-items:center;gap:calc(6 * var(--k));margin:calc(12 * var(--k)) auto 0;flex:none;
+  padding:calc(6 * var(--k)) calc(12 * var(--k));border-radius:99px;font-size:calc(12.4 * var(--k));font-weight:700;color:var(--good);
+  background:color-mix(in oklab,var(--good) 13%,transparent);border:1px solid color-mix(in oklab,var(--good) 40%,transparent)}
+.obfound svg{width:calc(13 * var(--k));height:calc(13 * var(--k))}
+.obv5a .obh{margin-top:calc(18 * var(--k))}
+.obv5a .obs{margin-top:calc(8 * var(--k));margin-bottom:calc(16 * var(--k));max-width:calc(270 * var(--k))}
+.obv5a .obcta{margin-top:auto}
+.obtabs{display:flex;justify-content:center;gap:calc(22 * var(--k));margin-top:calc(14 * var(--k));flex:none}
+.obtabs button{font-size:calc(13.5 * var(--k));font-weight:650;color:var(--faint);padding:calc(6 * var(--k)) calc(2 * var(--k));
+  min-height:44px;box-sizing:border-box;border-bottom:2px solid transparent;transition:color .2s,border-color .2s}
+.obtabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent2)}
+.obv5b .obh{margin-top:calc(26 * var(--k))}
+.obv5b .obsteps{margin-top:calc(12 * var(--k));margin-bottom:calc(12 * var(--k))}
+.obv5b .obstep{transition:background .3s,box-shadow .3s,opacity .3s;opacity:.55}
+.obv5b .obstep.lit{opacity:1;background:color-mix(in oklab,var(--accent) 16%,var(--raise));
+  box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent2) 55%,transparent)}
+.obv5b .obstep.lit .sn{background:var(--accent2);color:#fff}
+.obv5b .obcta{margin-top:auto}
+.obv5b .obfoot{margin-top:calc(8 * var(--k))}
+@media (prefers-reduced-motion:reduce){.obv5b .obstep{opacity:1}}
+
 /* ---------- listen mode ---------- */
 #s-listen .ttl{text-transform:uppercase;letter-spacing:.17em;font-size:11px;font-weight:750;color:var(--faint)}
 #s-listen .mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -8198,6 +8235,7 @@ function finish(d,held){stopClock(); busy=false; clearTimeout(phaseT);
   var _noSong=d.result==='no_match'||d.result==='uncertain'||!!d.unverified_base||!!d.base_uncertain;   // REVIEWER RUNS: notes say a no-song scan doesn't count
   if(_noSong){ try{ if(PAYWALL_ON&&!PRO) scanNote(true); }catch(e){} }
   else if(!d.cached&&!d.dev_hit&&!SCAN_FREE) useScan(curURL,d);   // REVIEWER RUNS 2 (LA-1): a reopened find or this phone's own replay is free
+  if(!_noSong&&!d.cached&&!d.dev_hit){ if(!onbFlag('addify-first-scan')){onbSet('addify-first-scan','1'); onbEv('first_scan');} pinNote(); }   // ONBOARDING v5
   if(!_noSong&&!d.listen) unmatchedDone(d);         // ROUND 5C (RETURNING-USER-R5-01)
   // ROUND 7 (LAWYER-R7-01): the app's "Match found" banner and its haptic wait for the card. The post goes when the card
   // takes the screen (wlMorph's onLock), at once when the card is already up, the user left this scan or the page is
@@ -8648,7 +8686,7 @@ document.getElementById('playerx').onclick=closePlayer;
 document.getElementById('player').onclick=function(e){if(e.target.id==='player') closePlayer();};
 
 /* ---------- nav ---------- */
-function goHome(){nav('idle'); try{if(PW_DUE&&outOfScans()){PW_DUE=false; setTimeout(openPaywall,450);}}catch(e){} endHunt();   // navigate FIRST: a throw in any teardown below must never leave the chevron looking dead
+function goHome(){nav('idle'); try{if(PW_DUE&&outOfScans()){PW_DUE=false; setTimeout(openPaywall,450);} else pinShow();}catch(e){} endHunt();   // navigate FIRST: a throw in any teardown below must never leave the chevron looking dead
   leftScan=true;                 // a still-running hunt must not finish() us back onto the result
   pendDone();                    // ROUND 7 (NATIVE-R7-04): a scan the user left is never resumed
   // APPLYALL 2026-09-29 (review finding 15): Back while the clip is still being read cancels
@@ -8978,11 +9016,11 @@ function onbSet(k,v){try{if(v==null) localStorage.removeItem(k); else localStora
 function onbSeen(){return onbFlag('addify-onboarded');}
 function onbAt(){var n=0; try{n=parseInt(localStorage.getItem('addify-onb-at'),10)||0;}catch(e){} return Math.max(0,Math.min(1,n));}
 function onbOpen(){var o=document.getElementById('onb'); return !!o&&!o.hidden;}
-function onbClose(){document.getElementById('onb').hidden=true; onbMode='first';}
+function onbClose(){document.getElementById('onb').hidden=true; onbMode='first'; onbLitStop();}
 function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbClose(); paintHome();}
 function openOnb(step,mode){
   onbMode=mode||'first'; onbStep=Math.max(0,Math.min(1,+step||0));
-  if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',onbStep);}
+  if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',onbStep); onbEv('onb_open');}
   document.getElementById('onb').hidden=false; paintOnb();}
 function onbGo(step){onbStep=step; if(onbMode==='first') onbSet('addify-onb-at',step); paintOnb();
   // ROUND 5B (A11Y-R4-08): the screen was redrawn under "Set it up", so focus fell to <body>. The new screen's heading
@@ -8990,49 +9028,87 @@ function onbGo(step){onbStep=step; if(onbMode==='first') onbSet('addify-onb-at',
   var h=document.querySelector('#onbbody .obh'); if(h){h.setAttribute('tabindex','-1'); try{h.focus({preventScroll:true});}catch(e){}}}
 /* "Let's go" on the last screen: first run marks onboarding done and lands on Home; a replay
    from the You tab just closes. */
-function onbLetsGo(){if(onbMode==='replay'){onbClose(); return;} onbDone(); nav('idle');
+function onbLetsGo(){if(onbMode==='replay'||onbMode==='pin'){onbClose(); return;} onbDone(); nav('idle');
   if(ONB_NOTE){var m=ONB_NOTE; ONB_NOTE=''; showErr(m,{sticky:true});}}   // ROUND 5B (GP-1): the shared page's message
+/* ONBOARDING v5 2026-12-12 (Konnor, "Addify onboarding, clean version"): two slides, both skippable.
+   About 4 in 10 installs never scan and the old screen 2 only covered Instagram. Slide 1 says what it does,
+   slide 2 shows the share steps for Instagram or TikTok (a tab each), the matching step lighting up in turn.
+   "Start scanning" and "Skip" both close it on Home. Pinning Addify to the front of the share sheet moved out
+   of onboarding: it is asked once, after the first real scan (pinPromptDue / openOnb(0,'pin')).
+   Every step pings /ev (onb_open, onb_s1, onb_s2, onb_skip, onb_start) so the drop-off shows on the stats page. */
+var ONB_TAB='ig', onbLitT=0;
+var ONB_STEPS={ig:['Tap <b>Share</b> on the reel','Tap <b>More</b>','Tap <b>Addify</b>'],
+  tt:['Tap <b>Share</b> on the reel','Swipe the middle row, tap <b>More</b>','Tap <b>Addify</b>']};
+function onbEv(e){try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
+function onbLitStop(){clearInterval(onbLitT); onbLitT=0;}
+function onbLitRun(){onbLitStop(); var rows=[].slice.call(document.querySelectorAll('#onbbody .obstep')); if(!rows.length) return;
+  var still=false; try{still=matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){}
+  if(still){rows.forEach(function(r){r.classList.add('lit');}); return;}
+  var i=0, tick=function(){rows.forEach(function(r,j){r.classList.toggle('lit',j===i);}); i=(i+1)%rows.length;};
+  tick(); onbLitT=setInterval(function(){if(!onbOpen()){onbLitStop(); return;} tick();},1400);}
+function onbSkip(){onbEv('onb_skip'); onbLetsGo();}
 function paintOnb(){
-  // ROUND 5B (A11Y-R4-08): the replay from You is "How to add Addify" (the row that opens it), not a welcome
-  var _oc=document.querySelector('#onb .onbcard'); if(_oc) _oc.setAttribute('aria-label',onbMode==='replay'?'How to add Addify':'Welcome to Addify');
-  document.getElementById('onbdots').innerHTML=[0,1].map(function(i){return '<i class="'+(i===onbStep?'on':'')+'"></i>';}).join('');
-  var b=document.getElementById('onbbody'), h='';
-  if(onbStep===0){                                     /* 1 · what it does */
-    h='<div class="obmark">'+onbLogo()+'</div>'+
-      '<h2 class="obh">Find the version you heard<br>from a public reel</h2>'+
-      '<p class="obs">Slowed, sped up, remixed. Share a reel to Addify and we find the closest version.</p>'+
-      '<div class="obflow" aria-hidden="true">'+
-        '<div class="fs"><span class="ft">'+OBI.fwd+'</span><span class="fl">Share<br>a reel</span></div>'+
-        '<span class="fa">'+OBI.arrow+'</span>'+
-        '<div class="fs"><span class="ft ad">'+onbLogo()+'</span><span class="fl">Tap<br>Addify</span></div>'+
-        '<span class="fa">'+OBI.arrow+'</span>'+
-        '<div class="fs"><span class="ft nt">'+IC.note+'</span><span class="fl">Get the<br>song</span></div>'+
-      '</div>'+
-      '<button class="obcta" id="ob-next">Set it up</button>'+
-      '<div class="obfoot">Takes about 20 seconds</div>';
-  } else if(onbStep===1){                              /* 2 · pin it - the screen that matters */
-    var row=function(n,txt,ic,cls){var shot=ONB_SHOTS[n-1];
-      return '<div class="obstep"><span class="sn">'+n+'</span><span class="sx">'+txt+'</span>'+
-        '<span class="si2'+(shot?'':cls)+'">'+(shot?'<img src="'+esc(shot)+'" alt="">':ic)+'</span></div>';};
+  var _oc=document.querySelector('#onb .onbcard'); if(_oc) _oc.setAttribute('aria-label',onbMode==='replay'?'How to add Addify':onbMode==='pin'?'Pin Addify':'Welcome to Addify');
+  var pin=onbMode==='pin';
+  document.getElementById('onbdots').innerHTML=pin?'':[0,1].map(function(i){return '<i class="'+(i===onbStep?'on':'')+'"></i>';}).join('');
+  var b=document.getElementById('onbbody'), h='', cls='';
+  var row=function(n,txt,ic,c){return '<div class="obstep"><span class="sn">'+n+'</span><span class="sx">'+txt+'</span>'+
+      (ic?'<span class="si2'+(c||'')+'">'+ic+'</span>':'')+'</div>';};
+  if(pin){                                             /* after the first real scan: pin it to the front */
+    cls='ob2';
     h='<h2 class="obh">Pin Addify to your<br>share sheet</h2>'+
-      '<p class="obs">It shows up on its own. Pin it once and it\'s one tap on every reel.</p>'+
+      '<p class="obs">One tap on every reel from now on.</p>'+
       '<div class="obsteps">'+
         row(1,'Tap <b>Share</b>, then <b>More</b>, on any reel',OBI.fwd,'')+
-        row(2,'Find <b>Addify</b> at the end of the app row',onbLogo(),' ad')+
-        row(3,'Tap <b>More</b> &rsaquo; <b>Edit</b>, drag Addify to the front',OBI.ring,'')+
+        row(2,'Tap <b>Edit</b>',OBI.ring,'')+
+        row(3,'Drag <b>Addify</b> to the front',onbLogo(),' ad')+
       '</div>'+
-      '<button class="obcta" id="ob-go">Let\'s go</button>';
+      '<button class="obcta" id="ob-go">Got it</button>';
+  } else if(onbStep===0){                              /* 1 · welcome */
+    cls='obv5a';
+    var bars=[5,9,14,8,12,16,7,11,15,6,10,13,7,9].map(function(x){return '<i style="height:'+(x*6)+'%"></i>';}).join('');
+    h='<div class="obreel" aria-hidden="true"><span class="rw">'+onbLogo()+'</span><span class="rb">'+bars+'</span></div>'+
+      '<span class="obfound" aria-hidden="true">'+OBI.check+'Exact version found</span>'+
+      '<h2 class="obh">Find the exact song<br>in any reel</h2>'+
+      '<p class="obs">Even when it\'s slowed, sped up or remixed.</p>'+
+      '<button class="obcta" id="ob-next">Get started</button>'+
+      (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>');
+  } else {                                             /* 2 · how to scan */
+    cls='obv5b';
+    var st=ONB_STEPS[ONB_TAB]||ONB_STEPS.ig;
+    h='<h2 class="obh">Share a reel to Addify</h2>'+
+      '<div class="obtabs" role="tablist">'+
+        '<button role="tab" id="ob-tab-ig" aria-selected="'+(ONB_TAB==='ig')+'">Instagram</button>'+
+        '<button role="tab" id="ob-tab-tt" aria-selected="'+(ONB_TAB==='tt')+'">TikTok</button>'+
+      '</div>'+
+      '<div class="obsteps" role="tabpanel">'+
+        row(1,st[0],OBI.fwd,'')+row(2,st[1],OBI.ring,'')+row(3,st[2],onbLogo(),' ad')+
+      '</div>'+
+      '<button class="obcta" id="ob-go">'+(onbMode==='replay'?'Got it':'Start scanning')+'</button>'+
+      '<div class="obfoot">Or copy the link and open Addify</div>'+
+      (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>');
   }
-  b.className='onbbody ob'+(onbStep+1);
+  b.className='onbbody '+cls;
   b.innerHTML=h;
   b.style.animation='none'; void b.offsetWidth; b.style.animation='';   // replay the fade per screen
-  // One tap at a time: "Set it up" and the next screen's "Let's go" sit in the same spot, so a
-  // quick double tap would skip screen 2. A tap within 450 ms of the last handled one is ignored.
+  // One tap at a time: "Get started" and the next screen's button sit in the same spot, so a quick double tap
+  // would skip screen 2. A tap within 450 ms of the last handled one is ignored.
   var on=function(id,f){var el=document.getElementById(id);
     if(el) el.onclick=function(){var n=Date.now(); if(n-onbTapOK<450) return; onbTapOK=n; f();};};
   on('ob-next',function(){onbGo(1);});
-  on('ob-go',onbLetsGo);
+  on('ob-go',function(){if(onbMode==='first') onbEv('onb_start'); onbLetsGo();});
+  on('ob-skip',onbSkip);
+  ['ig','tt'].forEach(function(t){var el=document.getElementById('ob-tab-'+t);
+    if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; paintOnb();};});
+  if(onbMode==='first') onbEv(onbStep===0?'onb_s1':'onb_s2');
+  if(!pin&&onbStep===1) onbLitRun(); else onbLitStop();
 }
+/* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */
+var PIN_DUE=false;
+function pinNote(){try{if(localStorage.getItem('addify-pin-shown')) return; PIN_DUE=true;}catch(e){}}
+function pinShow(){if(!PIN_DUE) return false; PIN_DUE=false; try{localStorage.setItem('addify-pin-shown','1');}catch(e){}
+  setTimeout(function(){if(onbOpen()) return; openOnb(0,'pin');
+    var h=document.querySelector('#onbbody .obh'); if(h){h.setAttribute('tabindex','-1'); try{h.focus({preventScroll:true});}catch(e){}}},450); return true;}
 /* WHICH SCANS CAME IN THROUGH THE SHARE SHEET. A share reaches the page one of two ways
    (ios/Addify/EngineBridge.swift deliver()): /share?url=... while the page loads (sharedLink()
    at boot), or the app calling run(link) straight into a page that is already up. Every
@@ -9175,12 +9251,12 @@ Promise.resolve().then(function(){
 });
 // ROUND 5B (A11Y-R4-08): Escape closes the How to add replay, as its backdrop does (the first run has no way out but
 // Let's go). It runs first and stops there, so the inline player under the sheet is left as it was.
-window.addEventListener('keydown',function(e){if(e.key!=='Escape'||!onbOpen()||onbMode!=='replay') return;
+window.addEventListener('keydown',function(e){if(e.key!=='Escape'||!onbOpen()||(onbMode!=='replay'&&onbMode!=='pin')) return;
   var pwo=document.getElementById('paywall'); if(pwo&&!pwo.hidden) return;
   e.stopImmediatePropagation(); onbClose();},true);
 document.getElementById('onb').addEventListener('click',function(e){
   if(e.target.id!=='onb') return;
-  if(onbStep===2) onbDone(); else if(onbMode==='replay') onbClose();});
+  if(onbMode==='replay'||onbMode==='pin') onbClose();});
 // REVIEWER RUNS 2 (BN-4): a scan left on the offline card never starts by itself at the next launch (it spent a
 // free scan with nobody tapping anything); an older build's parked one is dropped
 try{localStorage.removeItem('addify-queue');}catch(e){}

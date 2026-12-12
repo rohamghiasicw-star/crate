@@ -356,7 +356,8 @@ async def main(html, yml, only):
                 out["onb_after_set_it_up"] = await pg.evaluate(FOC)
                 await close(ctx)
                 # (b) a scan started from the keyboard, until it lands; (c) Back
-                ctx, pg = await page()
+                # (v5 2026-12-12: the one-time pin prompt after a first scan is its own flow, so it is marked seen here)
+                ctx, pg = await page(init="try{localStorage.setItem('addify-pin-shown','1');}catch(e){}")
                 await pg.focus("#url"); await pg.keyboard.type(CLIP % 6); await pg.keyboard.press("Enter")
                 samples = []; t0 = time.time(); landed = None
                 while time.time() - t0 < 25:
@@ -385,7 +386,7 @@ async def main(html, yml, only):
                 out["howto_after_escape"] = await pg.evaluate("()=>({open:!document.getElementById('onb').hidden, focus:(document.activeElement||{}).id||document.activeElement.tagName})")
                 out["errs"] = pg.errs
                 await close(ctx)
-                ok = (bool(shown) and out["onb_after_set_it_up"].startswith("H2#.obh") and "Pin Addify" in out["onb_after_set_it_up"]
+                ok = (bool(shown) and out["onb_after_set_it_up"].startswith("H2#.obh") and "Share a reel to Addify" in out["onb_after_set_it_up"]
                       and not out["scan_body"] and "scanning" in out["scan_states"]
                       and all(x.startswith(("H1#scanttl", "BUTTON#cancel")) for x in out["scan_while_scanning"]) and out["scan_while_scanning"]
                       and out["landed_is_heading"] and out["after_back_home_h1"]

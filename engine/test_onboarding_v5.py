@@ -1,10 +1,10 @@
-"""Onboarding v4 walk (Konnor, War Room 2077) in Playwright WebKit against a page file served by
+"""Onboarding v5 walk (Konnor, clean version 2026-12-12) in Playwright WebKit against a page file served by
 the promise-ledger mock engine. No live server. Usage: /usr/bin/python3 test_onboarding_v4.py <crate.html>"""
 import asyncio, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import test_promise_ledger as LG
 HTML = open(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "crate.html"), encoding="utf-8").read()
-OUT = os.environ.get("ONB_SHOTS", "/tmp/onb4-shots"); os.makedirs(OUT, exist_ok=True)
+OUT = os.environ.get("ONB_SHOTS", "/tmp/onb5-shots"); os.makedirs(OUT, exist_ok=True)
 INIT = r"""window.ADDIFY_NATIVE={platform:'ios',version:'onb4',share:true};
 window.__opened=[]; window.webkit={messageHandlers:{addify:{postMessage:function(m){window.__opened.push(JSON.stringify(m).slice(0,200));}}}};
 var _wo=window.open; window.open=function(u){window.__opened.push('window.open '+u); return null;};"""
@@ -41,14 +41,19 @@ async def main():
         # 1-5 fresh install
         ctx, pg = await fresh()
         s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/1-screen1.png")
-        check("O1", "Fresh install opens onboarding on screen 1 with 2 dots and 'Set it up'", s["open"] and s["dots"] == 2 and "Find the version you heard" in s["h"] and s["btns"] == ["Set it up"], s)
+        check("O1", "Fresh install opens slide 1: 2 dots, 'Find the exact song in any reel', Get started + Skip", s["open"] and s["dots"] == 2 and "Find the exact song" in s["h"] and s["btns"] == ["Get started", "Skip"], s)
         await pg.click("#ob-next"); await pg.wait_for_timeout(700)
         s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/2-screen2.png")
-        check("O2", "Screen 2 is 'Pin Addify to your share sheet' with one button, 'Let's go'", s["open"] and "Pin Addify" in s["h"] and s["btns"] == ["Let's go"], s)
+        check("O2", "Slide 2 is 'Share a reel to Addify' with Instagram/TikTok tabs, Start scanning + Skip", s["open"] and "Share a reel to Addify" in s["h"] and s["btns"] == ["Instagram", "TikTok", "Start scanning", "Skip"], s)
+        st = await pg.evaluate("()=>[].map.call(document.querySelectorAll('#onbbody .sx'),function(x){return x.textContent;})")
+        await pg.click("#ob-tab-tt"); await pg.wait_for_timeout(400); await pg.screenshot(path=OUT + "/2b-tiktok.png")
+        st2 = await pg.evaluate("()=>[].map.call(document.querySelectorAll('#onbbody .sx'),function(x){return x.textContent;})")
+        lit = await pg.evaluate("()=>document.querySelectorAll('#onbbody .obstep.lit').length")
+        check("O2b", "TikTok tab swaps step 2 to 'Swipe the middle row, tap More', one step lit", st[1] == "Tap More" and st2[1] == "Swipe the middle row, tap More" and lit == 1, {"ig": st, "tt": st2, "lit": lit})
         await pg.click("#ob-go"); await pg.wait_for_timeout(900)
         s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/3-home.png")
         check("O3", "'Let's go' closes onboarding and lands on Home", (not s["open"]) and s["onboarded"] == "1" and s["homeVis"], s)
-        check("O4", "Home shows the paste-a-link box and its Paste button", s["url"] and s["paste"] and "Paste a TikTok or Instagram link" in s["urlPh"], s)
+        check("O4", "Home shows the paste-a-link box and its Paste button", s["url"] and s["paste"] and "Paste a TikTok or Insta" in s["urlPh"], s)
         check("O5", "Nothing opened TikTok, Instagram or any outside link", not any(("tiktok" in x or "instagram" in x or "window.open" in x) for x in s["opened"]), s["opened"])
         await pg.reload(wait_until="load"); await pg.wait_for_timeout(1500)
         s = await pg.evaluate(ONB)
@@ -57,16 +62,16 @@ async def main():
         await pg.click("#tb-prof"); await pg.wait_for_timeout(700)
         await pg.click("#pfhowto"); await pg.wait_for_timeout(700)
         s = await pg.evaluate(ONB)
-        check("O7", "You > How to add Addify replays screen 2 with 'Let's go'", s["open"] and "Pin Addify" in s["h"] and s["btns"] == ["Let's go"], s)
+        check("O7", "You > How to add Addify replays slide 2 with 'Got it', no Skip", s["open"] and "Share a reel" in s["h"] and s["btns"][-1:] == ["Got it"] and "Skip" not in s["btns"], s)
         await pg.click("#ob-go"); await pg.wait_for_timeout(700)
         s = await pg.evaluate(ONB)
-        check("O8", "In the replay, 'Let's go' just closes it", not s["open"], s)
+        check("O8", "In the replay, 'Got it' just closes it", not s["open"], s)
         check("E1", "No page errors in the fresh-install walk", not pg.errs, pg.errs)
         await ctx.close()
         # 9 an old saved resume point (screen 3 of the old flow)
         ctx, pg = await fresh(pre="try{localStorage.setItem('addify-onb-at','2');localStorage.setItem('addify-onb3','1');}catch(e){}")
         s = await pg.evaluate(ONB)
-        check("O9", "An old saved resume point lands on screen 2, never a third screen", s["open"] and "Pin Addify" in s["h"] and s["btns"] == ["Let's go"] and s["dots"] == 2, s)
+        check("O9", "An old saved resume point lands on slide 2, never a third screen", s["open"] and "Share a reel" in s["h"] and s["dots"] == 2, s)
         await ctx.close()
         # 10 first open from the share sheet
         ctx, pg = await fresh(path="/share?url=" + "https%3A%2F%2Fwww.tiktok.com%2F%40ledger.test%2Fvideo%2F7000000000000000001")
@@ -83,7 +88,18 @@ async def main():
         await pg.click("#ob-next"); await pg.wait_for_timeout(700)
         bb = await pg.evaluate("()=>{var r=document.getElementById('ob-go').getBoundingClientRect(); return {top:r.top,bottom:r.bottom,h:innerHeight};}")
         await pg.screenshot(path=OUT + "/4-se-screen2.png")
-        check("O12", "iPhone SE: 'Let's go' fully on screen", bb["bottom"] <= bb["h"] and bb["top"] > 0, bb)
+        sk = await pg.evaluate("()=>{var c=document.querySelector('.onbcard').getBoundingClientRect(), r=document.getElementById('ob-skip').getBoundingClientRect(); return {cb:c.bottom, sb:r.bottom};}")
+        check("O12", "iPhone SE: 'Start scanning' and Skip fully on screen inside the card", bb["bottom"] <= bb["h"] and bb["top"] > 0 and sk["sb"] <= sk["cb"] + 0.5, [bb, sk])
+        await pg.click("#ob-skip"); await pg.wait_for_timeout(600)
+        s = await pg.evaluate(ONB)
+        check("O13", "Skip closes onboarding on Home and marks it done", (not s["open"]) and s["onboarded"] == "1" and s["homeVis"], s)
+        await pg.evaluate("()=>{PIN_DUE=true; goHome();}"); await pg.wait_for_timeout(900)
+        s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/5-pin.png")
+        check("O14", "After a first real scan, Home shows the pin prompt once with 'Got it'", s["open"] and "Pin Addify" in s["h"] and s["btns"] == ["Got it"], s)
+        await pg.click("#ob-go"); await pg.wait_for_timeout(500)
+        await pg.evaluate("()=>{pinNote(); goHome();}"); await pg.wait_for_timeout(900)
+        s = await pg.evaluate(ONB)
+        check("O15", "The pin prompt never shows a second time", not s["open"], s)
         await ctx.close()
         await b.close()
     mock.stop() if hasattr(mock, "stop") else None
