@@ -845,10 +845,15 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
   border:1px solid var(--line);border-radius:14px;background:var(--raise);transition:border-color .18s}
 .vfeed .vq{flex:1;min-width:0;font-size:13.5px;font-weight:600;color:var(--muted);line-height:1.3}
 .vfeed .vbx{display:flex;gap:8px}
-.vfeed .vbx button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
-  border:1px solid var(--line2);background:var(--raise2);color:var(--text);
+.vfeed .vbx{gap:10px}
+.vfeed .vbx button{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;
+  border:1.5px solid var(--line2);background:var(--raise2);color:var(--text);
   transition:background .18s,border-color .18s,color .18s,opacity .18s,transform .12s}
-.vfeed .vbx button svg{width:18px;height:18px}
+.vfeed .vbx button svg{width:24px;height:24px}
+/* Meeting Fri 11 Dec 2026 (Roham + Konnor): bigger check and X, green and red before the tap, so people notice them */
+.vfeed .vbx button.vy{color:var(--yes);border-color:color-mix(in oklab,var(--yes) 55%,transparent);background:color-mix(in oklab,var(--yes) 14%,var(--raise2))}
+.vfeed .vbx button.vn{color:var(--bad);border-color:color-mix(in oklab,var(--bad) 55%,transparent);background:color-mix(in oklab,var(--bad) 14%,var(--raise2))}
+.vfeed .vq{font-size:14.5px;color:var(--text)}
 .vfeed .vbx button:active{transform:scale(.94)}
 .vfeed button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 .vfeed .vbx button.vy.on{background:var(--yes);border-color:var(--yes);color:var(--on-verdict)}
@@ -1096,7 +1101,7 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
    2 How to scan: Instagram / TikTok text tabs, three steps that light up in turn, "Start scanning". */
 .obskip{display:block;margin:calc(4 * var(--k)) auto 0;font-size:calc(12 * var(--k));line-height:calc(16 * var(--k));
   color:var(--faint);flex:none;padding:calc(6 * var(--k)) calc(14 * var(--k));min-height:44px;box-sizing:border-box}
-.obreel{position:relative;width:calc(118 * var(--k));height:calc(158 * var(--k));margin:calc(22 * var(--k)) auto 0;flex:none;
+.obreel{position:relative;width:calc(100 * var(--k));height:calc(128 * var(--k));margin:calc(16 * var(--k)) auto 0;flex:none;
   border-radius:calc(18 * var(--k));overflow:hidden;border:1px solid var(--line);
   background:radial-gradient(120% 80% at 30% 15%,color-mix(in oklab,var(--accent2) 55%,transparent),transparent 60%),
     linear-gradient(170deg,#2a2342,#141019 70%);box-shadow:0 calc(12 * var(--k)) calc(30 * var(--k)) rgba(0,0,0,.45)}
@@ -1107,26 +1112,33 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .obreel .rb{position:absolute;left:calc(10 * var(--k));right:calc(10 * var(--k));bottom:calc(12 * var(--k));display:flex;gap:calc(3 * var(--k));
   align-items:flex-end;height:calc(16 * var(--k))}
 .obreel .rb i{flex:1;border-radius:2px;background:rgba(255,255,255,.55)}
-.obfound{display:inline-flex;align-items:center;gap:calc(6 * var(--k));margin:calc(12 * var(--k)) auto 0;flex:none;
+.obfound{display:inline-flex;align-items:center;gap:calc(6 * var(--k));margin:calc(14 * var(--k)) auto 0;flex:none;
   padding:calc(6 * var(--k)) calc(12 * var(--k));border-radius:99px;font-size:calc(12.4 * var(--k));font-weight:700;color:var(--good);
   background:color-mix(in oklab,var(--good) 13%,transparent);border:1px solid color-mix(in oklab,var(--good) 40%,transparent)}
 .obfound svg{width:calc(13 * var(--k));height:calc(13 * var(--k))}
-.obv5a .obh{margin-top:calc(18 * var(--k))}
-.obv5a .obs{margin-top:calc(8 * var(--k));margin-bottom:calc(16 * var(--k));max-width:calc(270 * var(--k))}
+.obv5a .obh{margin-top:calc(20 * var(--k))}
+.obv5a .obs{margin-top:calc(10 * var(--k));margin-bottom:calc(20 * var(--k));max-width:calc(270 * var(--k))}
 .obv5a .obcta{margin-top:auto}
 .obtabs{display:flex;justify-content:center;gap:calc(22 * var(--k));margin-top:calc(14 * var(--k));flex:none}
 .obtabs button{font-size:calc(13.5 * var(--k));font-weight:650;color:var(--faint);padding:calc(6 * var(--k)) calc(2 * var(--k));
   min-height:44px;box-sizing:border-box;border-bottom:2px solid transparent;transition:color .2s,border-color .2s}
 .obtabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--accent2)}
-.obv5b .obh{margin-top:calc(26 * var(--k))}
-.obv5b .obsteps{margin-top:calc(12 * var(--k));margin-bottom:calc(12 * var(--k))}
+.obv5b .obh{margin-top:calc(20 * var(--k))}
+.obv5b .obsteps{margin-top:calc(14 * var(--k));margin-bottom:calc(22 * var(--k));gap:calc(9 * var(--k))}
+.obv5b .obstep{min-height:calc(46 * var(--k))}
 .obv5b .obstep{transition:background .3s,box-shadow .3s,opacity .3s;opacity:.55}
 .obv5b .obstep.lit{opacity:1;background:color-mix(in oklab,var(--accent) 16%,var(--raise));
   box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent2) 55%,transparent)}
 .obv5b .obstep.lit .sn{background:var(--accent2);color:#fff}
 .obv5b .obcta{margin-top:auto}
-.obv5b .obfoot{margin-top:calc(8 * var(--k))}
+.obv5b .obfoot{margin-top:calc(10 * var(--k))}
 @media (prefers-reduced-motion:reduce){.obv5b .obstep{opacity:1}}
+/* the pin card has no dots and less to say: its block sits in the middle of the card, evenly spaced */
+.obpin{justify-content:center}
+.obpin .obh{margin-top:0}
+.obpin .obs{margin-top:calc(10 * var(--k))}
+.obpin .obsteps{margin-top:calc(22 * var(--k))}
+.obpin .obcta{margin-top:calc(26 * var(--k))}
 
 /* ---------- listen mode ---------- */
 #s-listen .ttl{text-transform:uppercase;letter-spacing:.17em;font-size:11px;font-weight:750;color:var(--faint)}
@@ -9055,7 +9067,7 @@ function paintOnb(){
   var row=function(n,txt,ic,c){return '<div class="obstep"><span class="sn">'+n+'</span><span class="sx">'+txt+'</span>'+
       (ic?'<span class="si2'+(c||'')+'">'+ic+'</span>':'')+'</div>';};
   if(pin){                                             /* after the first real scan: pin it to the front */
-    cls='ob2';
+    cls='ob2 obpin';
     h='<h2 class="obh">Pin Addify to your<br>share sheet</h2>'+
       '<p class="obs">One tap on every reel from now on.</p>'+
       '<div class="obsteps">'+
