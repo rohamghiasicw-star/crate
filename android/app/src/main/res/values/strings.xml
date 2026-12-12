@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Addify</string>
+    <!-- Same words as the iOS NSMicrophoneUsageDescription (ios/Addify/Info.plist). -->
+    <string name="mic_disclosure_title">Use the microphone for Listen?</string>
+    <string name="mic_disclosure_body">Listen mode records about 12 seconds of the song playing near you and sends it to Addify to identify it. The recording is matched and then discarded, never stored.</string>
+    <string name="mic_disclosure_continue">Continue</string>
+    <string name="mic_disclosure_cancel">Not now</string>
+    <string name="unreachable_title">Can\'t reach Addify</string>
+    <string name="unreachable_offline">You\'re offline. Check your connection and try again.</string>
+    <string name="unreachable_server">Addify isn\'t answering right now. Try again in a moment.</string>
+    <string name="try_again">Try again</string>
+</resources>

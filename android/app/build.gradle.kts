@@ -1,0 +1,76 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+}
+
+// The upload key lives outside the repo (~/.addify-keys, chmod 600). Gradle reads the
+// properties file from there; its values are never printed, logged or committed.
+val keyProps = Properties().apply {
+    val f = file(System.getProperty("user.home") + "/.addify-keys/keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val hasUploadKey = keyProps.getProperty("storeFile") != null
+
+android {
+    namespace = "com.addify.app"
+    // The androidx libraries below need compileSdk 37 to compile against; targetSdk is what Play checks.
+    compileSdk = 37
+
+    defaultConfig {
+        // Same id as the iOS bundle. A Play package name can never change after the first upload.
+        applicationId = "com.addify.app"
+        minSdk = 24
+        // Play has required API 36 for new apps and updates since 31 Aug 2026
+        // (developer.android.com/google/play/requirements/target-sdk). 35 would be refused at upload.
+        targetSdk = 36
+        versionCode = 2
+        versionName = "1.1.0"
+
+        // The one engine address, as ios/Addify/EngineConfig.swift (knownBaseURLs) has it.
+        buildConfigField("String", "ENGINE_BASE", "\"https://addify.app\"")
+        // The page opens its paywall only when ADDIFY_NATIVE.store is set (crate.html STORE).
+        buildConfigField("boolean", "STORE_ENABLED", "true")
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    signingConfigs {
+        create("upload") {
+            if (hasUploadKey) {
+                val sf = keyProps.getProperty("storeFile")
+                storeFile = if (sf.startsWith("/")) file(sf) else file(System.getProperty("user.home") + "/.addify-keys/" + sf)
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (hasUploadKey) signingConfig = signingConfigs.getByName("upload")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation("androidx.webkit:webkit:1.18.0")
+    implementation("androidx.browser:browser:1.9.0")
+    // Play Billing 7 stopped being accepted for new apps on 31 Aug 2026 (extension ended 1 Nov 2026);
+    // 8.x is accepted until 31 Aug 2027 (developer.android.com/google/play/billing/deprecation-faq).
+    implementation("com.android.billingclient:billing-ktx:8.3.0")
+}

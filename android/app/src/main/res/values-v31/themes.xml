@@ -1,0 +1,12 @@
+<resources>
+    <!-- Android 12+ draws its own launch screen: the page ground with the app icon in the middle. -->
+    <style name="Theme.Addify" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/ground_dark</item>
+        <item name="colorPrimary">@color/ground_dark</item>
+        <item name="android:statusBarColor">@color/ground_dark</item>
+        <item name="android:navigationBarColor">@color/ground_dark</item>
+        <item name="android:windowSplashScreenBackground">@color/ground_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/icon_purple</item>
+    </style>
+</resources>

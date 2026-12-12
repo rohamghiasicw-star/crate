@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Only the free-scan count is backed up (so a reinstall does not refill the free
+     scans, as the iOS Keychain does). Never the web view's data: finds, the Spotify sign-in and the rest stay on the phone. -->
+<full-backup-content>
+    <include domain="sharedpref" path="addify_scans.xml" />
+</full-backup-content>

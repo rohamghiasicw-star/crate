@@ -1,0 +1,9 @@
+<resources>
+    <!-- Dark from the first frame: the window is the page ground (#17141F), so launch never flashes white. -->
+    <style name="Theme.Addify" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/ground_dark</item>
+        <item name="colorPrimary">@color/ground_dark</item>
+        <item name="android:statusBarColor">@color/ground_dark</item>
+        <item name="android:navigationBarColor">@color/ground_dark</item>
+    </style>
+</resources>

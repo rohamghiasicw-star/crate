@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Addify">
 <title>Addify. Name the sound in any clip</title>
-<script>if(window.ADDIFY_NATIVE||/Addify(-iOS)?\//.test(navigator.userAgent))document.documentElement.classList.add('native');
+<script>if(window.ADDIFY_NATIVE||/Addify(-iOS|-Android)?\//.test(navigator.userAgent))document.documentElement.classList.add('native');
 /* LAUNCH 2026-12-09: a build whose native loading screen was redrawn to the launch spec says launch>=2; the splash then
    takes that screen's ground (Home's) instead of the old BootView's #17141F */
 if(window.ADDIFY_NATIVE&&+window.ADDIFY_NATIVE.launch>=2)document.documentElement.classList.add('lx2');</script>
@@ -6526,6 +6526,11 @@ var FREE_SCANS=2;   // Konnor Fri 11 Dec 2026 9:12pm ET: 2 free exact scans, the
 var STORE=!!(window.ADDIFY_NATIVE&&window.ADDIFY_NATIVE.store&&window.webkit&&
   window.webkit.messageHandlers&&window.webkit.messageHandlers.addifyStore);
 var PAYWALL_ON=STORE, PRO=false;
+/* ANDROID 2026-12-12: the Android app (android/) answers the same addifyStore ops on Google Play Billing and sets
+   ADDIFY_NATIVE.platform 'android'. Every store word the paywall and the You tab show names Google Play there; on
+   iOS and in the browser every string reads exactly as before. */
+var PLAY=!!(window.ADDIFY_NATIVE&&window.ADDIFY_NATIVE.platform==='android');
+var STORE_NAME=PLAY?'Google Play':'the App Store', STORE_ACCT=PLAY?'Google account':'Apple ID';
 function storeCall(op,extra){return window.webkit.messageHandlers.addifyStore.postMessage(Object.assign({op:op},extra||{}));}
 /* 2026-11-04 sim: a purchase that lands later (Ask to Buy approval, an interrupted purchase
    fixed in Settings) or an expiry/refund only showed after a relaunch, because the page read
@@ -6740,16 +6745,16 @@ function pwEvery(q){return q.period==='year'?'yearly':q.period==='month'?'monthl
    the App Store confirms it (PW_NOTE keeps that line on a reopened sheet); Plus turning on ends it, and after
    PW_GOT_WAIT the button comes back with the line cleared, so the screen never asks for the same purchase twice. */
 var PW_BUYING=false, PW_RESTORING=false, PW_REPAINT=null, PW_LOADTOK=0, PW_BUSYT=0, PW_NOTE='', PW_GOT_WAIT=60000;
-var PW_GOT='We got your purchase. Addify Plus turns on as soon as the App Store confirms it.';
+var PW_GOT='We got your purchase. Addify Plus turns on as soon as '+STORE_NAME+' confirms it.';
 // ROUND 7 (IAP-R7-02): the 'busy' hold's reason, so its locked button is never left with no line or under a bare
 // "No active subscription found" after Restore (the IAP-R6-04 branch keeps it)
-var PW_BUSY='A purchase is already in progress with the App Store.';
+var PW_BUSY='A purchase is already in progress with '+STORE_NAME+'.';
 /* ROUND 5C (IAP-R5-2, CHAOS-2-R5-03): A PENDING PURCHASE HOLDS THE SHEET LIKE PW_GOT. After Ask to Buy the button came
    back at once (each tap asked again, either plan) and a reopened sheet lost the pending line. Now the line is PW_NOTE,
    the button and the rows stay locked until Plus turns on or the pending poll ends (PEND_TICKS checks, PW_PEND_WAIT),
    and the state outlives a reload (sessionStorage addify-pw-pending: the plan, and when the wait ends), where the
    poll starts again at boot (pendRestore). */
-var PW_PEND='Your purchase is pending. Addify Plus turns on as soon as the App Store confirms it.';
+var PW_PEND='Your purchase is pending. Addify Plus turns on as soon as '+STORE_NAME+' confirms it.';
 var PW_PEND_WAIT=PEND_TICK*(PEND_TICKS+1), PEND_KEY='addify-pw-pending';
 // ROUND 6 (IAP-R6-03): in localStorage, so a relaunch (which starts with empty sessionStorage) keeps the wait too
 function pendKeep(id,until){try{if(id) localStorage.setItem(PEND_KEY,JSON.stringify({id:id,until:until}));
@@ -6842,7 +6847,8 @@ function openPaywall(){
     var q=plans[sel], t=pwTrial(q), lg=document.getElementById('pwlegal');
     go.disabled=!!PW_BUYING; go.textContent=t?t.btn:'Continue';
     lg.textContent=(t?t.words+', then ':'')+q.price+' per '+pwPer(q)+'. Auto-renews until cancelled. '+
-      'Cancel anytime in your Apple ID settings at least 24 hours before renewal.';
+      (PLAY?'Cancel anytime in the Google Play app under Payments and subscriptions.':
+        'Cancel anytime in your Apple ID settings at least 24 hours before renewal.');
     lg.hidden=false; go.onclick=buy;
     if(_fin){S._back=_af; try{S.focus({preventScroll:true});}catch(e){}}
     // ROUND 6D (FU-2): the purchase ended (cancelled, failed) and its button is on again: the focus goes back to it
@@ -6889,7 +6895,7 @@ function openPaywall(){
   loadPlans();
   if(PW_RESTORING) pwRestoreBusy(true);
   document.getElementById('pwr').onclick=function(e){e.preventDefault(); if(PW_RESTORING) return;
-    PW_RESTORING=true; pwRestoreBusy(true); pwMsg('Checking your Apple ID...');
+    PW_RESTORING=true; pwRestoreBusy(true); pwMsg('Checking your '+STORE_ACCT+'...');
     // build 28 answers {pro, error}: '' (synced), 'cancelled' (the Apple ID prompt was dismissed) or 'failed';
     // build 27 sends no error, read as ''
     storeCall('restore').then(function(r){PW_RESTORING=false; pwRestoreBusy(false); PRO=!!(r&&r.pro); paintPill();
@@ -6897,9 +6903,9 @@ function openPaywall(){
       var e=(r&&r.error)||'';
       // ROUND 6 (IAP-R6-04): a purchase still waiting (Ask to Buy, or one the App Store has yet to confirm) keeps its line,
       // so the locked button always has its reason under it
-      if(PW_NOTE){pwMsg((e==='cancelled'?'':e==='failed'?'Couldn’t reach the App Store. ':'No active subscription yet. ')+PW_NOTE); return;}
-      pwMsg(e==='cancelled'?'':e==='failed'?'Couldn’t reach the App Store. Try again.':'No active subscription found on this Apple ID.');},
-      function(){PW_RESTORING=false; pwRestoreBusy(false); pwMsg('Couldn’t reach the App Store. '+(PW_NOTE||'Try again.'));});};
+      if(PW_NOTE){pwMsg((e==='cancelled'?'':e==='failed'?'Couldn’t reach '+STORE_NAME+'. ':'No active subscription yet. ')+PW_NOTE); return;}
+      pwMsg(e==='cancelled'?'':e==='failed'?'Couldn’t reach '+STORE_NAME+'. Try again.':'No active subscription found on this '+STORE_ACCT+'.');},
+      function(){PW_RESTORING=false; pwRestoreBusy(false); pwMsg('Couldn’t reach '+STORE_NAME+'. '+(PW_NOTE||'Try again.'));});};
   // ROUND 7C (A11Y-R7-03): Restore purchases is a link that acts as a button, so Space presses it too (Enter already does)
   document.getElementById('pwr').onkeydown=function(e){if(e.key===' '||e.key==='Spacebar'){e.preventDefault(); this.click();}};}
 if(STORE){setTimeout(storeRefresh,0); setTimeout(proCapNow,PRO_CAP); pendRestore();}   // ROUND 6 (IAP-R6-01): PRO_CAP caps the wait
@@ -7543,7 +7549,9 @@ function renderProf(){
   document.getElementById('pfpriv').href=legalURL('privacy');
   document.getElementById('pfsup').href=legalURL('support');
   var pc=document.getElementById('pfcancel');
-  if(pc) pc.onclick=function(){window.open('https://apps.apple.com/account/subscriptions','_blank');};   // Apple owns cancelling
+  // Apple (or Google Play, in the Android app) owns cancelling
+  if(pc) pc.onclick=function(){window.open(PLAY?'https://play.google.com/store/account/subscriptions?package=com.addify.app':
+    'https://apps.apple.com/account/subscriptions','_blank');};
   // REVIEWER RUNS 2 (BN-1): the row says "Deleting..." and takes no taps while the erase runs. The phone is
   // cleared only after every server row is gone; otherwise nothing is cleared and the user can try again.
   var pfdel=document.getElementById('pfdel'), erase=function(){
@@ -7560,7 +7568,7 @@ function renderProf(){
     if(!confirm('Delete your Addify data? This erases everything Addify stored on this phone, your finds and scan history '+
       'included, and your votes, picks and fix-list rows on our server. It can\'t reach a Telegram message already sent '+
       'to the developer or a fix already in the corrections list. The privacy policy says how to remove those.'+
-      (planOn()?' Your Addify Plus subscription keeps billing through Apple. Cancel it in Manage subscription first.':''))) return;
+      (planOn()?' Your Addify Plus subscription keeps billing through '+(PLAY?'Google Play':'Apple')+'. Cancel it in Manage subscription first.':''))) return;
     erase();};
   document.getElementById('pfdelretry').onclick=function(){if(!PF_DELETING) erase();};
   pfDelPaint();
@@ -9118,7 +9126,9 @@ function paintOnb(){
 /* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */
 var PIN_DUE=false;
 function pinNote(){try{if(localStorage.getItem('addify-pin-shown')) return; PIN_DUE=true;}catch(e){}}
-function pinShow(){if(!PIN_DUE) return false; PIN_DUE=false; try{localStorage.setItem('addify-pin-shown','1');}catch(e){}
+/* ANDROID 2026-12-12: the pin steps (Share, More, Edit, drag Addify to the front) are the iOS share sheet's; Android's
+   share sheet has no Edit and no order to drag, so the Android app never shows them. */
+function pinShow(){if(!PIN_DUE||PLAY) return false; PIN_DUE=false; try{localStorage.setItem('addify-pin-shown','1');}catch(e){}
   setTimeout(function(){if(onbOpen()) return; openOnb(0,'pin');
     var h=document.querySelector('#onbbody .obh'); if(h){h.setAttribute('tabindex','-1'); try{h.focus({preventScroll:true});}catch(e){}}},450); return true;}
 /* WHICH SCANS CAME IN THROUGH THE SHARE SHEET. A share reaches the page one of two ways
@@ -9132,7 +9142,7 @@ function pinShow(){if(!PIN_DUE) return false; PIN_DUE=false; try{localStorage.se
 function onbNoteRun(a){if(a) onbSharedIn();}   // ROUND 9C (IAP-R9-01): run() decides once (arrived)
 /* a run() the app started from the share sheet: in the app, with no tap on this page behind it */
 function shareArrival(){if(onbQuiet) return false;
-  var nat=!!(window.ADDIFY_NATIVE||/Addify(-iOS)?\//.test(navigator.userAgent));
+  var nat=!!(window.ADDIFY_NATIVE||/Addify(-iOS|-Android)?\//.test(navigator.userAgent));
   return nat && !window.event && Date.now()-onbTapAt>1500;}
 function onbSharedIn(){
   onbSet('addify-sharedin','1'); ONB_NOTE='';          // ROUND 5B: a newer share replaces an older page's message

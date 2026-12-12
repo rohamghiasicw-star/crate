@@ -1,0 +1,7 @@
+<resources>
+    <!-- The page ground: the card colour in crate.html, dark #17141F and light #FAF9FC. -->
+    <color name="ground_dark">#FF17141F</color>
+    <color name="ground_light">#FFFAF9FC</color>
+    <!-- The icon's purple, behind the wave on the Android 12+ launch screen. -->
+    <color name="icon_purple">#FF7368DD</color>
+</resources>
