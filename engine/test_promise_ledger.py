@@ -502,8 +502,8 @@ def static_checks(L, html):
             re.search(r"setTimeout\(function\(\)\{[^}]*run\(_shared\);[^}]*\},\s*350\)", s) is not None)
     L.check("S4", "148dc58", "Row proof (a515aab) stays reverted: no rowProven() gate on the page",
             "rowProven(" not in s)
-    L.check("S5", "ddef685", "3 free scans, lifetime counter (FREE_SCANS=3, key addify-scans-life; cut from 5 on 2026-12-11)",
-            re.search(r"var FREE_SCANS\s*=\s*3\s*;", s) is not None and "'addify-scans-life'" in s)
+    L.check("S5", "ddef685", "2 free scans, lifetime counter (FREE_SCANS=2, key addify-scans-life; cut from 5 on 2026-12-11)",
+            re.search(r"var FREE_SCANS\s*=\s*2\s*;", s) is not None and "'addify-scans-life'" in s)
     L.check("S6", "kfix-9", "Paywall Option A: 'Addify+' sheet, Yearly / Monthly rows, the trial button only when StoreKit sends a trial, old sheet gone",
             ">Addify+</h2>" in s and "'Yearly'" in s and "'Monthly'" in s and "'Start '+n+'-'+u+' free trial'" in s
             and re.search(r"pwbuy|class=\"pwc\"|class=\"pwf\"|\.pwc\{|\.pwf\{", s) is None)
@@ -916,7 +916,7 @@ async def run_browser(L, html, chrome):
             await wait_final(pg)
             f = await pg.evaluate(FACTS)
             L.check("R27", "cb91724,ddef685", "After a result the count shows: 'N scans left'",
-                    re.search(r"\b2 scans left", f["scannote"]) is not None, f["scannote"])
+                    re.search(r"\b1 scans? left", f["scannote"]) is not None, f["scannote"])
             await pg.evaluate("()=>{try{closePlayer();}catch(e){} nav('idle');}")
             await scan(pg, 5)
             await pg.wait_for_timeout(4000)
