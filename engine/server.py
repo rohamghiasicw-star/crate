@@ -3148,6 +3148,7 @@ def _phase1(url, key, t0):
     # settled, no swap, no sound-cache hit: a decided (or held early) name may go out now
     _decided_ready()
 
+    _corr_named = None                 # CRATE_CORR_RESCUE: set only on a Shazam refusal
     loop = asyncio.new_event_loop()
     try:
         _t = time.time()
@@ -3222,10 +3223,20 @@ def _phase1(url, key, t0):
                 # the song. "No match" is still never said here: no name = busy, as before.
                 _nfb = (_name_fallback(fp, _scan, src, hint_texts) if NAME_FALLBACK
                         else None)
+                if _nfb is None and _corr is not None:
+                    # CRATE_CORR_RESCUE: the owners' correction, checked on this clip now
+                    _corr_named = _corr_rescue(_corr, src, key)
+                    if _corr_named is not None:
+                        _nfb = {"mode": "correction", "agree": 0, "hits": 0}
                 if _nfb is None:
                     _cleanup(src.get("tmp"))
                     return _busy_result(key, "shazam", t0, _scan["why"] or "timeout"), None
-                if _nfb["mode"] != "kept" and not _evidence_ok(_scan, _qtry):
+                if _nfb["mode"] not in ("kept", "correction") and _corr is not None:
+                    # a name from comments / a split vote is weaker than a verified correction
+                    _corr_named = _corr_rescue(_corr, src, key)
+                    if _corr_named is not None:
+                        _nfb = dict(_nfb, mode="correction")
+                if _nfb["mode"] not in ("kept", "correction") and not _evidence_ok(_scan, _qtry):
                     # FIX 4 round 3: no name from the clip's comments or caption for a scan
                     # Shazam never refused, or a first ask with too few answers of its own:
                     # busy (the page asks again quietly, and waits for Shazam's room)
@@ -3393,6 +3404,13 @@ def _phase1(url, key, t0):
                                "speed_vs_credit": speed_label}
             if REUPLOAD_LABEL != "credit":
                 res["speed"] = reup["expect"]
+        if _corr_named is not None and not fp and not base_title:
+            # CRATE_CORR_RESCUE: Shazam refused, the owners' correction verified on the clip
+            base_title, base_artist = _corr_named["song"], _corr_named["artist"]
+            res["base_song"], res["base_artist"] = base_title, base_artist
+            res["from_correction"] = True
+            res["unverified_base"] = True
+            res["speed"] = None
         _claim_from = hint_texts
         # THE HASHTAGS CAN NAME THE SONG WHEN NOTHING ELSE DOES (2026-09-25, Konnor's Messi
         # edits ZSbLB6ptR / ZSbLBcfGV). Shazam missed 18 probes at every rate, the only
@@ -4691,6 +4709,74 @@ def _proven_name(fp, src, top, exact):
 # entry whose song IS the proven name (Ddzm7FCS-0t, DdrXqlANC_m) still applies its spelling.
 # The correction only fixed discovery on #30 (tlog correction moved: false). CRATE_CORR_KEEP_PROVEN=0 undoes it.
 CORR_KEEP_PROVEN = os.environ.get("CRATE_CORR_KEEP_PROVEN", "1").strip() == "1"
+
+
+# CRATE_CORR_RESCUE (wave 2, 2026-12-13). A reel with an owner correction still went busy
+# whenever Shazam refused it: live 12-07..12-13, 7 of 17 correction matches ended
+# rate_limited, because the busy return sits before the hunt that scores the correction row.
+# On that path the correction is now checked against the clip right there (one download, one
+# verify, the same bar a crown needs: core >= CORE_EDIT and fp >= the fp floor's right-pair
+# line) and, when it passes, its song names the scan and the hunt runs as usual. The hunt then
+# scores the row again under every crown gate (CX.verify_pick); this only replaces "busy".
+# SoundCloud and Dailymotion rows only: a YouTube row needs the scan's cookie budget.
+CORR_RESCUE = os.environ.get("CRATE_CORR_RESCUE", "1").strip().lower() not in ("0", "false", "off", "no")
+CORR_RESCUE_FP = 0.638
+
+
+def _corr_rescue(corr, src, key=None):
+    """-> {"song", "artist", "core", "fp", "at"} when the correction verifies on the clip, else
+    None. Never raises; the temp files go with the call (RETENTION)."""
+    t0 = time.time()
+    out = {"ok": False}
+    try:
+        if not (CORR_RESCUE and corr and corr.get("song") and src and src.get("audio")):
+            return None
+        u = corr.get("right_url") or ""
+        if "youtube.com" in u or "youtu.be" in u:
+            out["why"] = "youtube"
+            return None
+        import shutil
+        import verify as _verify
+        tmp = tempfile.mkdtemp(prefix="cr_", dir=src.get("tmp") or None)
+        try:
+            tries = [None]
+            if corr.get("at") is not None:
+                a = float(corr["at"])
+                tries = [a, max(0.0, a - 3.0), a + 3.0]
+            best = None
+            for i, at in enumerate(tries):
+                dst = os.path.join(tmp, "r%d.wav" % i)
+                got = (E.dl_clip(u, dst, seconds=20, timeout=12) if at is None
+                       else E.dl_section(u, dst, at, seconds=20, timeout=12))
+                if not got:
+                    continue
+                v = _verify.verify(src["audio"], got, 20)
+                c, f = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
+                if best is None or (c, f) > (best[0], best[1]):
+                    best = (c, f, at)
+                if c >= E.CORE_EDIT and f >= CORR_RESCUE_FP:
+                    break
+            if best is None:
+                out["why"] = "no download"
+                return None
+            out.update(core=round(best[0], 4), fp=round(best[1], 4), at=best[2])
+            if best[0] < E.CORE_EDIT or best[1] < CORR_RESCUE_FP:
+                out["why"] = "did not verify"
+                return None
+            out["ok"] = True
+            return {"song": corr["song"], "artist": corr.get("artist") or "",
+                    "core": best[0], "fp": best[1], "at": best[2]}
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    except Exception as ex:
+        out["why"] = "error %s" % type(ex).__name__
+        return None
+    finally:
+        try:
+            E.tlog("corr_rescue", time.time() - t0, url=(key or "")[:120],
+                   right=((corr or {}).get("right_url") or "")[:120], **out)
+        except Exception:
+            pass
 
 
 def _corr_song_keeps_proven(res, song):
