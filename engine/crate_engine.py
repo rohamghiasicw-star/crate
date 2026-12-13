@@ -8620,6 +8620,166 @@ class _TargetSearch(object):
         return out, per, waited
 
 
+# ---- THE TEMPO LANE (CRATE_TEMPO_LANE, wave 3, 2026-12-13) -----------------------------------
+# Live 12-07..12-13, 46 hunts (42 reels) ended "closest upload, not crowned (tempo)": the audio
+# tied an upload to the recording (core 1.000) and the tempo gate refused it, every one 4.8-33.5%
+# off the clip. The upload at the clip's own speed was simply never searched for: the main
+# queries ask "<song> slowed" once, and the editor who made the tied upload, or the next edit of
+# its remix, sits further down. When the pool would end that way (a tied row, nothing within the
+# gate's tolerance), one more lane searches the direction the measured speed implies ("slowed",
+# "sped up"; "super slowed" when the tied upload is itself slowed and the clip is slower still),
+# the tied upload's remix words and its uploader's name, downloads the top TEMPO_LANE_DL rows on
+# its own _RecallLane and joins them like the recall lane: ordinary scored rows, every crown gate
+# unchanged (the tempo gate included). Bounded by TEMPO_LANE_WAIT and the scan's deadline.
+TEMPO_LANE = _speed_flag("CRATE_TEMPO_LANE", True)
+TEMPO_LANE_DL = 4
+TEMPO_LANE_WAIT = float(os.environ.get("CRATE_TEMPO_LANE_WAIT", 18.0))
+TEMPO_SEARCH_WAIT = 6.0
+TEMPO_LANE_OFF = 0.045        # the tied row is at least this far off (|v - 1|)
+TEMPO_LANE_TOL = 0.06         # |log2 v| = server _TEMPO_TOL: a row inside it can still be crowned
+TEMPO_LANE_FP = 0.638         # "tied": raw fp at or above every same-speed right pair's minimum
+_TEMPO_SLOW = re.compile(r"\b(slowed|slow|daycore)\b", re.I)
+_TEMPO_FAST = re.compile(r"\b(sped|speed ?up|nightcore)\b", re.I)
+_TEMPO_DROP = set("""slowed slow sped speed up super ultra perfectly perfection to nightcore daycore
+tiktok tik tok version ver audio official lyrics lyric video visualizer prod produced by ft feat
+featuring x vs and the best part looped loop edit edits remastered hq hd new full original
+mp3 free download clip""".split()) | _TGT_STOP
+
+
+def _tempo_v(c):
+    v = c.get("vspeed_locked") if c.get("vspeed_locked") is not None else c.get("vspeed")
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
+def tempo_lane_plan(cands, base_title, base_artist=None, known_dir=None):
+    """-> None, or {tied, v, dir, words, queries} when the pool would end "closest upload, not
+    crowned (tempo)": some scored row ties the recording (core >= CORE_SAME, raw fp >=
+    TEMPO_LANE_FP, every song word in its title), the best tied row is TEMPO_LANE_OFF or more off
+    the clip, and no row at CORE_EDIT sits inside the tempo gate. Zero network."""
+    core_title = re.sub(r"[\(\[].*?[\)\]]", "", base_title or "").strip()
+    want = {t for t in re.findall(r"[a-z0-9]+", fold_name(core_title).lower())
+            if len(t) >= 2 and t not in ORIGINAL_WORDS and not EDIT_WORDS.search(t)}
+    if not want:
+        return None
+    scored = [c for c in cands or [] if (c.get("path") or c.get("_done"))
+              and c.get("core") is not None]
+    for c in scored:
+        v = _tempo_v(c)
+        if (c.get("core") or 0) >= CORE_EDIT and v and abs(float(np.log2(v))) <= TEMPO_LANE_TOL:
+            return None
+    tied = [c for c in scored if (c.get("core") or 0) >= CORE_SAME
+            and float(c.get("fp") or 0) >= TEMPO_LANE_FP and _tempo_v(c)
+            and _tgt_has(c.get("title"), want) == want]
+    if not tied:
+        return None
+    t = max(tied, key=lambda c: (float(c.get("fp") or 0), float(c.get("core") or 0)))
+    v = _tempo_v(t)
+    if abs(v - 1.0) < TEMPO_LANE_OFF:
+        return None
+    title = t.get("title") or ""
+    t_slow, t_fast = bool(_TEMPO_SLOW.search(title)), bool(_TEMPO_FAST.search(title))
+    if v < 1.0:                         # the clip plays slower than this upload
+        d = "super slowed" if t_slow else ("" if t_fast else "slowed")
+    else:                               # faster than this upload
+        d = "" if t_slow else "sped up"
+    if not d:
+        # a slowed upload the clip plays faster than (or a sped one it plays slower than) is a
+        # lighter edit of the same direction, or the original: the clip's own phase-1 direction
+        d = (known_dir or "").strip().lower() or ("slowed" if t_slow else "sped up")
+    skip = set(want) | _TEMPO_DROP | set(re.findall(r"[a-z0-9]+", fold_name(
+        (base_artist or "") + " " + (t.get("uploader") or "")).lower()))
+    words = []
+    for w in re.findall(r"[a-z0-9]+", fold_name(title.replace("×", " x ")).lower()):
+        if len(w) >= 3 and w not in skip and w not in words and not w.isdigit():
+            words.append(w)
+    words = words[:3]
+    qs = []
+    q1 = " ".join([core_title] + words + [d]).strip()
+    qs.append(q1)
+    up = (t.get("uploader") or "").strip()
+    if up and len(up) >= 3:
+        qs.append(" ".join([up, core_title, d]).strip())
+    if words:
+        qs.append(" ".join([core_title, d]).strip())
+    seen, out = set(), []
+    for q in qs:
+        k = q.lower()
+        if k not in seen:
+            seen.add(k)
+            out.append(q)
+    return {"tied": t, "v": round(v, 4), "dir": d, "words": words, "queries": out, "want": want}
+
+
+_TEMPO_MASH = re.compile(r"\s(?:x|×|vs\.?)\s|\bmashup\b", re.I)
+
+
+def tempo_rows(found, pool, want, dir_word, cap=TEMPO_LANE_DL, tied_title=None):
+    """The lane's picks from `found` = [(row, qi, rank)] (qi = query index, rank = place in its
+    own search; SoundCloud short-filter first) -> rows. A row must carry every song word; a row
+    the hunt already scored is left alone; the direction word in the title goes first, then the
+    query order, then search rank. A mashup title ("A x B") goes after the rest unless the tied
+    upload is a mashup too."""
+    have = {_mash_url(c.get("url")): c for c in (pool or [])}
+    tmash = bool(_TEMPO_MASH.search(tied_title or ""))
+    dtoks = set(re.findall(r"[a-z]+", (dir_word or "").lower())) - {"up"}
+    best = {}
+    for c, qi, rank in found or []:
+        u = _mash_url(c.get("url"))
+        if not u:
+            continue
+        t = c.get("title") or ""
+        if (_dur_s(c) < MASHUP_MIN_SECS or _is_compilation(c) or _MIXY.search(fold_name(t))
+                or OTHER_RENDITION.search(fold_name(t)) or _tgt_has(t, want) != set(want)):
+            continue
+        p = have.get(u)
+        if p is not None and (p.get("_done") or p.get("path") or p.get("fast_carry")):
+            continue
+        key = (0 if (dtoks and _tgt_has(t, dtoks) == dtoks) else 1,
+               0 if bool(_TEMPO_MASH.search(t)) == tmash else 1, qi, rank)
+        if u not in best or key < best[u][0]:
+            best[u] = (key, c, p)
+    out = []
+    for key, c, p in sorted(best.values(), key=lambda x: x[0])[:max(0, int(cap))]:
+        row = p if p is not None else dict(c, tempo_new=True)
+        row["recall_why"] = "tempo"
+        row["tempo_lane"] = True
+        out.append(row)
+    return out
+
+
+def tempo_search(queries, wait=TEMPO_SEARCH_WAIT):
+    """SoundCloud (short filter, then plain) for every query, YouTube for the first; -> (found,
+    per). Never waits past `wait`; its own executor, shut down with wait=False."""
+    jobs = []
+    for qi, q in enumerate(queries):
+        jobs.append((qi, q, 0, _sc_api_search_short))
+        jobs.append((qi, q, 1, _sc_api_search))
+        if qi == 0:
+            jobs.append((qi, q, 2, lambda x: _run_search(("ytsearch8:", "youtube", x)) or []))
+    ex = ThreadPoolExecutor(max_workers=max(1, len(jobs)), thread_name_prefix="tempo")
+    futs = [(j, ex.submit(j[3], j[1])) for j in jobs]
+    ex.shutdown(wait=False)
+    _cf_wait([f for _j, f in futs], timeout=wait)
+    found, per = [], []
+    for (qi, q, tag, _fn), f in futs:
+        if not f.done():
+            per.append([qi, tag, None])
+            continue
+        try:
+            r = f.result() or []
+        except Exception as e:
+            per.append([qi, tag, type(e).__name__])
+            continue
+        per.append([qi, tag, len(r)])
+        found += [(dict(x, query=q), qi, tag * 1000 + (x.get("mashup_rank") or i + 1))
+                  for i, x in enumerate(r)]
+    return found, per
+
+
 def eq_aligned(clip_audio, cand_path, speed, lag, clip_secs=20, xc=None):
     """verify()'s two EQ legs (bass_delta on the speed-matched upload, slope_delta on the raw
     one) read on the ALIGNED window: the clip's first `clip_secs` against the stretch of the
@@ -14488,6 +14648,58 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                    _hb)
         if _sims:
             result["similar_edits"] = _sims
+    # ---- CRATE_TEMPO_LANE (wave 3): the pool would end "closest upload, not crowned (tempo)" ----
+    if TEMPO_LANE and base_title:
+        _tp_t0 = time.time()
+        _tp_lane = None
+        try:                            # NEVER FATAL: no lane = the ranking exactly as without it
+            _tp = tempo_lane_plan(cands, base_title, base_artist, known_dir)
+            _tp_wait = TEMPO_LANE_WAIT
+            if _hb is not None and getattr(_hb, "deadline", None):
+                _tp_wait = min(_tp_wait, _hb.deadline - time.time())
+            if _tp is not None and (_hb is None or not _hb.dead) and _tp_wait >= 6.0:
+                _tp_found, _tp_per = tempo_search(_tp["queries"],
+                                                  wait=min(TEMPO_SEARCH_WAIT, _tp_wait / 2.0))
+                _tp_rows = tempo_rows(_tp_found, cands, _tp["want"], _tp["dir"],
+                                      tied_title=_tp["tied"].get("title"))
+                _tp_took = []
+                if _tp_rows:
+                    _tp_lane = _RecallLane(clip_audio, clip_ctx, tmp, _hb, prefix="tp")
+                    if _closers is not None:
+                        _closers.append(_tp_lane)
+                    _tp_lane.start(_tp_rows)
+                    _tp_left = max(0.0, _tp_wait - (time.time() - _tp_t0))
+                    _tp_futs = [f for _c, f in list(_tp_lane.jobs)]
+                    if _tp_futs and _tp_left > 0:
+                        concurrent.futures.wait(_tp_futs, timeout=_tp_left)
+                    for c, r in _tp_lane.finished():
+                        if c.get("_done") or c.get("path"):
+                            continue
+                        c.update(r)
+                        c["_done"] = True
+                        if c.get("tempo_new") and not any(c is x for x in cands):
+                            _term_hits([c])
+                            cands.append(c)
+                        _tp_took.append(c)
+                    _tp_lane.close()
+                tlog("tempo_lane", time.time() - _tp_t0, v=_tp["v"], dir=_tp["dir"],
+                     words=_tp["words"], queries=_tp["queries"], per=_tp_per,
+                     tied=[(_tp["tied"].get("title") or "")[:60], _tp["tied"].get("fp"),
+                           _tp["tied"].get("uploader")],
+                     wait=round(_tp_wait, 1), took=len(_tp_took),
+                     rows=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120],
+                            c.get("core") if c.get("recall_lane") else None,
+                            c.get("fp") if c.get("recall_lane") else None,
+                            _tempo_v(c) if c.get("recall_lane") else None,
+                            (_tp_lane.info.get(c.get("url")) if _tp_lane else None)]
+                           for c in _tp_rows])
+            elif _tp is not None:
+                tlog("tempo_lane", 0.0, v=_tp["v"], dir=_tp["dir"], skipped="no_time",
+                     wait=round(_tp_wait, 1))
+        except Exception as e:
+            tlog("tempo_lane", time.time() - _tp_t0, error=type(e).__name__)
+            if _tp_lane is not None:
+                _tp_lane.close()
     # ---- which upload IS the exact audio in the clip ----
     # Driven by verify()'s BASS-INDEPENDENT same-recording evidence (`core` = chromaprint
     # + EQ-invariant arrangement match), NOT the bass-penalised score. Platforms
