@@ -9859,6 +9859,109 @@ def _sc_hls_to_wav(e, dst, seconds, budget, t0):
     return dst
 
 
+# CRATE_SC_HLS_SECTION (wave 2, 2026-12-13). _dl_direct_section read a SoundCloud section as a
+# byte range of the progressive mp3, and _sc_media_url raises _ScNoProgressive on ~96% of uploads
+# now, so live 12-07..12-13 lost 592 of 618 section prefetches (direct_only: no yt-dlp fallback)
+# and 27 of 34 fp-floor re-reads (_floor_align). This reads the same HLS rendition the head
+# helper reads, only the segments that cover [start, start + seconds], and cuts there. Many
+# uploads carry no aac_160k at all (aac_96k + abr_sq only, 2 of 2 checked 2026-12-13), and
+# yt-dlp's bestaudio takes aac_96k there, so this takes it too.
+SC_HLS_SECTION = _speed_flag("CRATE_SC_HLS_SECTION", True)
+SC_HLS_SECTION_PRESETS = ("aac_160k", "aac_96k")
+
+
+def _hls_pick_segments(text, start, seconds):
+    """-> (segment uris, start time of the first, init uri or None, total length) for the
+    segments of a VOD media playlist that cover [start, start + seconds]. Pure: no network."""
+    lines = text.splitlines()
+    init = re.search(r'#EXT-X-MAP:URI="([^"]+)"', text)
+    out, t, first, end = [], 0.0, None, start + seconds
+    for i, ln in enumerate(lines):
+        if ln.startswith("#EXTINF:") and i + 1 < len(lines):
+            d = float(ln[8:].split(",")[0] or 0)
+            if t + d > start and t < end + 0.5:
+                if first is None:
+                    first = t
+                out.append(lines[i + 1].strip())
+            t += d
+    return out, first, (init.group(1) if init else None), t
+
+
+def _sc_hls_section(e, dst, start, seconds, budget, t0, mono=True, rate=None):
+    """`seconds` of a SoundCloud upload from `start` s, read off its HLS rendition. `e` is the
+    _ScNoProgressive the resolve raised. Raises _SectionPastEnd when the stream ends before
+    start + 8 s (a Go+ 30 s preview), RuntimeError on anything else (caller falls back)."""
+    def left():
+        r = budget - (time.time() - t0)
+        if r < 0.8:
+            raise RuntimeError("hls ate the budget")
+        return r
+    j, cid = e.j, e.cid
+    trans = [t for t in ((j.get("media") or {}).get("transcodings") or [])
+             if (t.get("format") or {}).get("protocol") == "hls" and t.get("url")]
+    pick = None
+    for p in SC_HLS_SECTION_PRESETS:
+        pick = next((t for t in trans if t.get("preset") == p), None)
+        if pick:
+            break
+    if pick is None:
+        raise RuntimeError("no aac hls")
+    dur = float(j.get("duration") or 0) / 1000.0
+    if dur and not pick.get("snipped") and start + 8 > dur:
+        raise _SectionPastEnd("section past the end (%.0f s streamable)" % dur)
+    q = "?client_id=" + cid
+    if j.get("track_authorization"):
+        q += "&track_authorization=" + urllib.parse.quote(str(j["track_authorization"]), safe="")
+    m3u = json.loads(_cffi_get(pick["url"] + q, timeout=left()).text)["url"]
+    import curl_cffi.requests as creq
+    pl = creq.get(m3u, impersonate="chrome", timeout=left())
+    if pl.status_code != 200 or "#EXTM3U" not in (pl.text or "")[:64]:
+        raise RuntimeError("m3u8 %s" % pl.status_code)
+    if any(ln.startswith("#EXT-X-KEY") and "METHOD=NONE" not in ln
+           for ln in pl.text.splitlines()):
+        raise RuntimeError("encrypted hls")
+    segs, first, init, total = _hls_pick_segments(pl.text, start, seconds)
+    if not segs or total < start + 8:
+        raise _SectionPastEnd("section past the end (%.0f s in the playlist)" % total)
+    urls = ([urllib.parse.urljoin(m3u, init)] if init else []) + \
+        [urllib.parse.urljoin(m3u, s) for s in segs]
+    ex = ThreadPoolExecutor(max_workers=len(urls))     # not `with`: a deadline must not re-block
+    try:
+        futs = [ex.submit(creq.get, u, impersonate="chrome", timeout=left()) for u in urls]
+        parts = [f.result(timeout=left()) for f in futs]
+    finally:
+        ex.shutdown(wait=False)
+    for r in parts:
+        if r.status_code != 200 or not r.content:
+            raise RuntimeError("segment %s" % r.status_code)
+    raw = dst + ".hls.mp4"
+    try:
+        with open(raw, "wb") as f:
+            for r in parts:
+                f.write(r.content)
+        # fragments keep their own timestamps (tfdt), and an input -ss is relative to the
+        # stream's start, so the offset is measured from the first fetched segment.
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", "%.3f" % max(0.0, start - first),
+               "-i", raw, "-t", "%.3f" % float(seconds), "-vn"]
+        if mono:
+            cmd += ["-ac", "1"]
+        if rate:
+            cmd += ["-ar", str(int(rate))]
+        subprocess.run(cmd + [dst], capture_output=True, timeout=left(), check=True)
+    finally:
+        try:
+            os.remove(raw)                     # RETENTION: only the wav the caller asked for
+        except OSError:
+            pass
+    if not os.path.exists(dst) or os.path.getsize(dst) < 20_000:
+        raise RuntimeError("decode too small")
+    got = duration_of(dst) or 0
+    want = min(seconds, total - start)
+    if got < max(8.0, want * 0.85):
+        raise RuntimeError("short decode %.1fs" % got)
+    return dst
+
+
 def _range_to_wav(media_url, dst, kbps, seconds, budget):
     """Range-pull roughly `seconds` worth of bytes, decode to wav, verify the LENGTH.
 
@@ -10153,6 +10256,11 @@ SEEK_FP_OK = float(os.environ.get("CRATE_SEEK_FP_OK", 0.638))
 SEEK_FP_GAIN = 0.02
 SEEK_MAX_FETCH = int(os.environ.get("CRATE_SEEK_MAX", 12))
 SEEK_FETCH_TIMEOUT = float(os.environ.get("CRATE_SEEK_FETCH_TIMEOUT", 10.0))
+# CRATE_SEEK_FREE_FAILED (wave 2, 2026-12-13): a section fetch that comes back with nothing
+# (HLS-only upload before CRATE_SC_HLS_SECTION, a timeout, a dead link) gives its slot back, so
+# SEEK_MAX_FETCH counts sections that were actually read. Live 12-07..12-13: 592 of 618 section
+# prefetches failed and still spent the cap.
+SEEK_FREE_FAILED = _speed_flag("CRATE_SEEK_FREE_FAILED", True)
 SEEK_SPAN = 56.0                        # seconds per section fetch at most (~900 KB at 128 kbps)
 SEEK_CLIP_WIN = (-2.0, -5.0, 1.0)       # clip offsets vs the song's start in the clip
 SEEK_EARLY_FP = 0.80                    # a window this aligned ends the section's search
@@ -10374,7 +10482,19 @@ def _dl_direct_section(url, dst, start, seconds, budget):
     t0 = time.time()
     is_yt = "youtube.com" in url or "youtu.be" in url
     if "soundcloud.com" in url:
-        media, kbps, dur = _sc_media_url(track_url=url)
+        try:
+            media, kbps, dur = _sc_media_url(track_url=url)
+        except _ScNoProgressive as e:
+            if not SC_HLS_SECTION:
+                raise
+            try:
+                return _sc_hls_section(e, dst, start, seconds, budget, t0)
+            except Exception:
+                try:
+                    os.remove(dst)             # a partial wav must not read as a download
+                except OSError:
+                    pass
+                raise
         if dur and start + 8 > dur:
             raise _SectionPastEnd("section past the end (%.0f s streamable)" % dur)
         bps = int((kbps or 128) * 125)
@@ -10507,6 +10627,7 @@ class _SeekRun(object):
         self.slid_adopted = 0
         self.settled = False        # SLIDE: a committed head settled the clip (recall_settles)
         self.fetches = 0
+        self.fetch_failed = 0      # SEEK_FREE_FAILED: fetches that read nothing (slot given back)
         self.tried = 0
         self.adopted = 0
         self.prefetched = 0
@@ -10590,7 +10711,24 @@ class _SeekRun(object):
             self.prefetched += 1
             pre["fut"] = self._ex.submit(dl_section, c["url"], pre["sec"], sp["st"], sp["span"],
                                          SEEK_FETCH_TIMEOUT, bud, True)
+        if SEEK_FREE_FAILED:
+            pre["fut"].add_done_callback(self._free_if_failed)
         return pre
+
+    def _free_if_failed(self, fut):
+        """SEEK_FREE_FAILED: a fetch that read nothing gives its slot back."""
+        try:
+            ok = fut.result() is not None
+        except Exception:
+            ok = False
+        if not ok:
+            self._give_back()
+
+    def _give_back(self):
+        with self.lock:
+            if self.fetches > 0:
+                self.fetches -= 1
+            self.fetch_failed += 1
 
     def drop_pre(self, pre):
         """A prefetch nobody will read (the head already matched, or the row went away):
@@ -10780,6 +10918,8 @@ class _SeekRun(object):
                     got = dl_section(c["url"], sec, st, span, timeout=SEEK_FETCH_TIMEOUT,
                                      abort=bud)
                     info["fetch"] = round(time.time() - _tf, 3)
+                    if not got and SEEK_FREE_FAILED:
+                        self._give_back()
                 if not got or (bud is not None and bud.dead):
                     info["skip"] = "slow" if info.get("slow") else "fetch"
                     return out
@@ -12769,6 +12909,7 @@ async def find_edit(*args, **kwargs):
         if _SEEK_TLS.run is not None:
             _SEEK_TLS.run.close()
             tlog("seek_summary", 0.0, tried=_SEEK_TLS.run.tried, fetches=_SEEK_TLS.run.fetches,
+                 fetch_failed=_SEEK_TLS.run.fetch_failed,
                  adopted=_SEEK_TLS.run.adopted, prefetched=_SEEK_TLS.run.prefetched,
                  wasted=_SEEK_TLS.run.wasted, deferred=_SEEK_TLS.run.deferred,
                  slow=_SEEK_TLS.run.slow, reserve_used=_SEEK_TLS.run.reserve_used,

@@ -4753,21 +4753,32 @@ def _floor_align(clip_audio, cand, tmpdir):
         full = os.path.join(fd, "full.wav")
         # the whole upload (to _FA_SECS), not the 20 s head: _range_to_wav caps at 2 MB
         # and rejects a decode shorter than asked, so pull the byte range here.
-        media, kbps, _dur = E._sc_media_url(track_url=url)
-        want = int((kbps or 128) * 1000 / 8 * (_FA_SECS + 4))
-        want = max(400_000, min(want, 6_500_000))
-        import curl_cffi.requests as creq
-        rr = creq.get(media, headers={"Range": "bytes=0-%d" % (want - 1)},
-                      impersonate="chrome", timeout=10)
-        if rr.status_code not in (200, 206) or len(rr.content) < 20_000:
-            return None
-        part = full + ".part"
-        with open(part, "wb") as f:
-            f.write(rr.content)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", str(_FA_SECS), "-i", part,
-                        "-vn", "-ac", "1", "-ar", "44100", full], capture_output=True,
-                       timeout=30, check=False)
-        os.remove(part)
+        try:
+            media, kbps, _dur = E._sc_media_url(track_url=url)
+        except E._ScNoProgressive as _np:
+            # CRATE_SC_HLS_SECTION: an HLS-only upload (27 of 34 re-reads raised here,
+            # live 12-07..12-13) is read off its HLS rendition, 0 to _FA_SECS (or its end)
+            if not getattr(E, "SC_HLS_SECTION", False):
+                raise
+            _d = float((_np.j or {}).get("duration") or 0) / 1000.0
+            _n = min(_FA_SECS, _d - 0.5) if _d else _FA_SECS
+            E._sc_hls_section(_np, full, 0.0, _n, 12.0, time.time(), mono=True, rate=44100)
+            media = None
+        if media is not None:
+            want = int((kbps or 128) * 1000 / 8 * (_FA_SECS + 4))
+            want = max(400_000, min(want, 6_500_000))
+            import curl_cffi.requests as creq
+            rr = creq.get(media, headers={"Range": "bytes=0-%d" % (want - 1)},
+                          impersonate="chrome", timeout=10)
+            if rr.status_code not in (200, 206) or len(rr.content) < 20_000:
+                return None
+            part = full + ".part"
+            with open(part, "wb") as f:
+                f.write(rr.content)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", str(_FA_SECS), "-i", part,
+                            "-vn", "-ac", "1", "-ar", "44100", full], capture_output=True,
+                           timeout=30, check=False)
+            os.remove(part)
         if (E.duration_of(full) or 0) < 25:
             return None
         import verify as V
