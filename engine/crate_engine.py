@@ -672,6 +672,30 @@ def _is_yt_row(c):
     return (c or {}).get("source") == "youtube" or "youtube.com" in u or "youtu.be" in u
 
 
+# CORR_YT_HEAD (2026-12-12, CRATE_CORR_YT_HEAD, default ON). A YouTube correction row with a
+# section (corrections.py --at) downloads its head long enough to hold that section, and the
+# section is cut out of the head instead of fetched again. On the server YouTube answers only the
+# cookie route, and dl_clip spends the row's one cookie slot on the head: the section fetch after
+# it (dl_section, then a plain dl_clip) hits the bot wall every time, so the section was never
+# read and the correction was refused on its head (Konnor's alexaaronlab reel Dg0LJLzBX8N: head
+# core 0.37, section at 24 s core 1.000 fp 0.958). Measured on the droplet: a 54 s cookie
+# download lands in 9.8 s, inside YT_CKF_TIMEOUT. The head score is unchanged (verify() decodes
+# 20 s). SoundCloud and Dailymotion rows keep today's two fetches. 0 = today's path.
+CORR_YT_HEAD = os.environ.get("CRATE_CORR_YT_HEAD", "1") != "0"
+CORR_YT_HEAD_MAX = 120            # past this the long head risks its own timeout: today's path
+
+
+def _corr_yt_head_s(c):
+    """Seconds of head a YouTube correction row with a section should download, or None."""
+    if not CORR_YT_HEAD or not (c or {}).get("correction") or not _is_yt_row(c):
+        return None
+    try:
+        need = int(float(c["corr_at"]) + 6.0 + 20.0 + 1.0)   # the farthest try (+6 s) and 20 s
+    except (KeyError, TypeError, ValueError):
+        return None
+    return need if 20 < need <= CORR_YT_HEAD_MAX else None
+
+
 # YOUTUBE COOKIE FILE (server, 2026-09-30; ~/addify-harness/server/YOUTUBE.md). OFF unless
 # CRATE_YT_COOKIES_FILE names a file (the server's engine.env: /etc/addify/yt-cookies.txt).
 # YouTube walls the droplet's IP the way it walls the Mac: every player client answers "Sign in
@@ -7192,6 +7216,9 @@ def comment_candidates(links):
             out[-1]["correction"] = True     # CORRECTIONS 2026-09-29 (server.py decides it)
             if L.get("at") is not None:
                 out[-1]["corr_at"] = float(L["at"])   # SECTION 2026-12-05
+                _hs = _corr_yt_head_s(out[-1])
+                if _hs:
+                    out[-1]["dl_seconds"] = _hs       # CORR_YT_HEAD 2026-12-12
     return out
 
 
@@ -7253,6 +7280,8 @@ def _comment_extra(comment_cands, cands, head, want=3):
             hit["correction"] = True          # CORRECTIONS 2026-09-29
             if c.get("corr_at") is not None:
                 hit["corr_at"] = c["corr_at"]   # SECTION 2026-12-05
+                if c.get("dl_seconds") and not hit.get("_done"):
+                    hit["dl_seconds"] = c["dl_seconds"]   # CORR_YT_HEAD 2026-12-12
         if id(hit) not in in_head:
             out.append(hit)
     # a correction link always keeps its slot (CORRECTIONS 2026-09-29); every other row
@@ -11756,6 +11785,12 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         # is tried at +0, -3, +3, -6, +6 s (one 20 s download each), stopping at the first that verifies.
         if c.get("correction") and c.get("corr_at") is not None and float(v.get("core") or 0) < CORE_KEEP:
             _best, _long = None, None
+            # CORR_YT_HEAD: the head already holds the section, so it is cut from there (and the
+            # head file is left for the tmp sweep, never removed below: rows still read it)
+            _headlong = got if (c.get("dl_seconds") and _corr_yt_head_s(c)
+                                and got and os.path.exists(got)) else None
+            if _headlong:
+                _long = _headlong
             for _k, _d in enumerate((0.0, -3.0, 3.0, -6.0, 6.0)):
                 _at = max(0.0, float(c["corr_at"]) + _d)
                 _sec = os.path.join(tmp, "c%d_at%d.wav" % (start + i, _k))
@@ -11787,12 +11822,13 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                     _best = (_at, _sv, _sp)
                 if _best is not None and float(_best[1].get("core") or 0) >= CORE_KEEP:
                     break
-            if _long:
+            if _long and _long is not _headlong:
                 try:
                     os.remove(_long)            # RETENTION: the long pull goes the moment it is cut
                 except Exception:
                     pass
             tlog("corr_section", 0.0, url=c.get("url"), at=c.get("corr_at"), tried=_k + 1, long=bool(_long),
+                 from_head=bool(_headlong),
                  used=(_best or (None,))[0], core_head=v.get("core"),
                  core_at=(_best[1].get("core") if _best else None), fp_at=(_best[1].get("fp") if _best else None))
             if _best is not None and float(_best[1].get("core") or 0) > float(v.get("core") or 0):
