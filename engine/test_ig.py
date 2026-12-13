@@ -85,8 +85,10 @@ class FakeSession:
 class FakeCR:
     def __init__(self, sessions):
         self.sessions = list(sessions)
+        self.made = []                     # the proxies each Session() was opened with
 
-    def Session(self, impersonate=None):
+    def Session(self, impersonate=None, proxies=None):
+        self.made.append((proxies or {}).get("https"))
         return self.sessions.pop(0)
 
 
@@ -95,9 +97,13 @@ class IGTests(unittest.TestCase):
         self._cr, self._have = getattr(ig, "_cr", None), ig.HAVE_CFFI
         self._env = os.environ.pop("IG_LOCAL_SESSION", None)
         ig.HAVE_CFFI = True
+        # relay fallback off by default here (no relays, no direct retry); RelayTests turn it on
+        self._relay = (ig.IG_RELAY_ON, ig.IG_RELAYS, ig.IG_DIRECT_RETRY_S, ig._tlog)
+        ig.IG_RELAYS, ig.IG_DIRECT_RETRY_S = [], 0
 
     def tearDown(self):
         ig._cr, ig.HAVE_CFFI = self._cr, self._have
+        ig.IG_RELAY_ON, ig.IG_RELAYS, ig.IG_DIRECT_RETRY_S, ig._tlog = self._relay
         if self._env is not None:
             os.environ["IG_LOCAL_SESSION"] = self._env
 
@@ -246,6 +252,133 @@ class IGTests(unittest.TestCase):
         # crate.html's error card keys off these substrings
         self.assertIn("photo post", ig._why_unreadable("X", "photo", None))
         self.assertIn("did not answer", ig._why_unreadable("X", "fail", None))
+
+
+def failing():
+    """A session on a throttled IP: embed answers 429, GraphQL answers the HTML shell."""
+    return FakeSession({"embed": Resp(429, "Please wait a few minutes"),
+                        "graphql": Resp(200, "<!DOCTYPE html>", None)})
+
+
+def reading():
+    return FakeSession({"embed": Resp(200, embed_html(SM_VIDEO))})
+
+
+class RelayTests(IGTests):
+    """RELAY FALLBACK (2026-12-13): a "fail" from this IP retries through the relays. Inherits
+    every IGTests case on purpose: they must all still hold with five relays configured."""
+    RELAYS = ["http://r%d:8888" % i for i in range(5)]
+
+    def setUp(self):
+        super().setUp()
+        ig.IG_RELAY_ON, ig.IG_RELAYS, ig.IG_DIRECT_RETRY_S = True, list(self.RELAYS), 0.01
+        ig._relay_next[0] = 0
+        self.rows = []
+        ig._tlog = lambda stage, secs, **kw: self.rows.append(dict(kw, stage=stage))
+
+    def direct_fail(self):
+        # the direct attempt: one session plus its fresh-identity retry (home page, GraphQL)
+        s2 = FakeSession({"home": Resp(200, '<script id="__eqmc">{"l":"FRESH"}</script>'),
+                          "graphql": Resp(200, "<!DOCTYPE html>", None)})
+        return [failing(), s2]
+
+    def route(self):
+        rows = [r for r in self.rows if r["stage"] == "ig_route"]
+        self.assertEqual(len(rows), 1)
+        return rows[0]
+
+    def test_direct_success_never_touches_a_relay(self):
+        self.run_fetch(reading())
+        self.assertEqual(ig._cr.made, [None])
+        self.assertEqual(self.route()["route"], "direct")
+        self.assertEqual(self.route()["relay_tries"], 0)
+
+    def test_first_relay_reads_the_reel(self):
+        r = self.run_fetch(*(self.direct_fail() + [reading()]))
+        self.assertEqual(r["video_url"], "https://cdn/v.mp4")
+        self.assertEqual(r["music"]["title"], "Song")             # naming from the relay's embed
+        self.assertEqual(ig._cr.made, [None, None, "http://r0:8888"])
+        row = self.route()
+        self.assertEqual((row["route"], row["relay_tries"], row["relay"]), ("relay", 1, 0))
+
+    def test_relay_copyright_blocked_uses_graphql_through_the_relay(self):
+        rs = FakeSession({"embed": Resp(200, embed_html(SM_BLOCKED, blocked=True)),
+                          "graphql": Resp(200, "", gql(PRODUCT_REEL))})
+        r = self.run_fetch(*(self.direct_fail() + [rs]))
+        self.assertEqual(r["via"], "graphql")
+        self.assertEqual(rs.calls, ["embed", "graphql"])            # one try, no fresh identity
+        self.assertEqual(self.route()["route"], "relay")
+
+    def test_second_relay_after_the_first_fails(self):
+        r = self.run_fetch(*(self.direct_fail() + [failing(), reading()]))
+        self.assertEqual(r["video_url"], "https://cdn/v.mp4")
+        self.assertEqual(ig._cr.made[2:], ["http://r0:8888", "http://r1:8888"])
+        self.assertEqual(self.route()["relay_tries"], 2)
+
+    def test_at_most_three_relays_then_one_direct_retry(self):
+        r = self.run_fetch(*(self.direct_fail() + [failing(), failing(), failing(), reading()]))
+        self.assertEqual(r["video_url"], "https://cdn/v.mp4")
+        self.assertEqual(ig._cr.made[2:], ["http://r0:8888", "http://r1:8888", "http://r2:8888", None])
+        row = self.route()
+        self.assertEqual((row["route"], row["relay_tries"]), ("direct_retry", 3))
+
+    def test_everything_fails_says_did_not_answer(self):
+        with self.assertRaises(RuntimeError) as c:
+            self.run_fetch(*(self.direct_fail() + [failing(), failing(), failing(), failing()]))
+        self.assertIn("did not answer", str(c.exception))
+        self.assertEqual(self.route()["route"], "failed")
+
+    def test_relay_photo_answer_is_kept_and_stops_the_rotation(self):
+        rs = FakeSession({"embed": Resp(200, embed_html({"__typename": "GraphSidecar"})),
+                          "graphql": Resp(200, "", gql(PRODUCT_PHOTOS))})
+        with self.assertRaises(RuntimeError) as c:
+            self.run_fetch(*(self.direct_fail() + [rs]))
+        self.assertIn("photo post", str(c.exception))
+        self.assertEqual(len(ig._cr.made), 3)                      # no second relay, no retry
+        self.assertEqual(self.route()["route"], "relay_answer")
+
+    def test_relay_deleted_answer_asks_the_ruling_through_the_relay(self):
+        rs = FakeSession({"embed": Resp(200, "<html>no context</html>"),
+                          "graphql": Resp(200, "", gql(media=False)),
+                          "ruling": Resp(404, "", {"status": "fail"})})
+        with self.assertRaises(RuntimeError) as c:
+            self.run_fetch(*(self.direct_fail() + [rs]))
+        self.assertIn("video is unavailable", str(c.exception))
+        self.assertEqual(rs.calls, ["embed", "graphql", "ruling"])
+
+    def test_rotation_starts_where_the_last_scan_stopped(self):
+        with self.assertRaises(RuntimeError):
+            self.run_fetch(*(self.direct_fail() + [failing(), failing(), failing(), failing()]))
+        self.rows = []
+        self.run_fetch(*(self.direct_fail() + [reading()]))
+        self.assertEqual(ig._cr.made[2:], ["http://r3:8888"])
+
+    def test_flag_off_is_the_old_path(self):
+        ig.IG_RELAY_ON = False
+        with self.assertRaises(RuntimeError) as c:
+            self.run_fetch(*self.direct_fail())
+        self.assertIn("did not answer", str(c.exception))
+        self.assertEqual(ig._cr.made, [None, None])
+        self.assertEqual(self.route()["route"], "failed")
+
+    def test_no_relays_configured_still_gets_the_direct_retry(self):
+        ig.IG_RELAYS = []
+        r = self.run_fetch(*(self.direct_fail() + [reading()]))
+        self.assertEqual(r["video_url"], "https://cdn/v.mp4")
+        self.assertEqual(self.route()["route"], "direct_retry")
+
+    def test_relays_default_to_the_shazam_relays(self):
+        import subprocess
+        out = subprocess.run([sys.executable, "-c", "import ig; print(len(ig.IG_RELAYS), ig.IG_RELAY_ON)"],
+                             cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True,
+                             env=dict(os.environ, CRATE_SHAZAM_PROXIES="http://a:1, http://b:2",
+                                      CRATE_IG_PROXIES="", CRATE_IG_RELAY=""))
+        self.assertEqual(out.stdout.split(), ["2", "True"])
+        out = subprocess.run([sys.executable, "-c", "import ig; print(len(ig.IG_RELAYS), ig.IG_RELAY_ON)"],
+                             cwd=os.path.dirname(os.path.abspath(__file__)), capture_output=True, text=True,
+                             env=dict(os.environ, CRATE_SHAZAM_PROXIES="http://a:1", CRATE_IG_PROXIES="http://c:3",
+                                      CRATE_IG_RELAY="0"))
+        self.assertEqual(out.stdout.split(), ["1", "False"])
 
 
 if __name__ == "__main__":

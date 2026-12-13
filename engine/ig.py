@@ -14,7 +14,7 @@ uses (see _logged_out_reel). Still no cookies from any account.
 Falls back to the owner's local Chrome session only for private/owner-only reels
 the guest path can't see, and only with IG_LOCAL_SESSION=1.
 """
-import os, sys, json, re, sqlite3, shutil, tempfile, subprocess, urllib.request
+import os, sys, json, re, sqlite3, shutil, tempfile, subprocess, threading, time, urllib.request
 
 try:
     from curl_cffi import requests as _cr
@@ -52,7 +52,7 @@ def _extract_json_string(text, key):
     return "".join(buf)
 
 
-def _embed_page(code, sess=None):
+def _embed_page(code, sess=None, timeout=25):
     """GET the embed page. -> {"sm": shortcode_media or {}, "ctx": context or {}, "lsd": token}
     or None when the page itself did not come back (network, non-200)."""
     if not HAVE_CFFI:
@@ -60,9 +60,9 @@ def _embed_page(code, sess=None):
     url = "https://www.instagram.com/reel/%s/embed/captioned/" % code
     try:
         if sess is not None:
-            r = sess.get(url, timeout=25)
+            r = sess.get(url, timeout=timeout)
         else:
-            r = _cr.get(url, impersonate="chrome", timeout=25)
+            r = _cr.get(url, impersonate="chrome", timeout=timeout)
     except Exception:
         return None
     if r.status_code != 200:
@@ -155,7 +155,7 @@ def _home_lsd(sess):
     return m.group(1) if m else None
 
 
-def _graphql_media(code, sess, lsd):
+def _graphql_media(code, sess, lsd, timeout=None):
     """-> (state, product). state: "ok" (product = if_not_gated_logged_out), "none" (Instagram
     answered: no such media for a logged-out viewer), "gated" (media exists, logged-out view
     withheld), "fail" (no usable answer: timeout, HTML instead of JSON, rate limit)."""
@@ -171,7 +171,7 @@ def _graphql_media(code, sess, lsd):
         data["lsd"] = lsd
     try:
         r = sess.post("https://www.instagram.com/api/graphql", data=data, headers=hdr,
-                      timeout=IG_GQL_TIMEOUT)
+                      timeout=timeout or IG_GQL_TIMEOUT)
         j = r.json()
     except Exception:
         return "fail", None
@@ -225,18 +225,19 @@ def _ruling(code, sess):
     return r.status_code, msg
 
 
-def _logged_out_reel(code, page, sess):
+def _logged_out_reel(code, page, sess, retry=True, timeout=None):
     """Embed first (one request, carries the naming). If it withholds the video, the
     logged-out GraphQL query. -> (result or None, why) where why explains a None:
-    "photo", "none", "gated", "fail"."""
+    "photo", "none", "gated", "fail". retry=False skips the fresh-identity retry (a relay
+    attempt gets one try; its fresh session would leave the relay)."""
     r = _embed_reel(code, page)
     if r:
         return r, None
     if sess is None:
         return None, "fail"
     lsd = (page or {}).get("lsd")
-    state, pi = _graphql_media(code, sess, lsd)
-    if state == "fail":
+    state, pi = _graphql_media(code, sess, lsd, timeout)
+    if state == "fail" and retry:
         # one retry with a fresh guest identity + token from the home page
         try:
             sess2 = _cr.Session(impersonate="chrome")
@@ -267,6 +268,74 @@ def _logged_out_reel(code, page, sess):
             "thumbnail": sm.get("display_url") or sm.get("thumbnail_src") or img,
             "owner": user or (sm.get("owner") or {}).get("username"), "caption": cap,
             "via": "graphql"}, None
+
+
+# RELAY FALLBACK (2026-12-13, Konnor's reels Dg5V6EoIgvx / DfOQ03kpoMn / DehTIa-Igz4). Instagram
+# throttles the droplet's own IP in bursts: 13 IG scans on 12-13 died in 1.3-1.8 s with "did not
+# answer" (cluster 20:02-20:05 UTC), and the same reels read fine on embed + GraphQL from the same
+# box minutes later. When the logged-out route says "fail" from this IP, the same logged-out
+# requests go once through each of up to CRATE_IG_RELAY_TRIES relays: the Shazam relays
+# (CRATE_SHAZAM_PROXIES, tinyproxy on small droplets, open to this server only) unless
+# CRATE_IG_PROXIES names others. Round-robin across scans, short timeouts, a budget for the whole
+# relay phase. Still no login and no cookies from any account. The CDN video URL a relay gets is
+# not tied to the relay's IP (measured: 206 from the droplet directly), so the download is direct.
+# With no relay left (or none configured, the Mac) one direct retry after CRATE_IG_DIRECT_RETRY_S.
+# A relay's real answer (photo / none / gated) is kept, so the error card says why, not "busy".
+# CRATE_IG_RELAY=0 turns all of it off. tlog stage "ig_route" says which route won.
+IG_RELAY_ON = (os.environ.get("CRATE_IG_RELAY") or "1").strip().lower() not in ("0", "off", "false", "no")
+IG_RELAYS = [u.strip() for u in (os.environ.get("CRATE_IG_PROXIES")
+                                 or os.environ.get("CRATE_SHAZAM_PROXIES") or "").split(",") if u.strip()]
+IG_RELAY_TRIES = int(os.environ.get("CRATE_IG_RELAY_TRIES") or 3)
+IG_RELAY_TIMEOUT = float(os.environ.get("CRATE_IG_RELAY_TIMEOUT_S") or 4)
+IG_RELAY_BUDGET = float(os.environ.get("CRATE_IG_RELAY_BUDGET_S") or 12)
+IG_DIRECT_RETRY_S = float(os.environ.get("CRATE_IG_DIRECT_RETRY_S") or 1.5)    # 0 = no direct retry
+_RELAY_LOCK = threading.Lock()
+_relay_next = [0]
+
+
+def _relay_order(n):
+    """Indexes of the next n relays. Each call starts where the last one stopped, so back-to-back
+    failing scans do not hammer the same relay."""
+    with _RELAY_LOCK:
+        if not IG_RELAYS or n <= 0:
+            return []
+        n = min(n, len(IG_RELAYS))
+        i = _relay_next[0] % len(IG_RELAYS)
+        _relay_next[0] = i + n
+        return [(i + k) % len(IG_RELAYS) for k in range(n)]
+
+
+def _tlog(stage, secs, **kw):
+    # crate_engine owns the timing log and imports this module, so it is looked up, not imported
+    E = sys.modules.get("crate_engine")
+    if E is not None:
+        try:
+            E.tlog(stage, secs, **kw)
+        except Exception:
+            pass
+
+
+def _relay_reel(code):
+    """The logged-out route through the relays, one attempt each.
+    -> (result or None, why, tries, relay index or None, session or None)."""
+    t0, tries = time.time(), 0
+    for idx in _relay_order(IG_RELAY_TRIES):
+        if time.time() - t0 >= IG_RELAY_BUDGET:
+            break
+        tries += 1
+        px = IG_RELAYS[idx]
+        try:
+            s = _cr.Session(impersonate="chrome", proxies={"http": px, "https": px})
+        except Exception:
+            continue
+        page = _embed_page(code, s, timeout=IG_RELAY_TIMEOUT)
+        r, why = _logged_out_reel(code, page, s, retry=False, timeout=IG_RELAY_TIMEOUT)
+        if r and r.get("video_url"):
+            return r, None, tries, idx, s
+        if why != "fail":
+            # Instagram answered (photo post, no such media, gated): another IP will not change it
+            return None, why, tries, idx, s
+    return None, "fail", tries, None, None
 
 
 # --------------------------------------------------------- login (fallback)
@@ -477,8 +546,34 @@ def fetch_reel(url):
             sess = _cr.Session(impersonate="chrome")
         except Exception:
             sess = None
+    t0 = time.time()
     page = _embed_page(code, sess)
     r, why = _logged_out_reel(code, page, sess)
+    route, tries, relay = "direct", 0, None
+    if not (r and r.get("video_url")) and why == "fail" and IG_RELAY_ON and HAVE_CFFI:
+        # this IP got no usable answer: the relays, then one direct retry (RELAY FALLBACK above)
+        r2, why2, tries, relay, s2 = _relay_reel(code)
+        if r2:
+            r, why, route = r2, None, "relay"
+        elif why2 != "fail":
+            why, sess, route = why2, s2, "relay_answer"
+        elif IG_DIRECT_RETRY_S > 0:
+            time.sleep(IG_DIRECT_RETRY_S)
+            try:
+                s3 = _cr.Session(impersonate="chrome")
+                page3 = _embed_page(code, s3, timeout=IG_GQL_TIMEOUT)
+                r3, why3 = _logged_out_reel(code, page3, s3, retry=False)
+            except Exception:
+                r3, why3, s3 = None, "fail", None
+            route = "direct_retry"
+            if r3 and r3.get("video_url"):
+                r, why = r3, None
+            elif why3 != "fail":
+                why, sess = why3, s3
+    if not (r and r.get("video_url")) and route != "relay_answer":
+        route = "failed"
+    _tlog("ig_route", time.time() - t0, code=code, route=route, why=why, relay_tries=tries,
+          relay=relay, via=(r or {}).get("via") or ("embed" if r else None))
     if r and r.get("video_url"):
         return r
     # LOGGED-IN FALLBACK - off unless IG_LOCAL_SESSION=1.
