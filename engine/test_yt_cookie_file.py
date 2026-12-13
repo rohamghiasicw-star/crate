@@ -382,6 +382,10 @@ try:
     FakePopen.mode = "ok"
     E._yt_route_note(True)
     check("one success on today's route lifts it", not E._yt_route_dead())
+    check("canary window defaults to 900 s", E.YT_DEAD_CANARY_S == 900.0, E.YT_DEAD_CANARY_S)
+    os.environ["CRATE_YT_DEAD_CANARY_S"] = "300"
+    check("CRATE_YT_DEAD_CANARY_S is read", E._ytckf_int("CRATE_YT_DEAD_CANARY_S", 900, 86400) == 300)
+    os.environ.pop("CRATE_YT_DEAD_CANARY_S")
     os.environ["CRATE_YT_CK_PER_SCAN"], os.environ["CRATE_YT_CK_PER_HOUR"] = "9", "999"
     check("env can raise the caps to 6 / 150, no higher",
           (E._ytckf_int("CRATE_YT_CK_PER_SCAN", 2, 6), E._ytckf_int("CRATE_YT_CK_PER_HOUR", 60, 150)) == (6, 150))
@@ -426,6 +430,32 @@ try:
     saved_paths, saved_scan = (E.YT_CKF_PATH, list(E.YT_CKF_PATHS)), E.YT_CKF_PER_SCAN
     E.YT_CKF_PATH, E.YT_CKF_PATHS, E.YT_CKF_PER_SCAN = CK, [CK, CKB, CKC], 6
     stubs()
+    reset_multi()
+    FakePopen.mode, FakePopen.calls = "ok", []
+    # SCAN TOTAL (2026-12-13): by default 3 accounts share one scan's 6, they no longer multiply it
+    check("default scan total is 6", E.YT_CKF_SCAN_TOTAL == 6, E.YT_CKF_SCAN_TOTAL)
+    s = E._ytckf_arm()
+    check("3 accounts, default total: cap 6 (was 6 x 3 = 18)", s is not None and s.cap == 6, s and s.cap)
+    s.reserve([{"url": u, "source": "youtube"} for u in YTN])
+    got = [dl(u, 90 + i, s) for i, u in enumerate(YTN[:8])]
+    per = {os.path.basename(p): n for p, n in s.per.items()}
+    check("3 accounts, default total: 6 downloads, 2 per account, rows 7-8 none",
+          sum(1 for g in got if g) == 6 and sorted(per.values()) == [2, 2, 2], per)
+    check("health cap_scan_now follows the total", E.yt_cookie_health()["cap_scan_now"] == 6,
+          E.yt_cookie_health().get("cap_scan_now"))
+    E.YT_CKF_SCAN_TOTAL = 12
+    s = E._ytckf_arm()
+    check("CRATE_YT_CK_SCAN_TOTAL=12: cap 12", s is not None and s.cap == 12, s and s.cap)
+    E.YT_CKF_PER_SCAN = 2
+    s = E._ytckf_arm()
+    check("total 12, per-scan 2 x 3 accounts: cap 6 (the lower)", s is not None and s.cap == 6, s and s.cap)
+    E.YT_CKF_PER_SCAN = 6
+    os.environ["CRATE_YT_CK_SCAN_TOTAL"] = "40"
+    check("env cannot raise the total past 12", E._ytckf_int("CRATE_YT_CK_SCAN_TOTAL", 6, 12) == 12)
+    os.environ.pop("CRATE_YT_CK_SCAN_TOTAL")
+    # the multi-account checks below were written for the multiplied cap: run them with room for it
+    saved_total = E.YT_CKF_SCAN_TOTAL
+    E.YT_CKF_SCAN_TOTAL = 18
     reset_multi()
     FakePopen.mode, FakePopen.calls = "ok", []
     sigs0 = [E._ytckf_sig(p) for p in (CK, CKB, CKC)]
@@ -535,6 +565,7 @@ try:
           s is not None and s.cap == 6 and "accounts" not in h and "live" not in h, (s and s.cap, sorted(h)))
     E.YT_CKF_PATH, E.YT_CKF_PATHS = saved_paths
     E.YT_CKF_PER_SCAN = saved_scan
+    E.YT_CKF_SCAN_TOTAL = saved_total
     write_cookies(now + 90 * 86400, now + 400 * 86400)
 
     # ---- 11. nothing secret leaves -----------------------------------------------------------------

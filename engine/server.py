@@ -1991,6 +1991,7 @@ def _prune_sessions():
         if now - s.get("t0", 0) > SESSION_TTL:
             SESSIONS.pop(k, None)
             _cleanup((s.get("src") or {}).get("tmp"))
+            E.tlog("session_pruned", now - s.get("t0", now), url=k)
 
 
 # THE CLIP PLAYS A RENDITION OF THE BASE, AS POSTED (crate_engine RENDITION_AS_POSTED).
@@ -2489,6 +2490,21 @@ def _confirmed_hint_name(hint_texts):
     return {"title": r["cat_title"], "artist": r["cat_artist"]}
 
 
+def _get_source_noted(url, key):
+    """E.get_source with ig.get_reel's "still trying" line wired to this scan's /progress step
+    (IG PATIENCE 2026-12-13): each new line moves the page's liveness signature, so a scan that
+    waits on Instagram is never cut by the page's 30 s no-progress bound."""
+    _ig = getattr(E, "ig", None)
+    _setn = getattr(_ig, "set_wait_note", None)
+    if _setn is not None:
+        _setn(lambda m: _prog_set(key, 6, m))
+    try:
+        return E.get_source(url, defer_crosscheck=True)
+    finally:
+        if _setn is not None:
+            _setn(None)
+
+
 def _phase1(url, key, t0):
     """NAME THE SONG - the fast half. Fetch the clip, Shazam it, read the comments.
     Deliberately stops before the SoundCloud/YouTube hunt, which is what actually costs
@@ -2507,7 +2523,7 @@ def _phase1(url, key, t0):
         (_PROG.get(key) or {})["_shz"] = _scan    # FIX 4 round 3: /progress "sw" reads it
     _p0 = time.time()
     try:
-        src = E.get_source(url, defer_crosscheck=True)
+        src = _get_source_noted(url, key)
         E.tlog("get_source", time.time() - _p0)
         _prog_set(key, 18, "Got the audio")
     except RuntimeError as e:
@@ -11534,6 +11550,9 @@ class _ScanGate(object):
             if until < now:
                 del self.reserved[k]
                 self.served["lapsed"] += 1
+                # a /base answered and parked a hunt, and no /edits came for it (2026-12-13:
+                # these were the "scans with no request_done", silent until now)
+                E.tlog("gate_lapsed", 0.0, url=k)
                 self.cv.notify_all()
         for t, h in list(self.holders.items()):
             if not h[0].is_alive():
@@ -11999,8 +12018,14 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Retry-After", str(int(obj.get("retry_after") or BUSY_RETRY_S)))
             self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(b)))
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.end_headers()
+            self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError):
+            # CLIENT GONE (2026-12-13): 63 BrokenPipe tracebacks in a week, every one a write to a
+            # page that had already left (/probes/next long-polls, /base after the page's 30 s
+            # bound, busy replies). One tlog row instead; the caller carries on as before.
+            E.tlog("client_gone", 0.0, path=urlparse(self.path or "").path[:40], code=code)
 
     def _owner_activate(self, code):
         """OWNER LOCK (owners.py): an owner typed their code into Search. A right code sets the

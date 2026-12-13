@@ -766,6 +766,12 @@ def _ytckf_int(name, default, top):
 
 
 YT_CKF_PER_SCAN = _ytckf_int("CRATE_YT_CK_PER_SCAN", 2, 6)
+# ONE SCAN'S TOTAL, WHATEVER THE ACCOUNT COUNT (2026-12-13, CRATE_YT_CK_SCAN_TOTAL). faa129d (12-11)
+# made the cap YT_CKF_PER_SCAN x usable accounts: 6 x 3 = 18 on the droplet, plans of 10-11 cookie
+# rows a scan, 8-9 downloads at once, cookie timeouts 31% (12-10) -> 78% (12-12). More accounts
+# now add hourly room only: the scan's cap is the lower of this and PER_SCAN x accounts, so one
+# account alone keeps its own per-scan cap.
+YT_CKF_SCAN_TOTAL = _ytckf_int("CRATE_YT_CK_SCAN_TOTAL", 6, 12)
 YT_CKF_PER_HOUR = _ytckf_int("CRATE_YT_CK_PER_HOUR", 60, 150)
 # ROUTE DEAD: today's YouTube route, failures in a row (process-wide; not CRATE_YT_WALL). See the header above.
 _YT_ROUTE = {"fails": 0, "wall": 0}
@@ -815,7 +821,11 @@ YT_DEAD_SKIP = _speed_flag("CRATE_YT_DEAD_SKIP", True)
 # default clients; android stays first, so every row it serves today is fetched exactly as
 # before. Never on the bot wall (_YT_WALL_TEXT): there it could only fail again.
 YT_SABR_FALLBACK = _speed_flag("CRATE_YT_SABR_FALLBACK", True)
-YT_DEAD_CANARY_S = 120.0
+# CANARY 120 -> 900 s (2026-12-13, CRATE_YT_DEAD_CANARY_S). Live 12-06..12-13: the plain route never
+# landed once from this IP, so each canary was a sure 1.6-1.8 s bot wall and one more "Sign in to
+# confirm you're not a bot" in the journal (1093 of them since 12-06). A route that comes back is
+# still seen within 15 minutes.
+YT_DEAD_CANARY_S = float(_ytckf_int("CRATE_YT_DEAD_CANARY_S", 900, 86400))
 _YT_CANARY = {"t": 0.0}
 
 
@@ -847,8 +857,16 @@ YT_CKF_TIMEOUT = 15.0            # dl_clip's own subprocess ceiling
 # scan reserves all start in the same wave. With a limit, a row waits for a free turn (at most
 # YT_CKF_CONC_WAIT s, and never past the hunt's cap) before it takes its slot. Unmeasured on the
 # box: it moves wall time (rows 4-6 start after rows 1-3), which is why it ships off.
-YT_CKF_CONC = _ytckf_int("CRATE_YT_CK_CONC", 0, 6)
-YT_CKF_CONC_WAIT = 20.0
+# ON BY DEFAULT, 3 AT ONCE (2026-12-13). Measured since: live tlog 12-11..12-13, ok rate by how many
+# cookie downloads ran at once: 1 100% (9), 2 88% (16), 3 82% (60), 4 44-55%, 6 66%, 8 9% (192),
+# 9+ 1% (100). 0 refusals in 7 days on any account: the downloads starve the 4 vCPUs and hit
+# YT_CKF_TIMEOUT, YouTube never said no. A waiting row gives up after CRATE_YT_CK_CONC_WAIT (10 s,
+# was a fixed 20) so one queued row cannot hold wave 1 past ~25 s. CRATE_YT_CK_CONC=0 = no limit.
+YT_CKF_CONC = _ytckf_int("CRATE_YT_CK_CONC", 3, 8)
+try:
+    YT_CKF_CONC_WAIT = max(0.0, min(30.0, float(os.environ.get("CRATE_YT_CK_CONC_WAIT") or 10.0)))
+except ValueError:
+    YT_CKF_CONC_WAIT = 10.0
 _YTCKF_SEM = threading.BoundedSemaphore(YT_CKF_CONC) if YT_CKF_CONC > 0 else None
 YT_CKF_PAUSE_AFTER = 3
 YT_CKF_PAUSE_S = 1800.0
@@ -1046,6 +1064,11 @@ class _YtCkfScan(object):
         return new
 
 
+def _ytckf_scan_cap(room):
+    """A scan's cookie downloads: PER_SCAN x accounts with room, never above SCAN_TOTAL."""
+    return min(YT_CKF_SCAN_TOTAL, YT_CKF_PER_SCAN * max(1, room))
+
+
 def _ytckf_arm():
     """find_edit: a fresh budget for this scan, or None (route off, not live, no usable file)."""
     if not YT_CKF_PATH or YT_CKF_PER_SCAN <= 0 or not _ytckf_live():
@@ -1061,7 +1084,7 @@ def _ytckf_arm():
                     room += 1 if _ytckf_room(acct, now) else 0
         if not usable:
             return None
-        return _YtCkfScan(YT_CKF_PER_SCAN * max(1, room))
+        return _YtCkfScan(_ytckf_scan_cap(room))
     except Exception:                          # never let the route stop a scan
         return None
 
@@ -1300,7 +1323,7 @@ def yt_cookie_health():
     live = [a for a in accts if a["state"] in _YTCKF_USABLE]
     room = sum(1 for a in live if a["used_hour"] < YT_CKF_PER_HOUR)
     h["live"] = len(live)
-    h["cap_scan_now"] = YT_CKF_PER_SCAN * max(1, room) if live else 0
+    h["cap_scan_now"] = _ytckf_scan_cap(room) if live else 0
     h["cap_hour_total"] = YT_CKF_PER_HOUR * len(paths)
     h["accounts"] = accts
     return h
@@ -4235,7 +4258,7 @@ def get_source(url, defer_crosscheck=False):
 
 def _get_source_impl(url, defer_crosscheck, tmp):
     if "instagram.com" in url:
-        r = ig.fetch_reel(url)
+        r = ig.get_reel(url)       # fetch_reel + reel cache, cooldown, patience (ig.py GET_REEL)
         audio = os.path.join(tmp, "a.wav")
         if r.get("video_url"):
             mp4 = os.path.join(tmp, "v.mp4")
