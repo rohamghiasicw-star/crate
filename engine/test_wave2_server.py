@@ -208,6 +208,11 @@ class PhoneFig90(_Store):
         self.assertFalse(S._locked(answer()))
         self.assertTrue(S._may_replace(answer(), answer(exact=dict(answer()["exact"], fig=100))))
 
+    def test_phone_fetched_fig90_stays_out(self):
+        r = answer(_phone_named=True, _phone_fetched=True)
+        self.assertFalse(S._vid_put(REEL, r))
+        self.assertNotIn(VK, S.VID_CACHE)
+
     def test_fig80_phone_crown_stays_out(self):
         r = answer(_phone_named=True, exact=dict(answer()["exact"], fig=80))
         self.assertFalse(S._vid_put(REEL, r))
