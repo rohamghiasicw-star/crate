@@ -9613,6 +9613,116 @@ class _LaneSearch(object):
         return _merge_rows(got), pending
 
 
+# ---- CRATE_EARLY_WAVE1 (wave 3, 2026-12-13) --------------------------------------------------
+# The broad search blocked the hunt a median 7.6 s on live (search_scyt wait, 223 hunts 12-07..13):
+# on the droplet SoundCloud answers its 16 queries anywhere from 2 to 11 s after they are sent
+# (YouTube 1.6-4.9 s), and wave 1 waited for the slowest. Now the search is a _MainSearch (the same
+# specs, run and merge as search_edits) and, once half of its SoundCloud queries have answered,
+# the top EARLY_W1_N SoundCloud rows of the partial head start downloading on their own thread.
+# Wave 1 itself is still picked from the full pool when the search is done; a row the early batch
+# already holds is not fetched again, and the parity strip at WAVE 2 treats early rows like wave-1
+# rows (an early row that is not in the final head is stripped), so the scored pool is the serial
+# one and only the order of the downloads moves. SoundCloud only: the YouTube cookie slots are
+# reserved in download order and an early pick must not spend one the full head would not.
+EARLY_WAVE1 = _speed_flag("CRATE_EARLY_WAVE1", True)
+EARLY_W1_N = int(os.environ.get("CRATE_EARLY_W1_N", 6))
+EARLY_W1_SC_FRAC = 0.5          # this share of the SoundCloud queries answered starts the batch
+EARLY_W1_BASE = 900             # file index base (c900.wav...), clear of every wave's indices
+EARLY_W1_TICK = 0.15
+EARLY_W1_JOIN = 30.0            # most the end of wave 1 waits for an early row still running
+
+
+class _MainSearch(_LaneSearch):
+    """search_edits(queries, per) as a _LaneSearch whose partial state can be read. `result()`
+    behaves like the old future's: it waits (timeout None = no limit) and raises _FutTimeout when
+    a spec is still out after a finite wait."""
+
+    def result(self, timeout=None):
+        if self.futs:
+            _cf_wait(self.futs, timeout=timeout)
+        if any(not f.done() for f in self.futs):
+            raise concurrent.futures.TimeoutError()
+        return self.collect(0.0)[0]
+
+    def sc_answered(self):
+        """-> (SoundCloud specs answered, SoundCloud specs, all specs answered)."""
+        sc = [f for sp, f in zip(self.specs, self.futs) if sp[1] == "soundcloud"]
+        return (sum(1 for f in sc if f.done()), len(sc),
+                all(f.done() for f in self.futs))
+
+
+def early_w1_pick(rows, key, n=EARLY_W1_N, max_dl=14):
+    """The early batch from a partial pool: the partial head (_sc_quota over `key` order, the
+    rule wave 1 uses), its SoundCloud rows that name the song (title_hits >= 1), first `n`."""
+    pool = [c for c in rows if not c.get("fast_carry") and not c.get("_done")]
+    head = _sc_quota(sorted(pool, key=key), max_dl)[:max_dl]
+    return [c for c in head if c.get("source") == "soundcloud"
+            and (c.get("title_hits") or 0) >= 1][:max(0, int(n))]
+
+
+def _scan_state():
+    return (getattr(_HB_TLS, "hb", None), getattr(_HUNT_TLS, "fn", None),
+            getattr(_YTCKF_TLS, "scan", None), getattr(_SEEK_TLS, "run", None))
+
+
+def _scan_state_set(st):
+    _HB_TLS.hb, _HUNT_TLS.fn, _YTCKF_TLS.scan, _SEEK_TLS.run = st
+
+
+class _EarlyWave1(object):
+    """The early batch's thread: _download_and_score on the scan's own thread state (hunt budget,
+    progress hook, cookie budget, seek run) and contextvars. close(wait=True) joins it (find_edit's
+    wrapper calls that before it removes the tmp dir: RETENTION)."""
+
+    def __init__(self, rows, clip_audio, tmp, clip_ctx):
+        self.rows = list(rows)
+        self.t0 = time.time()
+        self.n = 0
+        self.secs = None
+        st, ctx = _scan_state(), _contextvars.copy_context()
+
+        def run():
+            _scan_state_set(st)
+            try:
+                self.n = ctx.run(_download_and_score, self.rows, clip_audio, tmp, EARLY_W1_BASE,
+                                 len(self.rows), clip_ctx=clip_ctx, on_scored=None,
+                                 wave="dl_wave1")
+            except Exception as e:
+                tlog("early_w1", 0.0, error=type(e).__name__)
+            finally:
+                self.secs = round(time.time() - self.t0, 2)
+                _scan_state_set((None, None, None, None))
+        self.th = threading.Thread(target=run, name="early-w1", daemon=True)
+        self.th.start()
+
+    def join(self, timeout):
+        self.th.join(max(0.0, timeout))
+        return not self.th.is_alive()
+
+    def close(self, wait=False):
+        if wait:
+            self.th.join(EARLY_W1_JOIN + 15.0)
+
+    def unify(self, cands):
+        """The full merge can hold another object for an early row's URL (first occurrence moves
+        when an earlier spec answers late): the early object takes its place, with that object's
+        `query` and `sc_top`, so the row the batch scored is the row in the pool."""
+        em = {c.get("url"): c for c in self.rows}
+        swapped = 0
+        for i, c in enumerate(cands):
+            e = em.get(c.get("url"))
+            if e is None or e is c:
+                continue
+            e["query"] = c.get("query")
+            if "sc_top" in c:
+                e["sc_top"] = c["sc_top"]
+            else:
+                e.pop("sc_top", None)
+            cands[i] = e
+            swapped += 1
+        return swapped
+
+
 _DDG_LINK = re.compile(r'href="[^"]*uddg=([^"&]+)[^"]*"[^>]*>(.*?)</a>', re.I | re.S)
 _TAGS = re.compile(r"<[^>]+>")
 
@@ -9977,8 +10087,6 @@ class _ScNoProgressive(RuntimeError):
 # raises, and dl_clip falls back to the subprocess exactly as before.
 SC_HLS_DIRECT = _speed_flag("CRATE_SC_HLS_DIRECT", True)
 SC_HLS_PRESET = "aac_160k"
-
-
 def _sc_hls_to_wav(e, dst, seconds, budget, t0):
     """SC_HLS_DIRECT: the head of a SoundCloud upload from its HLS rendition. `e` is the
     _ScNoProgressive the resolve raised. Raises on anything unexpected (caller falls back)."""
@@ -13288,9 +13396,12 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     f_sc, _sc_t0 = None, None
     if SPEED_EARLY_BROAD_SEARCH:
         _sc_t0 = time.time()
-        _sc_ex = ThreadPoolExecutor(max_workers=1)
-        f_sc = _sc_ex.submit(search_edits, queries, 8)
-        _sc_ex.shutdown(wait=False)
+        if EARLY_WAVE1:                 # same specs, run and merge; readable while partial
+            f_sc = _MainSearch(queries, 8)
+        else:
+            _sc_ex = ThreadPoolExecutor(max_workers=1)
+            f_sc = _sc_ex.submit(search_edits, queries, 8)
+            _sc_ex.shutdown(wait=False)
 
     # ------------------------------------------- THE CREATOR LANE STARTS NOW TOO
     # It used to be submitted after the fast path, next to the web search, and read on
@@ -13624,55 +13735,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # nothing on the many clips where SC/YT already found the answer, and on the clips
     # where the web genuinely cracked it (Ark), the results that matter arrive early.
     f_web = ex.submit(web_search_edits, web_q)
-    try:
-        cands = f_sc.result(timeout=_hb_left(_hb, None))   # HUNT BUDGET: None = no limit
-        # `search_scyt` still measures the search itself, from submit to answer, so it
-        # stays comparable to every number already in tlog. `wait` is the new one worth
-        # reading: how long this line actually BLOCKED, which is the thing that moved.
-        tlog("search_scyt", time.time() - _sc_t0, nq=len(queries), nc=len(cands),
-             wait=round(time.time() - _t_main, 3))
-        # Fire the producer chase NOW, from the main-search titles - it used to run
-        # only after the web deadline had been paid in full, adding its 2-2.5s on top.
-        spec_handles = _prod_handles_now(cands) if (prod_title and cands) else []
-        f_prod = (ex.submit(_producer_search, spec_handles, prod_title)
-                  if spec_handles else None)
-    except _FutTimeout:
-        # HUNT BUDGET: the cap passed with the broad search still out, so it adds no rows.
-        # Any other timeout (or no budget) raises exactly as before.
-        if _hb is None or _hb.remaining() != 0.0 or not _hb.cut_wait("search_scyt"):
-            ex.shutdown(wait=False)
-            raise
-        cands, spec_handles, f_prod = [], [], None
-    except Exception:
-        ex.shutdown(wait=False)
-        raise
-    # the declined fast-path rows join the pool: scores and files travel with them, a URL
-    # the broad search also found inherits them instead of being fetched again.
-    if _fast_carry:
-        _by_fast = {c["url"]: c for c in cands}
-        _carry_keys = ("_spec", "path", "spectral", "fp", "arr", "core", "vscore", "score",
-                       "same", "vspeed", "bass_delta", "lag", "clip_tilt", "cand_tilt",
-                       "slope_delta", "clip_slope", "cand_slope", "_done",
-                       # CRATE_SEEK_MOFF v2 (only ever present with the flag on)
-                       "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide",
-                       "_slide_fut", "_slide_head")
-        for fc in _fast_carry:
-            hit = _by_fast.get(fc["url"])
-            if hit is None:
-                fc["fast_carry"] = True
-                cands.append(fc); _by_fast[fc["url"]] = fc
-            else:
-                for k in _carry_keys:
-                    if k in fc:
-                        hit[k] = fc[k]
-                hit["fast_carry"] = True
-
-    # ---- WAVE 1: download the main-search head WHILE the web search and producer
-    # chase are still running. The web deadline used to be dead air - measured 4.2-5.2s
-    # of every broad lookup spent waiting on Chromium with ZERO results taken - and the
-    # producer chase another 1.8-2.5s, all strictly BEFORE the first download byte
-    # moved. The final scored pool is kept byte-identical to the serial version's (see
-    # the parity strip below), so this changes WHEN work happens, never WHAT is scored.
+    # WAVE 3 (2026-12-13): the clip decode, the tmp dir and the download-priority key are built
+    # BEFORE the broad search is joined (they read only the scan's inputs), so the decode overlaps
+    # the search wait and CRATE_EARLY_WAVE1 can start downloads from the first results back.
     # HUNT BUDGET: _hb_call is the plain call without a budget; with one, a decode the cap
     # overtakes (Konnor's scan: 17.9 s CPU-starved here) is let go at the cap
     clip_spec = _hb_call(_hb, "clip_spec", lambda: _log_spec(_load(clip_audio)))   # kept only for clip_ok / speed fallback
@@ -13709,7 +13774,6 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             c["title_hits"] = sum(1 for t in key_terms if t in low)
             c["song_cov"] = ((sum(1 for t in song_terms if t in low) / float(len(song_terms)))
                              if song_terms else 1.0)
-    _term_hits(cands)
 
     # DOWNLOAD PRIORITY - the crux of "edits have fewer plays than originals". Sorting
     # by plays here downloads the popular ORIGINAL and its popular guitar/cover spins,
@@ -13807,6 +13871,87 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 -genre_hit,                 # the clip's OWN genre before a generic boost
                 -edit_char,                 # a matching edit tag before a plain upload
                 -c.get("plays", 0))         # popularity only breaks ties within a tier
+
+    _early = None                       # CRATE_EARLY_WAVE1's batch, when it starts
+    if isinstance(f_sc, _MainSearch) and not (_hb is not None and _hb.dead):
+        try:                            # NEVER FATAL: no batch = wave 1 exactly as before
+            _ew_t = time.time()
+            while True:
+                _a, _n, _all = f_sc.sc_answered()
+                if _all or not _n:
+                    break
+                if _a >= max(1, int(_n * EARLY_W1_SC_FRAC + 0.999)):
+                    _part = f_sc.collect(0.0)[0]
+                    _term_hits(_part)
+                    _ew_rows = early_w1_pick(_part, _dl_priority, EARLY_W1_N, max_dl)
+                    if _ew_rows:
+                        _early = _EarlyWave1(_ew_rows, clip_audio, tmp, clip_ctx)
+                        if _closers is not None:
+                            _closers.append(_early)
+                    tlog("early_w1", time.time() - _ew_t, sc_answered=_a, sc_specs=_n,
+                         partial=len(_part), n=len(_ew_rows),
+                         since_search=round(time.time() - (_sc_t0 or time.time()), 2),
+                         rows=[(c.get("title") or "")[:50] for c in _ew_rows])
+                    break
+                if _hb is not None and _hb.dead:
+                    break
+                time.sleep(EARLY_W1_TICK)
+        except Exception as e:
+            tlog("early_w1", 0.0, setup_error=type(e).__name__)
+    try:
+        cands = f_sc.result(timeout=_hb_left(_hb, None))   # HUNT BUDGET: None = no limit
+        if _early is not None:
+            _ew_sw = _early.unify(cands)
+            if _ew_sw:
+                tlog("early_w1_unify", 0.0, swapped=_ew_sw)
+        # `search_scyt` still measures the search itself, from submit to answer, so it
+        # stays comparable to every number already in tlog. `wait` is the new one worth
+        # reading: how long this line actually BLOCKED, which is the thing that moved.
+        tlog("search_scyt", time.time() - _sc_t0, nq=len(queries), nc=len(cands),
+             wait=round(time.time() - _t_main, 3))
+        # Fire the producer chase NOW, from the main-search titles - it used to run
+        # only after the web deadline had been paid in full, adding its 2-2.5s on top.
+        spec_handles = _prod_handles_now(cands) if (prod_title and cands) else []
+        f_prod = (ex.submit(_producer_search, spec_handles, prod_title)
+                  if spec_handles else None)
+    except _FutTimeout:
+        # HUNT BUDGET: the cap passed with the broad search still out, so it adds no rows.
+        # Any other timeout (or no budget) raises exactly as before.
+        if _hb is None or _hb.remaining() != 0.0 or not _hb.cut_wait("search_scyt"):
+            ex.shutdown(wait=False)
+            raise
+        cands, spec_handles, f_prod = [], [], None
+    except Exception:
+        ex.shutdown(wait=False)
+        raise
+    # the declined fast-path rows join the pool: scores and files travel with them, a URL
+    # the broad search also found inherits them instead of being fetched again.
+    if _fast_carry:
+        _by_fast = {c["url"]: c for c in cands}
+        _carry_keys = ("_spec", "path", "spectral", "fp", "arr", "core", "vscore", "score",
+                       "same", "vspeed", "bass_delta", "lag", "clip_tilt", "cand_tilt",
+                       "slope_delta", "clip_slope", "cand_slope", "_done",
+                       # CRATE_SEEK_MOFF v2 (only ever present with the flag on)
+                       "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide",
+                       "_slide_fut", "_slide_head")
+        for fc in _fast_carry:
+            hit = _by_fast.get(fc["url"])
+            if hit is None:
+                fc["fast_carry"] = True
+                cands.append(fc); _by_fast[fc["url"]] = fc
+            else:
+                for k in _carry_keys:
+                    if k in fc:
+                        hit[k] = fc[k]
+                hit["fast_carry"] = True
+
+    # ---- WAVE 1: download the main-search head WHILE the web search and producer
+    # chase are still running. The web deadline used to be dead air - measured 4.2-5.2s
+    # of every broad lookup spent waiting on Chromium with ZERO results taken - and the
+    # producer chase another 1.8-2.5s, all strictly BEFORE the first download byte
+    # moved. The final scored pool is kept byte-identical to the serial version's (see
+    # the parity strip below), so this changes WHEN work happens, never WHAT is scored.
+    _term_hits(cands)
 
     # ---- STREAMING HOOK (read-only). Decides whether a just-verified candidate is
     # solid enough to show the user NOW, using the same `keep` admission and the same
@@ -13958,9 +14103,26 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                 max_dl + len(_style_x), clip_ctx=clip_ctx, on_scored=_w1_hit,
                                 wave="dl_wave1")
         tlog("dl_wave1", time.time() - _tw1, n=n)
+        if _early is not None:              # CRATE_EARLY_WAVE1: its rows are wave-1 rows
+            _ewj = time.time()
+            _ew_ok = _early.join(_hb_left(_hb, EARLY_W1_JOIN))
+            n += _early.n
+            _w1ids = {id(c) for c in wave1}
+            for _c in _early.rows:
+                if _w1_hit is not None and _c.get("core") is not None:
+                    try:
+                        _w1_hit(_c)
+                    except Exception:
+                        pass
+            tlog("early_w1_join", time.time() - _ewj, done=_ew_ok, n=_early.n,
+                 secs=_early.secs, in_wave1=sum(1 for c in _early.rows if id(c) in _w1ids),
+                 rows=len(_early.rows))
         if _hb is not None:
             _hb.wave_done("dl_wave1")           # HUNT_EXTEND
         _wave1_done = [c for c in wave1 if c.get("_done")]
+        if _early is not None:
+            _wave1_done += [c for c in _early.rows if c.get("_done")
+                            and all(c is not x for x in _wave1_done)]
         if RECALL_LANE and base_title and shazam_reliable:
             _rc_w1 = recall_settled(cands)
             if _rc_w1 and _rc_lane is not None and not _rc_lane.closed:
