@@ -93,8 +93,23 @@ class CorrRescue(unittest.TestCase):
                                          self.src, "k"))
         self.assertEqual(self.dl, [])
 
-    def test_no_song_no_rescue(self):
+    def test_no_song_no_title_no_rescue(self):
         self.assertIsNone(S._corr_rescue(self.corr(song=None), self.src, "k"))
+        self.assertEqual(rows("corr_rescue")[-1]["why"], "no song")
+
+    def test_entry_without_song_shows_its_title_without_speed_tags(self):
+        # 29 of 39 live entries carry no song (all 4 rate_limited reels of 12-07..12-13)
+        r = S._corr_rescue(self.corr(song=None, artist=None,
+                                     right_title="UdieNnx - AKAI (Super Slowed + Reverb)"),
+                           self.src, "k")
+        self.assertEqual((r["song"], r["artist"]), ("UdieNnx - AKAI", ""))
+
+    def test_corr_song_shapes(self):
+        self.assertEqual(S._corr_song({"right_title": "pupsies misery sped up"}), ("pupsies misery", ""))
+        self.assertEqual(S._corr_song({"right_title": "Ransom (feat. Juice WRLD) - Lil Tecca"}),
+                         ("Ransom (feat. Juice WRLD) - Lil Tecca", ""))
+        self.assertEqual(S._corr_song({"song": "AKAI", "artist": "UdieNnx", "right_title": "x"}),
+                         ("AKAI", "UdieNnx"))
 
     def test_flag_off(self):
         S.CORR_RESCUE = False

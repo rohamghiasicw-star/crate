@@ -4816,13 +4816,34 @@ CORR_RESCUE = os.environ.get("CRATE_CORR_RESCUE", "1").strip().lower() not in ("
 CORR_RESCUE_FP = 0.638
 
 
+_CR_TAG = re.compile(r"\b(super |ultra )?(slowed|sped ?up|speed ?up|nightcore|daycore|reverb(ed)?|"
+                     r"bass ?boost(ed)?)\b", re.I)
+
+
+def _corr_song(corr):
+    """(song, artist) a rescued scan shows: the entry's own song/artist when it has them (10 of
+    39 live entries do), else its right_title with the speed / reverb / bass tags taken out and
+    no artist claimed (the entries mix "Artist - Title" and "Title - Artist")."""
+    if (corr or {}).get("song"):
+        return corr["song"], corr.get("artist") or ""
+    t = (corr or {}).get("right_title") or ""
+    t = re.sub(r"[\(\[][^\)\]]*[\)\]]",
+               lambda m: " " if _CR_TAG.search(m.group(0)) else m.group(0), t)
+    t = _CR_TAG.sub(" ", t)
+    t = re.sub(r"\s*[+&]\s*(?=$|\s)", " ", t)
+    t = re.sub(r"\s{2,}", " ", t).strip(" -|.,+&")
+    return (t, "") if len(t) >= 2 else (None, "")
+
+
 def _corr_rescue(corr, src, key=None):
     """-> {"song", "artist", "core", "fp", "at"} when the correction verifies on the clip, else
     None. Never raises; the temp files go with the call (RETENTION)."""
     t0 = time.time()
     out = {"ok": False}
     try:
-        if not (CORR_RESCUE and corr and corr.get("song") and src and src.get("audio")):
+        _song, _artist = _corr_song(corr)
+        if not (CORR_RESCUE and corr and _song and src and src.get("audio")):
+            out["why"] = "no song" if CORR_RESCUE else "off"
             return None
         u = corr.get("right_url") or ""
         if "youtube.com" in u or "youtu.be" in u:
@@ -4857,7 +4878,7 @@ def _corr_rescue(corr, src, key=None):
                 out["why"] = "did not verify"
                 return None
             out["ok"] = True
-            return {"song": corr["song"], "artist": corr.get("artist") or "",
+            return {"song": _song, "artist": _artist,
                     "core": best[0], "fp": best[1], "at": best[2]}
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
