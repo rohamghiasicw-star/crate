@@ -3408,8 +3408,9 @@ def _phase1(url, key, t0):
             # CRATE_CORR_RESCUE: Shazam refused, the owners' correction verified on the clip
             base_title, base_artist = _corr_named["song"], _corr_named["artist"]
             res["base_song"], res["base_artist"] = base_title, base_artist
-            res["from_correction"] = True
-            res["unverified_base"] = True
+            # its own key: "from_correction" means the hunt crowned the correction, which
+            # this does not promise (the cache and the page read that key)
+            res["named_by_correction"] = True
             res["speed"] = None
         _claim_from = hint_texts
         # THE HASHTAGS CAN NAME THE SONG WHEN NOTHING ELSE DOES (2026-09-25, Konnor's Messi
