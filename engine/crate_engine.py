@@ -10087,6 +10087,24 @@ class _ScNoProgressive(RuntimeError):
 # raises, and dl_clip falls back to the subprocess exactly as before.
 SC_HLS_DIRECT = _speed_flag("CRATE_SC_HLS_DIRECT", True)
 SC_HLS_PRESET = "aac_160k"
+# CRATE_SC_HLS_96K (wave 3, 2026-12-13): many uploads carry no aac_160k at all (aac_96k + abr_sq
+# only) and every one of those heads paid the yt-dlp fallback. yt-dlp's bestaudio takes
+# hls_aac_96k there, so this helper takes it too when 160k is absent (the section reader already
+# does, CRATE_SC_HLS_SECTION). Off: aac_160k only, as before.
+SC_HLS_96K = _speed_flag("CRATE_SC_HLS_96K", True)
+
+
+def _sc_head_pick(transcodings):
+    """The HLS transcoding the head helper reads: aac_160k, else aac_96k (SC_HLS_96K), else None."""
+    hls = [t for t in (transcodings or []) if (t.get("format") or {}).get("protocol") == "hls"
+           and t.get("url")]
+    for p in ((SC_HLS_PRESET, "aac_96k") if SC_HLS_96K else (SC_HLS_PRESET,)):
+        for t in hls:
+            if t.get("preset") == p:
+                return t
+    return None
+
+
 def _sc_hls_to_wav(e, dst, seconds, budget, t0):
     """SC_HLS_DIRECT: the head of a SoundCloud upload from its HLS rendition. `e` is the
     _ScNoProgressive the resolve raised. Raises on anything unexpected (caller falls back)."""
@@ -10096,11 +10114,10 @@ def _sc_hls_to_wav(e, dst, seconds, budget, t0):
             raise RuntimeError("hls ate the budget")
         return r
     j, cid = e.j, e.cid
-    pick = [t for t in ((j.get("media") or {}).get("transcodings") or [])
-            if (t.get("format") or {}).get("protocol") == "hls"
-            and t.get("preset") == SC_HLS_PRESET and t.get("url")]
-    if not pick:
+    _hp = _sc_head_pick((j.get("media") or {}).get("transcodings"))
+    if _hp is None:
         raise RuntimeError("no %s hls" % SC_HLS_PRESET)
+    pick = [_hp]
     q = "?client_id=" + cid
     if j.get("track_authorization"):
         q += "&track_authorization=" + urllib.parse.quote(str(j["track_authorization"]), safe="")
