@@ -18,6 +18,7 @@
 		AD00B007000000000000B007 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F007000000000000F007 /* SettingsView.swift */; };
 		AD00B008000000000000B008 /* EngineBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F008000000000000F008 /* EngineBridge.swift */; };
 		AD00B00D000000000000B00D /* ShazamProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F00F000000000000F00F /* ShazamProbe.swift */; };
+		AD00B0A1000000000000B0A1 /* InstagramFetch.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F0A1000000000000F0A1 /* InstagramFetch.swift */; };
 		AD00B009000000000000B009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD00F00A000000000000F00A /* Assets.xcassets */; };
 		AD00B00A000000000000B00A /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F00B000000000000F00B /* ShareViewController.swift */; };
 		AD00B00B000000000000B00B /* SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F005000000000000F005 /* SharedInbox.swift */; };
@@ -64,6 +65,7 @@
 		AD00F007000000000000F007 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AD00F008000000000000F008 /* EngineBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineBridge.swift; sourceTree = "<group>"; };
 		AD00F00F000000000000F00F /* ShazamProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShazamProbe.swift; sourceTree = "<group>"; };
+		AD00F0A1000000000000F0A1 /* InstagramFetch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstagramFetch.swift; sourceTree = "<group>"; };
 		AD00F009000000000000F009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AD00F00A000000000000F00A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AD00F00B000000000000F00B /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -110,6 +112,7 @@
 				AD00F008000000000000F008 /* EngineBridge.swift */,
 				AD00F013000000000000F013 /* PendingShare.swift */,
 				AD00F00F000000000000F00F /* ShazamProbe.swift */,
+				AD00F0A1000000000000F0A1 /* InstagramFetch.swift */,
 				AD00F004000000000000F004 /* EngineConfig.swift */,
 				AD00F005000000000000F005 /* SharedInbox.swift */,
 				AD00F006000000000000F006 /* ResultToast.swift */,
@@ -250,6 +253,7 @@
 				AD00B008000000000000B008 /* EngineBridge.swift in Sources */,
 				AD00B011000000000000B011 /* PendingShare.swift in Sources */,
 				AD00B00D000000000000B00D /* ShazamProbe.swift in Sources */,
+				AD00B0A1000000000000B0A1 /* InstagramFetch.swift in Sources */,
 				AD00B004000000000000B004 /* EngineConfig.swift in Sources */,
 				AD00B005000000000000B005 /* SharedInbox.swift in Sources */,
 				AD00B006000000000000B006 /* ResultToast.swift in Sources */,

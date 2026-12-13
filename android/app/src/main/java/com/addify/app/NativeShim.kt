@@ -6,10 +6,12 @@ import org.json.JSONObject
    window.webkit.messageHandlers.<name>.postMessage(...). The page is the live iPhone page and is
    not changed for Android, so this script gives it the same two things on Android:
 
-   - window.ADDIFY_NATIVE = {platform:'android', version, share:true, store}. No `shazamkit` key:
+   - window.ADDIFY_NATIVE = {platform:'android', version, share:true, igfetch, store}. igfetch: this
+     build can read a public Instagram reel on the phone (InstagramFetch.kt, the 'addifyIG' handler);
+     the page uses it only when the engine also says so (crate.html pfOK). No `shazamkit` key:
      ShazamKit is Apple's, so the page never offers this phone Shazam probes and the engine answers
      them itself (crate.html kitOK). No `launch` key either, as on iOS build 34.
-   - window.webkit.messageHandlers.{addify, addifyStore, exportFinds, openSettings}, each with a
+   - window.webkit.messageHandlers.{addify, addifyStore, addifyIG, exportFinds, openSettings}, each with a
      postMessage that forwards to the native object `addifyAndroid` (WebViewCompat
      addWebMessageListener, origin-locked to the engine). Handlers that answer on iOS
      (WKScriptMessageHandlerWithReply) return a Promise here too, resolved with the value or
@@ -27,7 +29,7 @@ object NativeShim {
 (function(){
   if (window.__addifyShim) return; window.__addifyShim = true;
   var A = window.addifyAndroid; if (!A) return;
-  window.ADDIFY_NATIVE = {platform:'android', version:$v, share:true, store:$st};
+  window.ADDIFY_NATIVE = {platform:'android', version:$v, share:true, igfetch:${InstagramFetch.PROTOCOL}, store:$st};
   var seq = 0, waiting = {};
   A.addEventListener('message', function(ev){
     var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -50,6 +52,7 @@ object NativeShim {
   window.webkit.messageHandlers = {
     addify: handler('addify', false),
     addifyStore: handler('addifyStore', true),
+    addifyIG: handler('addifyIG', true),
     exportFinds: handler('exportFinds', true),
     openSettings: handler('openSettings', true)
   };

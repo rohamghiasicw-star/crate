@@ -2712,10 +2712,11 @@ function call(path,url,opt){
   return checkEngine().then(function(up){if(!up) return RELOADING?{result:'moved'}:downResult();
   if(opt&&opt.alive&&!opt.alive()) return downResult();   // ROUND 3: the scan was stopped (cancelled, or cut) meanwhile: no /base
   var kit=(opt&&opt.kit)?kitStart():'';
+  var pf=(path==='/base'&&opt&&opt.kit)?pfStart(url):'';   // PHONE FETCH: the phone reads an Instagram reel
   var sq=((opt&&opt.scan)?'&scan='+encodeURIComponent(opt.scan):'')+((opt&&opt.qr)?'&qr='+opt.qr:'');   // FIX 4: qr = quiet retry number, for the engine's busy log
   // CALL-RETRY: the same URL (same kit id) on every retry, so a /base that did reach the
   // engine is joined, not started again, and its phone probes keep their session
-  return netJSON(ENGINE+path+'?url='+encodeURIComponent(url)+(kit?'&kit='+kit:'')+sq,{alive:opt&&opt.alive,signal:opt&&opt.signal})
+  return netJSON(ENGINE+path+'?url='+encodeURIComponent(url)+(kit?'&kit='+kit:'')+(pf?'&pf='+pf:'')+sq,{alive:opt&&opt.alive,signal:opt&&opt.signal})
     .catch(function(){engineUp=null;return downResult();})
     .then(function(d){try{if(opt&&opt.answered) opt.answered(d);}catch(e){} return d;})   // ROUND 5B: the scan's liveness
     // BELIEVABLE REPLAY: a replayed /base lands at a human pace (REPLAY_NAME_MS)
@@ -2775,6 +2776,38 @@ function huntKitOK(){return !!(engineInfo&&engineInfo.phone_probes&&engineInfo.p
    Safari, Chrome, every older app build and an engine with the flag off never send a kit,
    and the engine answers any probe the phone does not pick up. Audio is passed through
    in memory and dropped; nothing here stores it. */
+/* PHONE FETCH (engine/phone_fetch.py). Inside an app build that carries it (window.ADDIFY_NATIVE.igfetch
+   and the 'addifyIG' handler) and only when the engine says the path is on (/health phone_fetch.on), the
+   phone reads the public Instagram reel itself, logged out, on its own connection, and the page passes
+   what it read to the engine. The page cannot read Instagram's embed page itself (no CORS), so the
+   native side does the two requests and answers with the few fields the engine needs. The scan does not
+   wait for it: /base goes out at once with ?pf=<id>, the answer follows on POST /phonefetch, and the
+   engine waits a few seconds for it before reading the reel itself. Safari, Chrome, every older app
+   build and an engine with the flag off never send a pf. A retry of the same scan keeps its id. */
+var PFQ=null;
+function pfCode(u){var m=String(u||'').match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/);
+  return (m&&m[1].length<=28)?m[1]:'';}   // a private link (code + 28) is never readable logged out
+function pfOK(){
+  var N=window.ADDIFY_NATIVE, H=window.webkit&&window.webkit.messageHandlers;
+  var pf=engineInfo&&engineInfo.phone_fetch;
+  return !!(N&&N.igfetch>=1&&H&&H.addifyIG&&pf&&pf.on);}
+function pfStart(url){
+  if(!pfOK()) return '';
+  var code=pfCode(url); if(!code) return '';
+  if(PFQ&&PFQ.url===url&&Date.now()-PFQ.t<120e3) return PFQ.id;
+  var id=rid('p'); PFQ={url:url,id:id,t:Date.now()};
+  var post=function(a){
+    fetch(ENGINE+'/phonefetch?pf='+id,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(a)}).catch(function(){});};
+  try{
+    Promise.resolve(window.webkit.messageHandlers.addifyIG.postMessage({type:'fetch',code:code,v:1,
+      doc:String((engineInfo.phone_fetch&&engineInfo.phone_fetch.doc)||'')}))
+      .then(function(a){return typeof a==='string'?JSON.parse(a):a;})
+      .catch(function(e){return {v:1,ok:false,code:code,why:'page',error:String(e&&e.message||e).slice(0,120)};})
+      .then(function(a){post((a&&typeof a==='object')?a:{v:1,ok:false,code:code,why:'empty'});});
+  }catch(e){post({v:1,ok:false,code:code,why:'page'});}
+  return id;}
+/* END PHONE FETCH */
 var KIT=null;
 function kitOK(){
   var N=window.ADDIFY_NATIVE, H=window.webkit&&window.webkit.messageHandlers;

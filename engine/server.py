@@ -28,6 +28,7 @@ import speed_from_master
 import links as L
 import find_song as FS
 import phone_probes as P     # on-device ShazamKit, off unless CRATE_PHONE_PROBES=1
+import phone_fetch as PF     # the phone reads the Instagram reel, off unless CRATE_PHONE_FETCH=1
 # APPLYALL 2026-09-29: per-client limits, strict link check, internal pages closed. All off
 # unless ADDIFY_RATE_LIMIT / ADDIFY_STRICT_LINKS / ADDIFY_CLOSE_INTERNAL are set.
 import ratelimit as RL
@@ -266,7 +267,14 @@ def _phone_unconfirmed(res):
     _ph = FS.PHONE.get(None) if hasattr(FS, "PHONE") else None
     named = bool((res or {}).get("_phone_named")) or bool(
         _ph is not None and (getattr(_ph, "n", {}).get("matched") or 0) > 0)
-    return named
+    # PHONE FETCH (phone_fetch.py): the clip's audio itself came from the phone's read of the
+    # reel. The server checked the link is an Instagram CDN video for that shortcode, but a
+    # scripted client could hand over another reel's video, so the answer stays with this scan.
+    return named or _phone_fetched(res)
+
+
+def _phone_fetched(res):
+    return bool(isinstance(res, dict) and res.get("_phone_fetched"))
 
 
 def _phone_nomatch(res):
@@ -1006,14 +1014,16 @@ def _recent_put(vk, r, base=None):
     except Exception:
         phone = True
     keep = {k: v for k, v in r.items()
-            if k not in ("cached", "_phone_named", "_phone_nomatch", "phone", "joined",
+            if k not in ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
                          "vid_hit", "replay", "busy", "vid_ok", "held")}
     b = ({k: v for k, v in base.items()
-          if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "phone", "cached")}
+          if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
+                         "cached")}
          if isinstance(base, dict) else None)
     with _VID_LOCK:
         lst = [x for x in _RECENT.pop(vk, []) if time.time() - x["t"] < CHECK_TTL_S][-3:]
-        lst.append({"t": time.time(), "res": keep, "base": b, "phone": phone})
+        lst.append({"t": time.time(), "res": keep, "base": b, "phone": phone,
+                    "pf": _phone_fetched(r)})
         _RECENT[vk] = lst
         while len(_RECENT) > RECENT_MAX:
             _RECENT.pop(next(iter(_RECENT)), None)
@@ -1084,6 +1094,8 @@ def _check_lock(obj, owner=None):
         elif r.get("result") != "found" or not r.get("base_song") or r.get("busy") \
                 or (r.get("shazam_partial") and not own):
             why = "not_an_answer"
+        elif x.get("pf") and not own:
+            why = "phone_fetched"           # PHONE FETCH: the clip itself was client input
         elif x["phone"] and not own and not _crown_vouches(r)[0]:
             why = "phone_" + _crown_vouches(r)[1]
         elif gate and not own and not VC.confirmed(r)[0]:
@@ -1186,6 +1198,10 @@ def _vid_put(key, res, base=None):
         # ONE REEL, ONE BEST ANSWER: a proven crown the server verified itself is kept even
         # when the phone named the song (see _phone_proven); anything else stays phone-only
         pok, pwhy = _phone_proven(r) if PROVEN_ON else (False, "off")
+        if _phone_fetched(r):
+            # PHONE FETCH: the crown was verified against the phone's audio, so "proven" proves
+            # nothing about the reel itself
+            pok, pwhy = False, "phone_fetched"
         if pok:
             phone, why = True, "phone_proven"
         else:
@@ -1202,12 +1218,13 @@ def _vid_put(key, res, base=None):
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
-            if k not in ("cached", "_phone_named", "_phone_nomatch", "phone", "joined",
+            if k not in ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
                          "vid_hit", "replay", "busy", "vid_ok", "held")}
     b = None
     if isinstance(base, dict):
         b = {k: v for k, v in base.items()
-             if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "phone", "cached")}
+             if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
+                         "cached")}
     if phone:
         keep["phone_proven"] = True
         _phone_scrub(keep)
@@ -2498,7 +2515,11 @@ def _get_source_noted(url, key):
     _setn = getattr(_ig, "set_wait_note", None)
     if _setn is not None:
         _setn(lambda m: _prog_set(key, 6, m))
+    # PHONE FETCH: this scan's phone read the reel (a /base or /find that carried ?pf=)
+    _phone = PF.phone_for(PF.CUR.get())
     try:
+        if _phone is not None:
+            return E.get_source(url, defer_crosscheck=True, phone=_phone)
         return E.get_source(url, defer_crosscheck=True)
     finally:
         if _setn is not None:
@@ -2560,6 +2581,8 @@ def _phase1(url, key, t0):
         "url": key,
         "art": None,
     }
+    if src.get("phone_fetched"):
+        res["_phone_fetched"] = True     # PHONE FETCH: no shared cache (_phone_unconfirmed)
     # SPEED FIX 1: the video this clip is, so the finished answer can be saved under it and the
     # page can keep its device copy under the same key (the link's own id, else the one
     # get_source resolved; a short link was resolved by _answer_get before this ran)
@@ -12441,6 +12464,10 @@ class H(BaseHTTPRequestHandler):
                    # phone's ShazamKit (docs/SHAZAMKIT-ON-DEVICE.md)
                    "phone_probes": P.health(),
                    "does": ["tiktok", "instagram", "soundcloud", "youtube"]}
+            if PF.ON:
+                # PHONE FETCH: only with CRATE_PHONE_FETCH on, so /health is unchanged when off.
+                # The page asks an app build with ADDIFY_NATIVE.igfetch to read the reel first.
+                _hb["phone_fetch"] = PF.health()
             if not VID_CACHE_ON:
                 # SPEED FIX 1 kill switch reaches the phones too: the page stops answering from
                 # its device copies (only sent when OFF, so /health is unchanged by default)
@@ -12583,6 +12610,11 @@ class H(BaseHTTPRequestHandler):
         # it never takes the scan gate's last free slot.
         _qr = (q.get("qr") or [""])[0]
         _REQ_QR.set(int(_qr) if _qr.isdigit() and len(_qr) < 3 else None)
+        # PHONE FETCH: ?pf= is the page's id for this scan's phone read of an Instagram reel.
+        # Set on every scan request (None unless a /base or /find carried one and the flag is
+        # on), so a kept-alive connection never carries an old one.
+        PF.CUR.set(PF.bind((q.get("pf") or [""])[0])
+                   if u.path in ("/base", "/find") and "instagram.com" in link else None)
         self._batch = _is_batch(self.headers)
         # ADDIFY_SCAN_RESULT_S (NAMING.md): the page's /edits fallback for a hunt it streamed
         # with ?scan=<id> gets that hunt's finished answer, not a second whole scan.
@@ -12951,6 +12983,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, record_review_note(RL.cap_body(json.loads(body.decode()))))
             if u.path == "/probes/result":
                 return self._send(*P.http_result(parse_qs(u.query), body))
+            if u.path == "/phonefetch":
+                return self._send(*PF.http_post(parse_qs(u.query), body))
             if u.path == "/feedback":
                 return self._send(200, record_feedback(RL.cap_body(json.loads(body.decode())),
                                                        owner=OWN.who(self)))

@@ -4234,7 +4234,7 @@ def fill_sound_creator(out, at=""):
     return h
 
 
-def get_source(url, defer_crosscheck=False):
+def get_source(url, defer_crosscheck=False, phone=None):
     """-> {platform, audio, credit_title, credit_author, is_original, desc, tmp}.
 
     `defer_crosscheck=True` returns as soon as the ANSWER-BEARING audio is on disk, with
@@ -4247,22 +4247,40 @@ def get_source(url, defer_crosscheck=False):
     download error - because the caller only ever learns the path from a returned dict.
     FETCH and PROFILE both found leaked scan dirs (a.mp3, v.mp4, v.wav) in $TMPDIR. Any
     exception now removes it here; the TikTok cross-check thread, which may still be
-    writing, removes it again when it ends (the TikTok branch of _get_source_impl)."""
+    writing, removes it again when it ends (the TikTok branch of _get_source_impl).
+
+    `phone` (PHONE FETCH, phone_fetch.py; None everywhere but a /base or /find that carried ?pf=)
+    is handed to ig.get_reel: the scanning phone's own read of an Instagram reel."""
     tmp = tempfile.mkdtemp()
     try:
-        return _get_source_impl(url, defer_crosscheck, tmp)
+        return _get_source_impl(url, defer_crosscheck, tmp, phone)
     except BaseException:
         _cleanup_dir(tmp)
         raise
 
 
-def _get_source_impl(url, defer_crosscheck, tmp):
+def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
     if "instagram.com" in url:
-        r = ig.get_reel(url)       # fetch_reel + reel cache, cooldown, patience (ig.py GET_REEL)
+        # fetch_reel + reel cache, cooldown, patience (ig.py GET_REEL); the phone's read first
+        # when this scan has one (PHONE FETCH)
+        r = ig.get_reel(url, phone=phone) if phone is not None else ig.get_reel(url)
         audio = os.path.join(tmp, "a.wav")
+        mp4 = os.path.join(tmp, "v.mp4")
+        if r.get("phone"):
+            # the phone's CDN link: CDN hosts only, size-capped. If it will not download here,
+            # the server reads the reel itself, exactly as with no phone at all.
+            _pt = time.time()
+            try:
+                import phone_fetch as _PFM
+                _PFM.download(r["video_url"], mp4, timeout=90)
+                tlog("ig_phone", time.time() - _pt, code=r.get("code"), ok=True, why="download")
+            except Exception as _e:
+                tlog("ig_phone", time.time() - _pt, code=r.get("code"), ok=False,
+                     why="download:%s" % type(_e).__name__)
+                r = ig.get_reel(url)
         if r.get("video_url"):
-            mp4 = os.path.join(tmp, "v.mp4")
-            open(mp4, "wb").write(fetch(r["video_url"], binary=True, timeout=90))
+            if not r.get("phone"):
+                open(mp4, "wb").write(fetch(r["video_url"], binary=True, timeout=90))
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4,
                             "-ac", "1", "-ar", "44100", audio], check=True)
         elif r.get("audio_url"):
@@ -4286,7 +4304,10 @@ def _get_source_impl(url, defer_crosscheck, tmp):
                 # name the song over a disagreeing Shazam row (credit_asset)
                 "credit_is_audio": not r.get("video_url") and bool(r.get("audio_url")),
                 "desc": r.get("caption") or "", "handle": r.get("owner"),
-                "thumb": r.get("art") or r.get("thumbnail"), "tmp": tmp}
+                "thumb": r.get("art") or r.get("thumbnail"), "tmp": tmp,
+                # PHONE FETCH: the audio came from the scanning phone's read (client input),
+                # so server.py keeps this scan's answer out of every shared cache
+                **({"phone_fetched": True} if r.get("phone") else {})}
     # tiktok. The VIDEO-audio fetch (tikwm resolve + mp4 download + ffmpeg, the
     # slowest independent leg - measured 6.3s of an 11s get_source on a long clip) and
     # the oEmbed credit call only need the RESOLVED url, so start both the moment the

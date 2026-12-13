@@ -223,6 +223,7 @@ class MainActivity : AppCompatActivity() {
         s.allowFileAccess = false
         s.allowContentAccess = false
         /* The page detects the app by ADDIFY_NATIVE and by its user agent token (crate.html: /Addify(-iOS|-Android)?\//). */
+        InstagramFetch.noteWebViewAgent(s.userAgentString)   // its Chrome version, for the phone fetch agent
         s.userAgentString = s.userAgentString + " Addify-Android/" + BuildConfig.VERSION_NAME
 
         val bridged = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
@@ -469,6 +470,7 @@ class MainActivity : AppCompatActivity() {
         when (m.optString("h")) {
             "addify" -> onAddify(body)
             "addifyStore" -> store.handle(body, reply)
+            "addifyIG" -> InstagramFetch.handle(body, reply)     // phone fetch (engine/phone_fetch.py)
             "exportFinds" -> exportFinds(body, reply)
             "openSettings" -> openAppSettings(reply)
             else -> reply(null, "bad message")

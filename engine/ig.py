@@ -290,6 +290,13 @@ def _logged_out_reel(code, page, sess, retry=True, timeout=None, info=None):
             pass
     if state != "ok":
         return None, state
+    return _product_reel(code, pi, page)
+
+
+def _product_reel(code, pi, page=None):
+    """A logged-out GraphQL product (+ the embed page, for the naming) -> (result, None), or
+    (None, "photo") when it holds no playable video. Shared by the server's own read and the
+    phone's (phone_fetch.py), so both map Instagram's answer the same way."""
     vurl = _product_video(pi)
     if not vurl:
         return None, "photo"
@@ -790,8 +797,15 @@ def _cool(why):
         _tlog("ig_cool", IG_COOL_S, why=why)
 
 
-def get_reel(url):
-    """fetch_reel with the reel cache, the cooldown and patience (GET_REEL above)."""
+def get_reel(url, phone=None):
+    """fetch_reel with the reel cache, the cooldown and patience (GET_REEL above).
+
+    PHONE FETCH (CRATE_PHONE_FETCH, phone_fetch.py). `phone` is a callable(code) -> (result or
+    None, why) that waits a few seconds for the scanning phone's own logged-out read of this reel
+    and returns it already checked (Instagram CDN link, matching shortcode and media id). It is
+    asked only after the reel cache misses. A phone answer is used for this scan and NEVER put in
+    the reel cache (it is client input); its result carries phone=True. Anything else (no answer
+    in time, a refusal, a check that failed) falls through to the server's own read, unchanged."""
     import copy
     code = parse_code(url)
     if not code:
@@ -802,6 +816,17 @@ def get_reel(url):
         if hit is not None:
             _tlog("ig_cache", 0.0, code=code, kind="hit")
             return copy.deepcopy(hit)
+    if phone is not None:
+        t0 = time.time()
+        try:
+            pr, pwhy = phone(code)
+        except Exception as e:
+            pr, pwhy = None, "error:%s" % type(e).__name__
+        if pr and (pr.get("video_url") or pr.get("audio_url")):
+            _tlog("ig_route", time.time() - t0, code=code, route="phone", why=None,
+                  relay_tries=0, relay=None, via=pr.get("via"), direct=False, block=False)
+            return pr
+        _tlog("ig_phone", time.time() - t0, code=code, ok=False, why=pwhy)
     if IG_NEG_S > 0:
         msg = _cache_get(_NEG_CACHE, code, now)
         if msg is not None:

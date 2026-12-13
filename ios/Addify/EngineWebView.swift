@@ -37,13 +37,15 @@ struct EngineWebView: UIViewRepresentable {
         /* Lets the page know it is inside the app (feature-detect with window.ADDIFY_NATIVE).
            Injected at document start so it exists before any page script runs.
            shazamkit: this build can answer the engine's Shazam probes on the phone
-           (ShazamProbe.swift). The page uses it only when the engine also says so. */
-        let flag = "window.ADDIFY_NATIVE={platform:'ios',version:'\(Coordinator.appVersion)',share:true,shazamkit:\(ShazamProbe.protocolVersion),store:1};"
+           (ShazamProbe.swift). igfetch: this build can read a public Instagram reel on the
+           phone (InstagramFetch.swift). The page uses each only when the engine also says so. */
+        let flag = "window.ADDIFY_NATIVE={platform:'ios',version:'\(Coordinator.appVersion)',share:true,shazamkit:\(ShazamProbe.protocolVersion),igfetch:\(InstagramFetch.protocolVersion),store:1};"
         ucc.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: Coordinator.themeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: Coordinator.screenScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         ucc.add(context.coordinator, name: "addify")
         ucc.addScriptMessageHandler(ShazamKitHandler(), contentWorld: .page, name: ShazamKitHandler.name)
+        ucc.addScriptMessageHandler(InstagramFetchHandler(), contentWorld: .page, name: InstagramFetchHandler.name)
         ucc.addScriptMessageHandler(StoreKitHandler(), contentWorld: .page, name: StoreKitHandler.name)
         ucc.addScriptMessageHandler(ExportFindsHandler(bridge: bridge), contentWorld: .page, name: ExportFindsHandler.name)
         ucc.addScriptMessageHandler(OpenSettingsHandler(), contentWorld: .page, name: OpenSettingsHandler.name)
