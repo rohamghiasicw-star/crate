@@ -5654,6 +5654,36 @@ def _fig_label(res, measured, reup, crown, source_v):
     return lbl
 
 
+# FIG_FP_HOLD (wave 3, 2026-12-13). The figure must not move a crown off a row whose raw fp
+# leads the target by a real margin when both cores are saturated. Two uploads at core 1.000 are
+# not separated by core (findings/core-saturation.md), but raw chromaprint fp is not saturated
+# (findings/mason-exact-mix.md), while the figure's EQ leg on a pitched clip is the weakest
+# reading we take. mason: the walk crowns aaron's mashup (fp 0.8225, core 1.0, accuracy.md's
+# expected crown) and the EQ leg (90 vs 100) moved it to "How To Dougie Freestyle" (fp 0.704).
+# Every recorded figure move (live 7 days, lab and harness tlogs since 2026-09) with both cores
+# saturated led by at most 0.029 fp except mason's 0.1185; the AKAI move the owner's correction
+# confirms led by 0.006. 0.08 is FP_LEAD, the lead mason-exact-mix measured as real.
+FIG_FP_HOLD = os.environ.get("CRATE_FIG_FP_HOLD", "1") != "0"
+FIG_FP_HOLD_LEAD = float(os.environ.get("CRATE_FIG_FP_HOLD_LEAD", "0.08"))
+FIG_FP_HOLD_CORE = float(os.environ.get("CRATE_FIG_FP_HOLD_CORE", "0.99"))
+
+
+def _fig_fp_hold(top, cand):
+    """True when `top` keeps the crown against `cand` on raw fp (FIG_FP_HOLD): both cores
+    >= FIG_FP_HOLD_CORE and top's fp leads cand's by >= FIG_FP_HOLD_LEAD. Needs both fps."""
+    if not FIG_FP_HOLD or top is None or cand is None:
+        return False
+    try:
+        tc, cc = float(top.get("core") or 0.0), float(cand.get("core") or 0.0)
+        tf, cf = top.get("fp"), cand.get("fp")
+        if tf is None or cf is None:
+            return False
+        return (tc >= FIG_FP_HOLD_CORE and cc >= FIG_FP_HOLD_CORE
+                and float(tf) - float(cf) >= FIG_FP_HOLD_LEAD - 1e-9)
+    except (TypeError, ValueError):
+        return False
+
+
 def _crown_by_figure(clean_all, top, source_v, shown_urls, pitched_of, null_of):
     """Move the crown to the gate-clean row with the highest figure.
 
@@ -5693,6 +5723,12 @@ def _crown_by_figure(clean_all, top, source_v, shown_urls, pitched_of, null_of):
         if f0[c.get("url")] <= cur:
             break
         if top is not None and c.get("url") == top.get("url"):
+            continue
+        if _fig_fp_hold(top, c):
+            # saturated pair, the pick's raw fp leads by a real margin: the figure's legs
+            # do not outweigh the fingerprint (FIG_FP_HOLD)
+            info.setdefault("fp_hold", []).append(
+                {"title": c.get("title"), "fp": c.get("fp"), "top_fp": top.get("fp")})
             continue
         if top is not None and _level_with(_row, _cand_row(top), p0):
             # ahead only on the first-window score: it prints level with the pick instead
@@ -7857,6 +7893,7 @@ def _phase2(ctx, on_cand=None):
                        to_fig=(_fig_info.get("to") or {}).get("fig"),
                        nulls=len(_fig_info.get("null") or []),
                        level=len(_fig_info.get("level") or []),
+                       fp_hold=[(h.get("title") or "")[:40] for h in _fig_info.get("fp_hold") or []],
                        null_secs=_fig_info.get("null_secs"),
                        tried=len(_fig_info.get("tried") or []))
             except Exception as _fex:
