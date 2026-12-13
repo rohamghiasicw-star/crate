@@ -7287,7 +7287,9 @@ def _phase2(ctx, on_cand=None):
             # HUNT BUDGET (CRATE_HUNT_BUDGET, off by default): this find_edit is the scan's
             # hunt, on the clock its tlog row is measured from (_t, huntbudget/MEASURE.md)
             if hasattr(E, "hunt_budget_arm"):
-                E.hunt_budget_arm(_t)
+                # CRATE_HUNT_EXTEND: an extended cap still ends inside the scan's deadline
+                E.hunt_budget_arm(_t, deadline=(t0 + SCAN_DEADLINE_S
+                                                - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)))
             if getattr(E, "SEEK_MOFF", False):
                 E.seek_plan_arm(ctx.get("seek_plan"))      # CRATE_SEEK_MOFF (flag-gated)
             edit = loop.run_until_complete(E.find_edit(

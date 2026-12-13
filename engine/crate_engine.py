@@ -11618,18 +11618,31 @@ try:
 except ValueError:
     HUNT_CAP = 35.0
 HUNT_CAP = max(HUNT_CAP, HUNT_BUDGET)
+# CRATE_HUNT_EXTEND (wave 2, 2026-12-13). Live 12-07..12-13 the rule fired on 45-53 hunts and
+# skipped dl_main / evidence_lane on most of them, yet those hunts still ended at a median 46.9 s
+# (51.3 s in the audit's count): wave 1 alone took ~19 s, and on the typical one 9 of its 14
+# downloads FAILED (YouTube rows). Rule 1 read that as "no evidence" when most of the evidence
+# was never fetched. Now, when at least half of wave 1's downloads failed (4+ tried), T and C
+# each move HUNT_EXTEND_S later, but never past the scan's own deadline (hunt_budget_arm's
+# `deadline`, server: request start + ADDIFY_SCAN_DEADLINE_S - HUNT_EXTEND_MARGIN).
+HUNT_EXTEND = _speed_flag("CRATE_HUNT_EXTEND", True)
+HUNT_EXTEND_S = float(os.environ.get("CRATE_HUNT_EXTEND_S", 15.0))
+HUNT_EXTEND_MIN = 4
+HUNT_EXTEND_MARGIN = 10.0     # what ranking, gates and the null control take after the cap
 HUNT_EVID_CORE = 0.62      # = CORE_EDIT: "a real edit match, not a coincidence"
 HUNT_EVID_FP = 0.62        # raw fp strictly above: all 504 false matcher pairs read <= 0.613
 _HB_TLS = threading.local()
 
 
-def hunt_budget_arm(t0=None):
+def hunt_budget_arm(t0=None, deadline=None):
     """server._phase2, right before its find_edit call: that call is the scan's hunt, its
     clock started at t0 (the `_t` the find_edit tlog row is measured from). No-op when off.
-    Honoured only by a find_edit entered within 5 s on this thread, then cleared."""
+    Honoured only by a find_edit entered within 5 s on this thread, then cleared.
+    `deadline` (epoch s): HUNT_EXTEND never moves the cap past it."""
     if HUNT_BUDGET > 0:
         _HB_TLS.t0 = time.time() if t0 is None else float(t0)
         _HB_TLS.armed_at = time.time()
+        _HB_TLS.deadline = None if deadline is None else float(deadline)
 
 
 def _hunt_budget():
@@ -11672,9 +11685,12 @@ class _HuntBudget(object):
     >= 0.62 or raw fp > 0.62, and from then on every method here answers "as today".
     `dead` is set once when the cap fires: no commit, download or wave after it."""
 
-    def __init__(self, T, C, t0=None, hook=None, clock=time.time):
+    def __init__(self, T, C, t0=None, hook=None, clock=time.time, deadline=None):
         self.T, self.C, self.clock, self.hook = float(T), float(C), clock, hook
         self.t0 = clock() if t0 is None else float(t0)
+        self.deadline = deadline          # HUNT_EXTEND: absolute; the cap never moves past it
+        self.dl = {}                      # HUNT_EXTEND: wave -> [tried, failed]
+        self.extended = None
         self.lock = threading.Lock()
         self.evidence = self.dead = False
         self.best_core = self.best_fp = 0.0
@@ -11691,6 +11707,35 @@ class _HuntBudget(object):
         if self.evidence:
             return None
         return max(0.0, self.C - self.elapsed())
+
+    def count_dl(self, wave, ok):
+        """HUNT_EXTEND: one head download of `wave` finished, `ok` = it gave audio."""
+        with self.lock:
+            n = self.dl.setdefault(wave or "?", [0, 0])
+            n[0] += 1
+            if not ok:
+                n[1] += 1
+
+    def wave_done(self, wave):
+        """HUNT_EXTEND: after wave 1, when half or more of its downloads failed, T and C move
+        HUNT_EXTEND_S later (never past `deadline`). -> the extension in s, or None."""
+        if not HUNT_EXTEND or self.extended is not None:
+            return None
+        with self.lock:
+            tried, failed = self.dl.get(wave, [0, 0])
+            if self.evidence or self.dead or tried < HUNT_EXTEND_MIN or failed * 2 < tried:
+                return None
+            ext = HUNT_EXTEND_S
+            if self.deadline is not None:
+                ext = min(ext, self.deadline - self.t0 - self.C)
+            if ext <= 0:
+                return None
+            self.T += ext
+            self.C += ext
+            self.extended = round(ext, 2)
+        tlog("hunt_extend", 0.0, wave=wave, tried=tried, failed=failed, ext=self.extended,
+             T=self.T, C=self.C, at=round(self.elapsed(), 2))
+        return self.extended
 
     def note(self, core, fp):
         """Caller holds `lock` (the commit in _download_and_score)."""
@@ -11846,7 +11891,8 @@ class _HuntBudget(object):
         self.map_bounded("batch", work, items, workers)
 
     def summary(self):
-        return {"at": self.fired_at, "T": self.T, "C": self.C,
+        return {"at": self.fired_at, "T": self.T, "C": self.C, "extended": self.extended,
+                "dl": {k: list(v) for k, v in self.dl.items()},
                 "cap": bool(self.cut), "waves_skipped": list(self.skipped),
                 "cut": list(self.cut), "inflight_abandoned": self.abandoned,
                 "queued_cancelled": self.cancelled,
@@ -11946,6 +11992,8 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
             return
         _dt1 = time.time()
         _hunt_call(_hk, "d")
+        if _bud is not None:
+            _bud.count_dl(wave, bool(got))      # HUNT_EXTEND
         if YT_WALL and _is_yt_row(c):
             # CRATE_YT_WALL reads today's route: a cookie-file download does not end the wall
             _yt_dl_note(bool(got) and not (_ck is not None and got in _ck.paths))
@@ -12875,9 +12923,12 @@ async def find_edit(*args, **kwargs):
     _t0, _armed = getattr(_HB_TLS, "t0", None), getattr(_HB_TLS, "armed_at", None)
     _HB_TLS.t0 = _HB_TLS.armed_at = None
     _hb = None
+    _hbd = getattr(_HB_TLS, "deadline", None)
+    _HB_TLS.deadline = None
     if (HUNT_BUDGET > 0 and _t0 is not None and _armed is not None
             and time.time() - _armed < 5.0):
-        _hb = _HuntBudget(HUNT_BUDGET, HUNT_CAP, t0=_t0, hook=_hunt_hook())
+        _hb = _HuntBudget(HUNT_BUDGET, HUNT_CAP, t0=_t0, hook=_hunt_hook(),
+                          deadline=_hbd)
     _HB_TLS.hb = _hb
     # YOUTUBE COOKIE FILE: a fresh per-scan budget, read by _download_and_score (None = off)
     _YTCKF_TLS.scan = _ytckf_arm()
@@ -13716,6 +13767,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                 max_dl + len(_style_x), clip_ctx=clip_ctx, on_scored=_w1_hit,
                                 wave="dl_wave1")
         tlog("dl_wave1", time.time() - _tw1, n=n)
+        if _hb is not None:
+            _hb.wave_done("dl_wave1")           # HUNT_EXTEND
         _wave1_done = [c for c in wave1 if c.get("_done")]
         if RECALL_LANE and base_title and shazam_reliable:
             _rc_w1 = recall_settled(cands)
