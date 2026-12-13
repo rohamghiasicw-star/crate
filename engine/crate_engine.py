@@ -7234,6 +7234,24 @@ def _slug_title(url):
     return m.group(2).replace("-", " ").strip(), m.group(1).replace("-", " ").strip()
 
 
+# CRATE_CORR_TITLE (wave 2, 2026-12-13): a YouTube correction row carried no title (its URL has no
+# slug and _meta's yt-dlp spawn is bot-walled), so every title tier read it as an untitled row. It
+# now takes the correction's right_title, and failing that YouTube's oEmbed (no player request,
+# answers through the wall: 2 of 2 correction videos from the droplet, 2026-12-13).
+CORR_TITLE = _speed_flag("CRATE_CORR_TITLE", True)
+
+
+def yt_oembed(url, timeout=4.0):
+    """-> (title, author) from YouTube's oEmbed endpoint, ("", "") on any failure."""
+    try:
+        api = ("https://www.youtube.com/oembed?format=json&url="
+               + urllib.parse.quote(url or "", safe=""))
+        j = json.loads(_cffi_get(api, timeout=timeout).text)
+        return (str(j.get("title") or "").strip()[:200], str(j.get("author_name") or "").strip()[:120])
+    except Exception:
+        return "", ""
+
+
 def comment_candidates(links):
     """[{"url","likes","from_creator"}] from comment_audio_urls(with_meta=True)
     -> candidate rows in the same shape `search_edits` returns.
@@ -7261,6 +7279,11 @@ def comment_candidates(links):
                     "thumb": (L.get("thumb") if isinstance(L, dict) else None)})
         if isinstance(L, dict) and L.get("correction"):
             out[-1]["correction"] = True     # CORRECTIONS 2026-09-29 (server.py decides it)
+            if CORR_TITLE and not ti and (L.get("right_title") or "").strip():
+                # CRATE_CORR_TITLE: a YouTube watch URL has no slug, so the row entered the
+                # pool untitled; the correction's own title (given, the user's pick, oEmbed)
+                # stands in until _meta answers (it never does through the bot wall)
+                out[-1]["title"] = L["right_title"].strip()[:200]
             if L.get("at") is not None:
                 out[-1]["corr_at"] = float(L["at"])   # SECTION 2026-12-05
                 _hs = _corr_yt_head_s(out[-1])
@@ -7290,6 +7313,14 @@ def _comment_meta(cands):
                     c["uploader"] = up
                 if th and not c.get("thumb"):
                     c["thumb"] = th
+                if (CORR_TITLE and not ti and c.get("correction") and _is_yt_row(c)
+                        and not (c.get("title") or "").strip()):
+                    ti, _au = yt_oembed(c["url"])        # CRATE_CORR_TITLE: no title at all
+                    if ti:
+                        c["title"] = ti
+                        if _au and not c.get("uploader"):
+                            c["uploader"] = _au
+                        tlog("corr_title", 0.0, url=c["url"][:120], via="oembed")
                 c["link_alive"] = bool(ti or pl)
     except Exception:
         pass

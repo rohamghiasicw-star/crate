@@ -721,6 +721,20 @@ def _slug_title(u):
     return m.group(2).replace("-", " ").strip() if m else ""
 
 
+def _oembed_title(u, timeout=6):
+    """CRATE_CORR_TITLE (wave 2, 2026-12-13): a YouTube video's title from YouTube's oEmbed
+    (no player request, answers through the bot wall). "" when it is not YouTube or fails."""
+    if not re.search(r"(?:youtube\.com|youtu\.be)/", u or "", re.I):
+        return ""
+    try:
+        api = ("https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(u, safe=""))
+        req = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return str(json.loads(r.read().decode("utf-8", "replace")).get("title") or "").strip()[:200]
+    except Exception:
+        return ""
+
+
 def _age(ts):
     s = max(0, int(time.time() - (ts or 0)))
     return ("%dm" % (s // 60)) if s < 3600 else ("%dh" % (s // 3600)) if s < 172800 \
@@ -775,6 +789,9 @@ def cmd_add(argv):
             if (clip_keys(r["url"]) & clip_keys(url) and r.get("pick_url")
                     and norm_audio_url(r["pick_url"]) == right and r.get("pick_title")):
                 title, title_from = r["pick_title"], "user pick"
+    if not title:                 # a YouTube video has no slug: its oEmbed title (CRATE_CORR_TITLE)
+        title = _oembed_title(right)
+        title_from = "oembed" if title else None
     if not title:                 # a placeholder; the engine writes the real one on verify
         title, title_from = _slug_title(right), "slug"
     e = {"url": url, "right_url": right, "right_title": title or "", "right_title_from": title_from,

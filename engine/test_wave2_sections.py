@@ -150,5 +150,61 @@ class FreeFailed(unittest.TestCase):
         self.assertTrue(r._take_fetch(pre=True))
 
 
+
+class CorrTitle(unittest.TestCase):
+    YT = "https://www.youtube.com/watch?v=F9xb3lLw0dA"
+
+    def setUp(self):
+        self.old = (E.CORR_TITLE, E._meta, E.yt_oembed)
+        self.oe = []
+        E._meta = lambda u: (0, "", "", None)          # bot-walled
+        E.yt_oembed = lambda u, timeout=4.0: (self.oe.append(u) or ("hot girl bummer (tiktok remix)",
+                                                                      "insanestxr"))
+
+    def tearDown(self):
+        E.CORR_TITLE, E._meta, E.yt_oembed = self.old
+
+    def test_right_title_names_a_youtube_correction_row(self):
+        c = E.comment_candidates([{"url": self.YT, "correction": True,
+                                   "right_title": "hot girl bummer x hot girl bummer"}])[0]
+        self.assertEqual(c["title"], "hot girl bummer x hot girl bummer")
+        E._comment_meta([c])
+        self.assertEqual(self.oe, [])                  # a title already: no oEmbed
+        self.assertEqual(c["title"], "hot girl bummer x hot girl bummer")
+
+    def test_oembed_when_no_title_at_all(self):
+        c = E.comment_candidates([{"url": self.YT, "correction": True}])[0]
+        self.assertEqual(c["title"], "")
+        E._comment_meta([c])
+        self.assertEqual(c["title"], "hot girl bummer (tiktok remix)")
+        self.assertEqual(c["uploader"], "insanestxr")
+        self.assertTrue(c["link_alive"])
+
+    def test_soundcloud_keeps_its_slug(self):
+        c = E.comment_candidates([{"url": "https://soundcloud.com/a/my-song", "correction": True,
+                                   "right_title": "Given"}])[0]
+        self.assertEqual(c["title"], "my song")
+
+    def test_plain_comment_link_is_untouched(self):
+        c = E.comment_candidates([{"url": self.YT, "right_title": "x"}])[0]
+        self.assertEqual(c["title"], "")
+        E._comment_meta([c])
+        self.assertEqual(c["title"], "")
+        self.assertEqual(self.oe, [])
+
+    def test_flag_off(self):
+        E.CORR_TITLE = False
+        c = E.comment_candidates([{"url": self.YT, "correction": True, "right_title": "x"}])[0]
+        self.assertEqual(c["title"], "")
+        E._comment_meta([c])
+        self.assertEqual(c["title"], "")
+
+
+class CorrectionsAdd(unittest.TestCase):
+    def test_oembed_title_only_for_youtube(self):
+        import corrections as CX
+        self.assertEqual(CX._oembed_title("https://soundcloud.com/a/b"), "")
+
+
 if __name__ == "__main__":
     unittest.main()
