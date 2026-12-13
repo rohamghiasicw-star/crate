@@ -3800,6 +3800,12 @@ LYRIC_MAX_Q = 3          # Genius lyric searches per clip, from the optional bud
 LYRIC_MIN_RUN = 5        # consecutive words a window must share with Genius's excerpt
 LYRIC_VOTES = 2          # separate windows that must name the same song
 LYRIC_JOIN = 6.0         # most the finished hunt ever waits on this lane
+# CRATE_LYRIC_NOWAIT (wave 2, 2026-12-13): live 12-07..12-13 the lane attached a vocal 0 times in
+# 204 runs (178 of them the no-crown "after" lane), while the join held the end of the hunt up to
+# LYRIC_JOIN. With this on, the "after" lane is not started, and a mashup lane started with the
+# hunt is read only if it has already finished (no wait). The early transcript still runs: it
+# fills E.whisper_segs' memo, which the target lane reads.
+LYRIC_NOWAIT = os.environ.get("CRATE_LYRIC_NOWAIT", "1").strip().lower() not in ("0", "false", "off", "no")
 # LYRIC STT EARLY (speed 2026-12-09, ~/crate-speedlab). In "after" mode the no-crown lane runs on
 # nearly every hunt (live tlog 2026-12-03..09: lyric_nocrown on 84 of 95 hunts), and it used to
 # START after every crown decision, so the whole whisper pass sat on the end of the scan: live
@@ -3810,6 +3816,17 @@ LYRIC_JOIN = 6.0         # most the finished hunt ever waits on this lane
 # whisper command, same lines: the Genius vote and everything after it are unchanged.
 LYRIC_STT_EARLY = os.environ.get("CRATE_LYRIC_STT_EARLY", "1").strip() != "0"
 LYRIC_STT_NICE = 10
+
+
+def _lyric_join(fut):
+    """The lyric lane's answer at the end of the hunt: waits up to LYRIC_JOIN, or not at all
+    under CRATE_LYRIC_NOWAIT (an unfinished lane reads {"none": "not ready"})."""
+    try:
+        return fut.result(timeout=(0.0 if LYRIC_NOWAIT else LYRIC_JOIN))
+    except Exception as ex:
+        if LYRIC_NOWAIT and not fut.done():
+            return {"none": "not ready"}
+        return {"none": type(ex).__name__}
 
 
 def _lyric_stt_early(audio):
@@ -8122,8 +8139,8 @@ def _phase2(ctx, on_cand=None):
         # that names Nonstop (2 of 2 offline on today's audio) never starts. When no upload
         # was crowned, run it now, after every crown decision: display only, same 2-window
         # Genius vote, same LYRIC_JOIN cap below.
-        if (_lyric_fut is None and LYRIC_NOCROWN and (not exact or LYRIC_AFTER) and fp
-                and base_title
+        if (_lyric_fut is None and LYRIC_NOCROWN and not LYRIC_NOWAIT
+                and (not exact or LYRIC_AFTER) and fp and base_title
                 and not res.get("base_uncertain") and src.get("audio")
                 and os.path.exists(src["audio"]) and os.path.exists(WHISPER_BIN)
                 and os.path.exists(WHISPER_MODEL)):
@@ -8141,10 +8158,7 @@ def _phase2(ctx, on_cand=None):
         # already names the song (an "A x B" mashup upload) needs no extra row.
         if _lyric_fut is not None:
             _t = time.time()
-            try:
-                _lv = _lyric_fut.result(timeout=LYRIC_JOIN)
-            except Exception as _ex:
-                _lv = {"none": type(_ex).__name__}
+            _lv = _lyric_join(_lyric_fut)
             try:                         # display only: it can never fail the request
                 _named = bool(_lv.get("song") and not res.get("base_uncertain") and not (
                     exact and _lyric_same(_s_core(_lv["song"]), _s_core(exact.get("title")))))

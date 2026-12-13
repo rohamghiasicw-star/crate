@@ -107,5 +107,42 @@ class CorrRescue(unittest.TestCase):
         self.assertEqual(rows("corr_rescue")[-1]["why"], "no download")
 
 
+class LyricNoWait(unittest.TestCase):
+    def setUp(self):
+        self.old = S.LYRIC_NOWAIT
+
+    def tearDown(self):
+        S.LYRIC_NOWAIT = self.old
+
+    def test_default_on(self):
+        self.assertTrue(self.old)
+
+    def test_unfinished_lane_is_not_waited_on(self):
+        from concurrent.futures import Future
+        S.LYRIC_NOWAIT = True
+        t = time.time()
+        self.assertEqual(S._lyric_join(Future()), {"none": "not ready"})
+        self.assertLess(time.time() - t, 0.2)
+
+    def test_finished_lane_is_read(self):
+        from concurrent.futures import Future
+        S.LYRIC_NOWAIT = True
+        f = Future()
+        f.set_result({"song": "Nonstop"})
+        self.assertEqual(S._lyric_join(f), {"song": "Nonstop"})
+
+    def test_flag_off_waits_as_before(self):
+        from concurrent.futures import Future
+        S.LYRIC_NOWAIT = False
+        old = S.LYRIC_JOIN
+        S.LYRIC_JOIN = 0.3
+        try:
+            t = time.time()
+            self.assertEqual(S._lyric_join(Future()), {"none": "TimeoutError"})
+            self.assertGreaterEqual(time.time() - t, 0.25)
+        finally:
+            S.LYRIC_JOIN = old
+
+
 if __name__ == "__main__":
     unittest.main()
