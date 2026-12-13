@@ -1640,6 +1640,9 @@ def tlog(stage, secs, **kw):
         pass
 
 
+_FSP.TLOG = tlog    # SHAZAM ROUTE HEALTH: find_song writes its "shazam_route" rows through this
+
+
 # FIX 3 (issue #12): ONE ROW PER HUNT THAT SAYS WHERE EVERY CANDIDATE WENT. Konnor: "Keep the
 # raw scores, speed ratio and reasons in logs". Every downloaded row is listed with its scores
 # and what happened to it; CRATE_POOL_LOG=1 adds the rows that were found and never downloaded,

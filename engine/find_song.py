@@ -208,6 +208,17 @@ def _shazam_route():
         return next(_SHZ_CYCLE)
 
 
+# The route (index into _SHZ_ROUTES) the paced pacer picked for the probe now being sent, or None
+# (then the round-robin above picks, as before). Set by _paced_shazamio around its send.
+_ROUTE_CV = contextvars.ContextVar("addify_shazam_route", default=None)
+
+
+def _route_url(ri):
+    if ri is not None and 0 <= ri < len(_SHZ_ROUTES):
+        return _SHZ_ROUTES[ri]
+    return _shazam_route()
+
+
 async def _shazam_shazamio(path):
     from shazamio import Shazam
     route = _shazam_route()
@@ -600,6 +611,166 @@ def pace_waited():
     return d["waited"] if d else 0.0
 
 
+# SHAZAM ROUTE HEALTH (2026-12-13, CRATE_SHAZAM_ROUTE_HEALTH, default ON, only with 2+ routes).
+# With 11 relays the old pacer still treated Shazam as ONE address: routes went round-robin blind,
+# and a single 429 from any one relay put a hold on EVERY route (4 s, doubling to 30 s while
+# refusals repeated), while the other 11 routes sat idle. Live tlog 2026-12-13 06:54 UTC
+# (ZSGhWKp1J, idle box, in_window 5): 7 calls, 6 refused, the pacer's hold reached 30 s and the
+# scan answered busy "no Shazam slot for 30s (cap 10s)"; its retry 70 s later did the same. Measured
+# from the live box the same day: one relay answered 5 calls 0.6 s apart, then 429, while the next
+# relay answered at once, and the refused relay had room again 15-30 s later. So the limit is per
+# address and short, and one refusal says nothing about the other routes. Here:
+#   * every route keeps its own state: calls in its own rolling ROUTE_WINDOW_S (at most ROUTE_N,
+#     under the 5 measured), a cool-down after a refusal (ROUTE_COOL_S, doubling while that route
+#     keeps refusing, ROUTE_COOL_MAX_S cap), a longer one after a network failure (ROUTE_NET_COOL_S
+#     doubling to ROUTE_NET_COOL_MAX_S: a dead relay is ejected, then re-tried now and then), a
+#     short one after a timeout, and a success score that heals with time (ROUTE_SCORE_HALF_S);
+#   * each probe takes the free route with the best score, least recently used first, so a burst
+#     spreads over every address before any address gets a second call;
+#   * a refusal cools THAT route only; the probe's retry goes straight out on another free route,
+#     no global hold. Only when every route is cooling or full does a probe wait (for the first one
+#     to free up), inside the same per-probe / per-scan / deadline caps as before;
+#   * a probe that is not patient gives up after refusals from ROUTE_TRIES routes (one route: 2,
+#     as before), so a scan is busy only when several addresses refused it in a row;
+#   * every call is logged (tlog "shazam_route": route index, outcome, seconds) and /health "pace"
+#     carries per-route counts, so the next look at relay health reads data, not guesses.
+# CRATE_SHAZAM_ROUTE_HEALTH=0 = the old blind round-robin and global hold, byte for byte.
+ROUTE_HEALTH = (os.environ.get("CRATE_SHAZAM_ROUTE_HEALTH", "1").strip() != "0")
+ROUTE_N = int(os.environ.get("CRATE_SHAZAM_ROUTE_N", "4") or 4)
+ROUTE_WINDOW_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_WINDOW_S", "61") or 61)
+ROUTE_COOL_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_COOL_S", "20") or 20)
+ROUTE_COOL_MAX_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_COOL_MAX_S", "120") or 120)
+ROUTE_NET_COOL_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_NET_COOL_S", "30") or 30)
+ROUTE_NET_COOL_MAX_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_NET_COOL_MAX_S", "600") or 600)
+ROUTE_TIMEOUT_COOL_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_TIMEOUT_COOL_S", "8") or 0)
+ROUTE_SCORE_HALF_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_SCORE_HALF_S", "600") or 600)
+ROUTE_TRIES = max(2, int(os.environ.get("CRATE_SHAZAM_ROUTE_TRIES", "3") or 3))
+# Called as TLOG(stage, secs, **kw) when set (crate_engine sets it to its tlog). None = no rows.
+TLOG = None
+
+
+def _routed():
+    """Route health is on: pacing on, the flag on, and more than one route to choose from."""
+    return PACE and ROUTE_HEALTH and len(_SHZ_ROUTES) > 1
+
+
+def _route_kind(status):
+    """A refusal's status -> 429 / 'net' / 'other' (route bookkeeping)."""
+    if status == 429:
+        return 429
+    if isinstance(status, str) and status.startswith("net"):
+        return "net"
+    return "other"
+
+
+class _Routes(object):
+    """Per-route health. Every method runs with _PACER.lock held."""
+
+    def __init__(self):
+        self.r = []
+
+    def _all(self):
+        while len(self.r) < len(_SHZ_ROUTES):
+            self.r.append({"sent": _collections.deque(), "cool_until": 0.0, "fails": 0,
+                           "net_fails": 0, "last": 0.0, "score": 1.0, "score_t": 0.0,
+                           "ok": 0, "r429": 0, "net": 0, "other": 0, "to": 0, "lat": None})
+        return self.r[:len(_SHZ_ROUTES)]
+
+    @staticmethod
+    def _score(st, now):
+        """Success score in [0, 1]; what was lost heals by half every ROUTE_SCORE_HALF_S."""
+        if st["score"] < 1.0 and st["score_t"]:
+            k = 0.5 ** (max(0.0, now - st["score_t"]) / ROUTE_SCORE_HALF_S)
+            return 1.0 - (1.0 - st["score"]) * k
+        return st["score"]
+
+    def _set_score(self, st, now, v):
+        st["score"], st["score_t"] = max(0.0, min(1.0, v)), now
+
+    @staticmethod
+    def _free_at(st, now):
+        while st["sent"] and st["sent"][0] <= now - ROUTE_WINDOW_S:
+            st["sent"].popleft()
+        at = max(now, st["cool_until"])
+        n = len(st["sent"])
+        if n >= ROUTE_N:
+            at = max(at, st["sent"][n - ROUTE_N] + ROUTE_WINDOW_S)
+        return at
+
+    def pick(self, now):
+        """-> (index of the free route to use, now) or (None, when the first route frees up)."""
+        best, best_key, first = None, None, None
+        for i, st in enumerate(self._all()):
+            at = self._free_at(st, now)
+            first = at if first is None else min(first, at)
+            if at <= now:
+                key = (-round(self._score(st, now), 1), st["last"], i)
+                if best_key is None or key < best_key:
+                    best, best_key = i, key
+        if best is not None:
+            return best, now
+        return None, (first if first is not None else now)
+
+    def take(self, i, now):
+        st = self._all()[i]
+        st["sent"].append(now)
+        st["last"] = now
+
+    def report(self, i, kind, now, lat=None):
+        """kind: 'ok', 429, 'net', 'other' or 'timeout'. -> seconds this route now cools."""
+        if i is None or not (0 <= i < len(_SHZ_ROUTES)):
+            return 0.0
+        st = self._all()[i]
+        sc = self._score(st, now)
+        cool = 0.0
+        if kind == "ok":
+            st["ok"] += 1
+            st["fails"] = st["net_fails"] = 0
+            self._set_score(st, now, 0.8 * sc + 0.2)
+            if lat is not None:
+                st["lat"] = round(lat if st["lat"] is None else 0.7 * st["lat"] + 0.3 * lat, 3)
+        elif kind == "timeout":
+            st["to"] += 1
+            self._set_score(st, now, 0.8 * sc)
+            cool = ROUTE_TIMEOUT_COOL_S
+        elif kind == "net":
+            st["net"] += 1
+            st["net_fails"] += 1
+            self._set_score(st, now, 0.5 * sc)
+            cool = min(ROUTE_NET_COOL_MAX_S, ROUTE_NET_COOL_S * 2 ** (st["net_fails"] - 1))
+        else:
+            st["r429" if kind == 429 else "other"] += 1
+            st["fails"] += 1
+            self._set_score(st, now, 0.8 * sc)
+            cool = min(ROUTE_COOL_MAX_S, ROUTE_COOL_S * 2 ** (st["fails"] - 1))
+        if cool > 0:
+            st["cool_until"] = max(st["cool_until"], now + cool)
+        return cool
+
+    def free_now(self, now):
+        return sum(1 for st in self._all() if self._free_at(st, now) <= now)
+
+    def snapshot(self, now):
+        out = []
+        for i, st in enumerate(self._all()):
+            self._free_at(st, now)
+            out.append({"i": i, "ok": st["ok"], "r429": st["r429"], "net": st["net"],
+                        "other": st["other"], "to": st["to"], "in_window": len(st["sent"]),
+                        "cool_s": round(max(0.0, st["cool_until"] - now), 1),
+                        "score": round(self._score(st, now), 2), "lat": st["lat"]})
+        return out
+
+
+def _route_log(ri, kind, secs, cool=0.0):
+    f = TLOG
+    if f is None or ri is None:
+        return
+    try:
+        f("shazam_route", secs, r=ri, st=kind, cool=round(cool, 1))
+    except Exception:
+        pass
+
+
 class _Pacer(object):
     def __init__(self):
         self.lock = _threading.Lock()
@@ -611,6 +782,7 @@ class _Pacer(object):
         self.stall_t0 = None                  # when the current run of 429s began (one route)
         self.waiters = {}                     # ticket -> (priority, ticket)
         self.seq = 0
+        self.routes = _Routes()               # SHAZAM ROUTE HEALTH (used only when _routed())
         self.stats = {"sent": 0, "waited_probes": 0, "wait_s": 0.0, "throttled": 0,
                       "http429": 0, "http5xx": 0, "http4xx": 0, "net_err": 0,
                       "timeouts": 0, "last_wait": 0.0, "last_429": None, "last_err": None,
@@ -637,7 +809,8 @@ class _Pacer(object):
             return max(base, last + PACE_WINDOW_S * (1 + (i - len(self.sent)) // n))
         return max(base, self.sent[i] + PACE_WINDOW_S)
 
-    async def acquire(self, scan):
+    async def acquire(self, scan, pick=None):
+        """Wait for a slot. ROUTE HEALTH: `pick` (a dict) gets "route", the route to send on."""
         prio = scan["t0"] if scan else _time.time()
         with self.lock:
             self.seq += 1
@@ -650,12 +823,20 @@ class _Pacer(object):
                     now = _time.time()
                     ahead = sum(1 for w in self.waiters if w < me)
                     at = self._slot_at(now, ahead)
+                    ri = None
+                    if _routed():
+                        ri, r_at = self.routes.pick(now)
+                        at = max(at, r_at)
                     if self._probing() and self.canary and now - self.canary_t < 15.0:
                         # FIX 4 round 3: a call already went out into Shazam's refusals; the
                         # rest wait for its answer (expires after 15 s: a probe that timed out)
                         at = max(at, now + 0.25)
-                    if ahead == 0 and at <= now:
+                    if ahead == 0 and at <= now and (ri is not None or not _routed()):
                         del self.waiters[me]
+                        if ri is not None:
+                            self.routes.take(ri, now)
+                        if pick is not None:
+                            pick["route"] = ri
                         if self._probing():
                             self.canary, self.canary_t = True, now
                             self.stats["canaries"] += 1
@@ -689,8 +870,11 @@ class _Pacer(object):
                 self.waiters.pop(me, None)
             raise
 
-    def answered(self, t_sent=None):
+    def answered(self, t_sent=None, ri=None):
         with self.lock:
+            if ri is not None:
+                self.routes.report(ri, "ok", _time.time(),
+                                   lat=(_time.time() - t_sent) if t_sent else None)
             self.bad_run = 0
             self.canary = False
             if self.stall_t0 is not None:     # how long Shazam's last run of 429s lasted
@@ -699,13 +883,17 @@ class _Pacer(object):
                 self.stats["max_stall_s"] = max(self.stats["max_stall_s"], st)
                 self.stall_t0 = None
 
-    def refused(self, status, scan):
+    def refused(self, status, scan, ri=None):
         with self.lock:
             now = _time.time()
             self.bad_run += 1
             hold = min(30.0, PACE_429_BACKOFF_S * (2 ** (self.bad_run - 1)))
             until = now + hold
             self.canary = False
+            if ri is not None:
+                # ROUTE HEALTH: only the route that refused cools; no hold on the other routes
+                hold = self.routes.report(ri, _route_kind(status), now)
+                until = 0.0
             if PACE_PROBE_S > 0 and len(_SHZ_ROUTES) == 1:
                 # FIX 4 round 3: one address. Nothing tells when Shazam has room again (3 to 62 s
                 # measured), so ask: the first retry after the old back-off, then one call every
@@ -731,11 +919,18 @@ class _Pacer(object):
             self.stats["last_err"] = "%s at %d" % (status, int(_time.time()))
         return hold
 
+    def route_timeout(self, ri):
+        with self.lock:
+            return self.routes.report(ri, "timeout", _time.time())
+
     def snapshot(self):
         with self.lock:
             now = _time.time()
             self._slot_at(now, 0)
             out = dict(self.stats)
+            if _routed():
+                out["routes"] = self.routes.snapshot(now)
+                out["routes_free"] = self.routes.free_now(now)
             out.update(in_window=len(self.sent), waiting=len(self.waiters),
                        limit=PACE_N, window_s=PACE_WINDOW_S,
                        hold_s=round(max(0.0, self.hold_until - now), 1),
@@ -762,7 +957,8 @@ def _oneshot_shazam():
         async def request(self, method, url, *args, **kwargs):
             # SHAZAM RELAYS: the paced probes come through here, so the round-robin route is
             # picked per request (this server's IP, then each CRATE_SHAZAM_PROXIES relay).
-            route = _shazam_route()
+            # SHAZAM ROUTE HEALTH: the pacer picked a healthy route for this probe (_ROUTE_CV).
+            route = _route_url(_ROUTE_CV.get())
             if route:
                 kwargs["proxy"] = route
             async with aiohttp.ClientSession() as s:
@@ -859,15 +1055,21 @@ async def _paced_shazamio(path, timeout, scan):
                 scan["memo"] = scan.get("memo", 0) + 1
             return ans
     for attempt in range(1, PACE_MAX_TRIES + 1):
+        pick = {}
         try:
-            await _PACER.acquire(scan)
+            await _PACER.acquire(scan, pick)
         except Throttled:
+            ans, got = await _audd_try(path, scan)      # CRATE_AUDD (default off)
+            if got:
+                return ans
             _scan_throttled(scan, "slot")
             if scan is not None:
                 scan["wait_t0"] = None
             raise
+        ri = pick.get("route")           # ROUTE HEALTH: the route picked for this call, or None
         t_sent = _time.time()
         left = max(0.5, timeout - sig_s) if attempt == 1 else timeout
+        tok = _ROUTE_CV.set(ri)
         try:
             try:
                 if sig is not None:
@@ -881,27 +1083,131 @@ async def _paced_shazamio(path, timeout, scan):
         except asyncio.TimeoutError:
             with _PACER.lock:
                 _PACER.canary = False    # no answer either way: the next probe may ask
+            if ri is not None:
+                _route_log(ri, "timeout", _time.time() - t_sent, _PACER.route_timeout(ri))
             _scan_timeout(scan)          # the engine's stall path; server.py sees the count
             raise
         except _Refused as e:
-            _PACER.refused(e.status, scan)
+            cool = _PACER.refused(e.status, scan, ri)
+            if ri is not None:
+                _route_log(ri, e.status, _time.time() - t_sent, cool)
             _wait_mark(scan)
-            if attempt >= 2 and (attempt >= PACE_MAX_TRIES or not _patient(scan)):
+            # one route: a first ask stops at its 2nd refusal; ROUTE HEALTH: after refusals from
+            # ROUTE_TRIES routes (each retry goes out on another, healthy route)
+            if attempt >= (ROUTE_TRIES if ri is not None else 2) and (
+                    attempt >= PACE_MAX_TRIES or not _patient(scan)):
+                ans, got = await _audd_try(path, scan)  # CRATE_AUDD (default off)
+                if got:
+                    return ans
                 if scan is not None:
                     scan["wait_t0"] = None
                 with _PACER.lock:
                     _PACER.stats["throttled"] += 1
                 _scan_throttled(scan, "http %s" % e.status if isinstance(e.status, int)
                                 else str(e.status))
-                raise Throttled("shazam refused twice (%s)" % e.status)
+                raise Throttled("shazam refused twice (%s)" % e.status if ri is None else
+                                "shazam refused on %d routes (%s)" % (attempt, e.status))
             continue                     # the retry waits out the hold in acquire()
-        _PACER.answered(t_sent)
+        finally:
+            _ROUTE_CV.reset(tok)
+        if ri is not None:
+            _route_log(ri, "ok", _time.time() - t_sent)
+        _PACER.answered(t_sent, ri)
         if scan is not None:
             scan["answered"] = scan.get("answered", 0) + 1
             scan["wait_t0"] = None       # an answer: this scan is not waiting any more
         ans = _shazamio_answer(out)
         _memo_put(mkey, ans)
         return ans
+
+
+# AUDD FALLBACK (2026-12-13, CRATE_AUDD, default OFF, no key wired: a paid service is Roham's call).
+# Only where a probe is about to give up on Shazam (refused on ROUTE_TRIES routes, or no slot inside
+# its caps), the same cut window goes to AudD (api.audd.io, licensed, ~12 s window). Its answer comes
+# back in the probe's hit shape with backend "audd" and no skews (AudD gives none), so the sweep's
+# speed reading never rests on it. Capped per scan (CRATE_AUDD_PER_SCAN, default 2) and per hour
+# (CRATE_AUDD_PER_HOUR, default 30) so a bad Shazam day has a ceiling on spend. Never memoised.
+# Any AudD failure (no token, error code, timeout) = the old Throttled, unchanged.
+# Needs CRATE_AUDD=1 AND CRATE_AUDD_TOKEN. Price (2026-12-13, audd.io): 300 free, then $5/month
+# for 1,000. findings/shazam-routes-2026-12-13.md has the accuracy run on the regression clips.
+AUDD = os.environ.get("CRATE_AUDD", "0").strip() == "1"
+AUDD_TOKEN = (os.environ.get("CRATE_AUDD_TOKEN") or "").strip()
+AUDD_URL = os.environ.get("CRATE_AUDD_URL", "https://api.audd.io/")
+AUDD_TIMEOUT_S = float(os.environ.get("CRATE_AUDD_TIMEOUT_S", "6") or 6)
+AUDD_PER_SCAN = int(os.environ.get("CRATE_AUDD_PER_SCAN", "2") or 0)
+AUDD_PER_HOUR = int(os.environ.get("CRATE_AUDD_PER_HOUR", "30") or 0)
+_AUDD_SENT = _collections.deque()
+_AUDD_LOCK = _threading.Lock()
+
+
+def _audd_answer(js):
+    """AudD's JSON -> (answer, True) for a match (hit shape) or a real no-match (None);
+    (None, False) for an error (never a no-match)."""
+    if not isinstance(js, dict) or js.get("status") != "success":
+        return None, False
+    r = js.get("result")
+    if not r:
+        return None, True
+    if not isinstance(r, dict) or not r.get("title"):
+        return None, False
+    return {"title": r.get("title"), "artist": r.get("artist"), "url": r.get("song_link"),
+            "key": None, "art": None, "freqskew": None, "timeskew": None,
+            "backend": "audd"}, True
+
+
+async def _audd_call(path):
+    """One AudD request for this wav. -> (answer, True) or (None, False)."""
+    import aiohttp
+    with open(path, "rb") as f:
+        data = f.read()
+    form = aiohttp.FormData()
+    form.add_field("api_token", AUDD_TOKEN)
+    form.add_field("file", data, filename=os.path.basename(path), content_type="audio/wav")
+    async with aiohttp.ClientSession() as s:
+        async with s.post(AUDD_URL, data=form,
+                          timeout=aiohttp.ClientTimeout(total=AUDD_TIMEOUT_S)) as resp:
+            if resp.status >= 400:
+                return None, False
+            return _audd_answer(await resp.json(content_type=None))
+
+
+async def _audd_try(path, scan):
+    """CRATE_AUDD: ask AudD for a probe Shazam would not take. -> (answer, True) or (None, False)."""
+    if not (AUDD and AUDD_TOKEN and path):
+        return None, False
+    if scan is not None and AUDD_PER_SCAN >= 0 and scan.get("audd", 0) >= AUDD_PER_SCAN:
+        return None, False
+    now = _time.time()
+    with _AUDD_LOCK:
+        while _AUDD_SENT and _AUDD_SENT[0] <= now - 3600:
+            _AUDD_SENT.popleft()
+        if AUDD_PER_HOUR >= 0 and len(_AUDD_SENT) >= AUDD_PER_HOUR:
+            return None, False
+        _AUDD_SENT.append(now)
+    if scan is not None:
+        scan["audd"] = scan.get("audd", 0) + 1
+    t0 = _time.time()
+    try:
+        ans, ok = await asyncio.wait_for(_audd_call(path), timeout=AUDD_TIMEOUT_S + 1)
+    except Exception as e:
+        ans, ok = None, False
+        _audd_log(t0, "error %s" % type(e).__name__, None)
+        return None, False
+    _audd_log(t0, "ok" if ok else "error", ans)
+    if ok and scan is not None:
+        scan["audd_answered"] = scan.get("audd_answered", 0) + 1
+    return ans, ok
+
+
+def _audd_log(t0, st, ans):
+    f = TLOG
+    if f is None:
+        return
+    try:
+        f("audd_probe", _time.time() - t0, st=st, hit=bool(ans),
+          title=str((ans or {}).get("title") or "")[:120])
+    except Exception:
+        pass
 
 
 def _scan_timeout(scan):

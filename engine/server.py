@@ -2173,7 +2173,7 @@ def _busy_running():
         if p:
             out["pace"] = {k: p.get(k) for k in ("in_window", "limit", "waiting", "hold_s",
                                                  "http429", "memo_hits", "probing", "canaries",
-                                                 "last_stall_s")}
+                                                 "last_stall_s", "routes_free")}
     except Exception:
         pass
     return out
