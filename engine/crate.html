@@ -4626,6 +4626,7 @@ function prow(label,song,artist,kind){var q=encodeURIComponent((artist?artist+' 
    always leave one obvious way forward. */
 /* REVIEWER RUNS 2 (BN-3): which link problem an engine error names ('' when it names none, so the failure was
    ours: an upstream timeout, an exception). Only these get "Couldn't read that link". */
+var IG_AUTO_RETRIED={}, IG_AUTO_RETRY_S=20;
 function errLinkKind(e){e=String(e||'');
   if(/age restricted/i.test(e)) return 'age';
   if(/video is unavailable/i.test(e)) return 'gone';
@@ -5505,6 +5506,21 @@ function renderResult(d,partial){
       if(_rl) _rl.onclick=function(){goHome(); try{urlEl.focus();}catch(e){}};
       return;}
     var _lk=errLinkKind(d.error);
+    /* IG AUTO RETRY (2026-12-13): "instagram did not answer" is Instagram throttling for a minute or two, and people
+       hammered Try again into it (one reel failed 7 times in 2.5 min). Once per link: a visible 20 s countdown with the
+       button held, then one more scan on its own. Back or a new scan stops it. A second miss shows the plain card. */
+    if(!_lk&&curURL&&/instagram did not answer/i.test(String(d.error||''))&&!IG_AUTO_RETRIED[curURL]){
+      IG_AUTO_RETRIED[curURL]=1;
+      var _au=curURL, _an=IG_AUTO_RETRY_S;
+      result.innerHTML=errCard('sat',"Instagram didn't answer",'Instagram is busy right now.<br>Trying again in <span id="igcd">'+_an+'</span> s.',
+        '<button class="cta" id="retrybtn" disabled>Try again</button>');
+      var _at=setInterval(function(){
+        var el=document.getElementById('igcd');
+        if(!el||leftScan||curURL!==_au){clearInterval(_at); return;}
+        _an--; el.textContent=String(Math.max(0,_an));
+        if(_an<=0){clearInterval(_at); goHome(); run(_au);}
+      },1000);
+      return;}
     if(!_lk){
       // REVIEWER RUNS 2 (BN-3): no link problem named, so the failure was on our side (an upstream fetch that
       // timed out, an exception, Instagram not answering). Say that, offer Try again, never print the error.

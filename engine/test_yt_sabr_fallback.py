@@ -104,9 +104,34 @@ class Conc(unittest.TestCase):
         finally:
             E._YTCKF_SEM, E._dl_yt_ckf_go, E._ytckf_holds = saved
 
-    def test_off_by_default(self):
-        self.assertEqual(E.YT_CKF_CONC, 0)
-        self.assertIsNone(E._YTCKF_SEM)
+    def test_on_by_default_three_at_once(self):
+        # 2026-12-13: 3 at once by default (82-100% ok at <= 3, 1-9% at 8+), wait 10 s
+        self.assertEqual(E.YT_CKF_CONC, 3)
+        self.assertIsNotNone(E._YTCKF_SEM)
+        self.assertEqual(E.YT_CKF_CONC_WAIT, 10.0)
+
+    def test_fourth_row_waits_and_gives_up_without_a_slot(self):
+        import threading, time
+        saved = (E._YTCKF_SEM, E._dl_yt_ckf_go, E._ytckf_holds, E.YT_CKF_CONC_WAIT, E.tlog)
+        rows, spent = [], []
+        try:
+            E._YTCKF_SEM = threading.BoundedSemaphore(3)
+            for _ in range(3):
+                E._YTCKF_SEM.acquire()             # three downloads already running
+            E._dl_yt_ckf_go = lambda *a: spent.append(1) or "ok"
+            E._ytckf_holds = lambda scan, url: True
+            E.YT_CKF_CONC_WAIT = 0.4
+            E.tlog = lambda stage, secs, **kw: rows.append(dict(kw, stage=stage, secs=secs))
+            t0 = time.time()
+            out = E._dl_yt_ckf(U, "x.wav", 20, None, object())
+            self.assertIsNone(out)
+            self.assertEqual(spent, [])            # never reached _ytckf_take: no slot, no hour count
+            self.assertLess(time.time() - t0, 1.5)
+            w = [r for r in rows if r["stage"] == "yt_ck_wait"]
+            self.assertEqual(len(w), 1)
+            self.assertIs(w[0]["got"], False)
+        finally:
+            (E._YTCKF_SEM, E._dl_yt_ckf_go, E._ytckf_holds, E.YT_CKF_CONC_WAIT, E.tlog) = saved
 
 
 if __name__ == "__main__":

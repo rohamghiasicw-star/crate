@@ -52,9 +52,26 @@ def _extract_json_string(text, key):
     return "".join(buf)
 
 
-def _embed_page(code, sess=None, timeout=25):
+# WHAT INSTAGRAM SAID (2026-12-13). The 16 "did not answer" scans of 12-12/12-13 logged no status,
+# so nobody could tell a 429 from a login wall from an empty page. Every attempt now writes it into
+# `info` (embed_st / embed_kind, gql_st / gql_kind) and fetch_reel puts it on the tlog. Kinds:
+# ctx (the page carried its contextJSON), noctx (200 without it), login (sent to the login page),
+# http (any other status), net (no response at all). Never headers, never cookies.
+_BLOCK_ST = (401, 403, 429)
+
+
+def _blocked(info):
+    """A measured block on this IP: 401/403/429 or the login page from either request."""
+    info = info or {}
+    return bool(info.get("embed_st") in _BLOCK_ST or info.get("gql_st") in _BLOCK_ST
+                or info.get("embed_kind") == "login" or info.get("gql_kind") == "login")
+
+
+def _embed_page(code, sess=None, timeout=25, info=None):
     """GET the embed page. -> {"sm": shortcode_media or {}, "ctx": context or {}, "lsd": token}
-    or None when the page itself did not come back (network, non-200)."""
+    or None when the page itself did not come back (network, non-200). `info` (a dict) gets
+    embed_st and embed_kind."""
+    info = {} if info is None else info
     if not HAVE_CFFI:
         return None
     url = "https://www.instagram.com/reel/%s/embed/captioned/" % code
@@ -64,8 +81,14 @@ def _embed_page(code, sess=None, timeout=25):
         else:
             r = _cr.get(url, impersonate="chrome", timeout=timeout)
     except Exception:
+        info["embed_st"], info["embed_kind"] = None, "net"
+        return None
+    info["embed_st"] = r.status_code
+    if "/accounts/login" in str(getattr(r, "url", "") or ""):
+        info["embed_kind"] = "login"
         return None
     if r.status_code != 200:
+        info["embed_kind"] = "http"
         return None
     out = {"sm": {}, "ctx": {}, "lsd": None}
     m = re.search(r'\["LSD",\[\],\{"token":"([^"]+)"', r.text)
@@ -79,6 +102,7 @@ def _embed_page(code, sess=None, timeout=25):
             out["sm"] = ((cj.get("gql_data") or {}).get("shortcode_media")) or {}
         except Exception:
             pass
+    info["embed_kind"] = "ctx" if raw else "noctx"
     return out
 
 
@@ -107,9 +131,14 @@ def _embed_caption(sm):
         return (sm.get("accessibility_caption") or "")[:120]
 
 
-def _embed_reel(code, page=None):
-    """Resolve a public reel with no login, via the embed page + Chrome TLS."""
-    page = page if page is not None else _embed_page(code)
+def _embed_reel(code, page=None, fetched=False):
+    """Resolve a public reel with no login, via the embed page + Chrome TLS. fetched=True: the
+    caller already asked for the page (None = it did not come back), so never ask again here.
+    RELAY LEAK (2026-12-13): _logged_out_reel used to call this with page=None after a failed
+    fetch, and this refetched the embed with NO session and NO proxy: a relay attempt sent one
+    request from the droplet's own (throttled) IP, and a direct failure sent a second one."""
+    if page is None and not fetched:
+        page = _embed_page(code)
     sm = (page or {}).get("sm") or {}
     vurl = sm.get("video_url")
     if not vurl:
@@ -155,10 +184,12 @@ def _home_lsd(sess):
     return m.group(1) if m else None
 
 
-def _graphql_media(code, sess, lsd, timeout=None):
+def _graphql_media(code, sess, lsd, timeout=None, info=None, tag="gql"):
     """-> (state, product). state: "ok" (product = if_not_gated_logged_out), "none" (Instagram
     answered: no such media for a logged-out viewer), "gated" (media exists, logged-out view
-    withheld), "fail" (no usable answer: timeout, HTML instead of JSON, rate limit)."""
+    withheld), "fail" (no usable answer: timeout, HTML instead of JSON, rate limit).
+    `info` gets <tag>_st and <tag>_kind (json / html / login / other / net)."""
+    info = {} if info is None else info
     hdr = dict(_API_HDR, **{"X-FB-Friendly-Name": _GQL_NAME, "X-Requested-With": "XMLHttpRequest",
                             "Content-Type": "application/x-www-form-urlencoded",
                             "Referer": "https://www.instagram.com/reel/%s/" % code})
@@ -172,8 +203,17 @@ def _graphql_media(code, sess, lsd, timeout=None):
     try:
         r = sess.post("https://www.instagram.com/api/graphql", data=data, headers=hdr,
                       timeout=timeout or IG_GQL_TIMEOUT)
-        j = r.json()
     except Exception:
+        info[tag + "_st"], info[tag + "_kind"] = None, "net"
+        return "fail", None
+    info[tag + "_st"] = getattr(r, "status_code", None)
+    try:
+        j = r.json()
+        info[tag + "_kind"] = "json"
+    except Exception:
+        body = (getattr(r, "text", "") or "")[:4000]
+        info[tag + "_kind"] = ("login" if "/accounts/login" in str(getattr(r, "url", "") or "")
+                               else "html" if body.lstrip().startswith("<") else "other")
         return "fail", None
     if not isinstance(j, dict) or "data" not in j:
         return "fail", None
@@ -225,18 +265,19 @@ def _ruling(code, sess):
     return r.status_code, msg
 
 
-def _logged_out_reel(code, page, sess, retry=True, timeout=None):
+def _logged_out_reel(code, page, sess, retry=True, timeout=None, info=None):
     """Embed first (one request, carries the naming). If it withholds the video, the
     logged-out GraphQL query. -> (result or None, why) where why explains a None:
     "photo", "none", "gated", "fail". retry=False skips the fresh-identity retry (a relay
-    attempt gets one try; its fresh session would leave the relay)."""
-    r = _embed_reel(code, page)
+    attempt gets one try; its fresh session would leave the relay). `page` is the embed
+    page the caller already fetched (None = it did not come back: never refetched here)."""
+    r = _embed_reel(code, page, fetched=True)
     if r:
         return r, None
     if sess is None:
         return None, "fail"
     lsd = (page or {}).get("lsd")
-    state, pi = _graphql_media(code, sess, lsd, timeout)
+    state, pi = _graphql_media(code, sess, lsd, timeout, info=info)
     if state == "fail" and retry:
         # one retry with a fresh guest identity + token from the home page
         try:
@@ -244,7 +285,7 @@ def _logged_out_reel(code, page, sess, retry=True, timeout=None):
             lsd2 = _home_lsd(sess2)
             if lsd2:
                 sess = sess2
-                state, pi = _graphql_media(code, sess, lsd2)
+                state, pi = _graphql_media(code, sess, lsd2, info=info, tag="gql2")
         except Exception:
             pass
     if state != "ok":
@@ -315,6 +356,13 @@ def _tlog(stage, secs, **kw):
             pass
 
 
+def _try_row(route, t0, code, info, why, relay=None):
+    """One tlog row per attempt (direct, each relay, the direct retry): what Instagram said."""
+    _tlog("ig_try", time.time() - t0, code=code, route=route, relay=relay, why=why,
+          **{k: info.get(k) for k in ("embed_st", "embed_kind", "gql_st", "gql_kind",
+                                      "gql2_st", "gql2_kind") if k in info})
+
+
 def _relay_reel(code):
     """The logged-out route through the relays, one attempt each.
     -> (result or None, why, tries, relay index or None, session or None)."""
@@ -328,8 +376,10 @@ def _relay_reel(code):
             s = _cr.Session(impersonate="chrome", proxies={"http": px, "https": px})
         except Exception:
             continue
-        page = _embed_page(code, s, timeout=IG_RELAY_TIMEOUT)
-        r, why = _logged_out_reel(code, page, s, retry=False, timeout=IG_RELAY_TIMEOUT)
+        t1, info = time.time(), {}
+        page = _embed_page(code, s, timeout=IG_RELAY_TIMEOUT, info=info)
+        r, why = _logged_out_reel(code, page, s, retry=False, timeout=IG_RELAY_TIMEOUT, info=info)
+        _try_row("relay", t1, code, info, why, relay=idx)
         if r and r.get("video_url"):
             return r, None, tries, idx, s
         if why != "fail":
@@ -531,49 +581,73 @@ def ig_comments(url, ask_re=None, thanks_re=None, poster=None, timeout=6.0):
     return out
 
 
-def fetch_reel(url):
+def fetch_reel(url, direct=True, login_on_fail=True, info=None, retry_blocked=True):
     """Public reels: no login (embed, then logged-out GraphQL). Private/owner reels: the
     owner's own session, and only when IG_LOCAL_SESSION=1 (the Mac; off on the server).
+
+    direct=False skips this IP (both the first attempt and the direct retry) and goes straight
+    to the relays: get_reel's cooldown after a measured block. login_on_fail=False keeps the
+    login fallback for a definite answer only (get_reel asks again later on a "fail").
+    retry_blocked=False: no direct retry after a measured block on this IP (get_reel; the
+    retry 1.5 s later can only land on the same throttle). `info` (a dict) comes back with
+    route, block and what Instagram said to the direct attempt.
 
     The errors are worded for crate.html's error card, which matches on them:
     "video is unavailable" (deleted), "age restricted", "photo post", "did not answer"."""
     code = parse_code(url)
     if not code:
         raise ValueError("not an instagram reel/post url")
+    info = {} if info is None else info
     sess = None
-    if HAVE_CFFI:
-        try:
-            sess = _cr.Session(impersonate="chrome")
-        except Exception:
-            sess = None
     t0 = time.time()
-    page = _embed_page(code, sess)
-    r, why = _logged_out_reel(code, page, sess)
-    route, tries, relay = "direct", 0, None
+    dinfo = {}
+    if direct:
+        if HAVE_CFFI:
+            try:
+                sess = _cr.Session(impersonate="chrome")
+            except Exception:
+                sess = None
+        page = _embed_page(code, sess, info=dinfo)
+        r, why = _logged_out_reel(code, page, sess, info=dinfo)
+        route = "direct"
+        if not (r and r.get("video_url")):
+            _try_row("direct", t0, code, dinfo, why)
+    else:
+        r, why, route = None, "fail", "cooled"
+    tries, relay = 0, None
     if not (r and r.get("video_url")) and why == "fail" and IG_RELAY_ON and HAVE_CFFI:
-        # this IP got no usable answer: the relays, then one direct retry (RELAY FALLBACK above)
+        # this IP got no usable answer (or is cooling down): the relays, then one direct retry
         r2, why2, tries, relay, s2 = _relay_reel(code)
         if r2:
             r, why, route = r2, None, "relay"
         elif why2 != "fail":
             why, sess, route = why2, s2, "relay_answer"
-        elif IG_DIRECT_RETRY_S > 0:
+        elif IG_DIRECT_RETRY_S > 0 and direct and (retry_blocked or not _blocked(dinfo)):
             time.sleep(IG_DIRECT_RETRY_S)
+            t3, rinfo = time.time(), {}
             try:
                 s3 = _cr.Session(impersonate="chrome")
-                page3 = _embed_page(code, s3, timeout=IG_GQL_TIMEOUT)
-                r3, why3 = _logged_out_reel(code, page3, s3, retry=False)
+                page3 = _embed_page(code, s3, timeout=IG_GQL_TIMEOUT, info=rinfo)
+                r3, why3 = _logged_out_reel(code, page3, s3, retry=False, info=rinfo)
             except Exception:
                 r3, why3, s3 = None, "fail", None
             route = "direct_retry"
+            if not (r3 and r3.get("video_url")):
+                _try_row("direct_retry", t3, code, rinfo, why3)
             if r3 and r3.get("video_url"):
                 r, why = r3, None
             elif why3 != "fail":
                 why, sess = why3, s3
     if not (r and r.get("video_url")) and route != "relay_answer":
         route = "failed"
+    # a measured block on this IP, or a relay reading what this IP could not: get_reel cools down
+    block = _blocked(dinfo) or (direct and route == "relay")
+    info.update(route=route, block=block, direct=direct, relay_tries=tries, why=why,
+                **{k: dinfo[k] for k in ("embed_st", "embed_kind", "gql_st", "gql_kind") if k in dinfo})
     _tlog("ig_route", time.time() - t0, code=code, route=route, why=why, relay_tries=tries,
-          relay=relay, via=(r or {}).get("via") or ("embed" if r else None))
+          relay=relay, via=(r or {}).get("via") or ("embed" if r else None), direct=direct,
+          block=block, **{k: dinfo[k] for k in ("embed_st", "embed_kind", "gql_st", "gql_kind")
+                          if k in dinfo})
     if r and r.get("video_url"):
         return r
     # LOGGED-IN FALLBACK - off unless IG_LOCAL_SESSION=1.
@@ -586,7 +660,8 @@ def fetch_reel(url):
     # session to look at their own feed, which is a different thing entirely from a
     # service scraping on behalf of strangers. Killing it outright just broke local
     # testing for no safety gain, so it is a switch rather than a deletion.
-    if os.environ.get("IG_LOCAL_SESSION") == "1":
+    if (os.environ.get("IG_LOCAL_SESSION") == "1" and _cookie_reel_on()
+            and (login_on_fail or why != "fail")):
         try:
             return _cookie_reel(url)
         except urllib.error.HTTPError as e:
@@ -602,6 +677,170 @@ def fetch_reel(url):
         except Exception:
             pass
     raise RuntimeError(_why_unreadable(code, why, sess))
+
+
+# THE LOGIN BACKUP ON THE SERVER (CRATE_IG_COOKIE_REEL, 2026-12-13). On the droplet every failed
+# scan sent the owner's sessionid through urllib, whose TLS fingerprint gets Instagram's HTML
+# shell (measured 12-13: 200 text/html, 637,640 bytes -> JSONDecodeError). It rescued no scan and
+# showed his account to Instagram as a bot from a datacenter IP, the account ig_comments needs.
+# Default: off in server mode (ADDIFY_SCAN_SLOTS set), on everywhere else (the owner's Mac, as
+# before). CRATE_IG_COOKIE_REEL=1 / 0 forces it. ig_comments is untouched.
+def _cookie_reel_on():
+    v = (os.environ.get("CRATE_IG_COOKIE_REEL") or "").strip().lower()
+    if v:
+        return v not in ("0", "off", "false", "no")
+    return not (os.environ.get("ADDIFY_SCAN_SLOTS") or "").strip()
+
+
+# GET_REEL (2026-12-13): what the engine calls. Three things on top of fetch_reel, each its own
+# switch, all on by default:
+# - REEL CACHE (CRATE_IG_CACHE_H=24, 0 = off). fetch_reel's answer (URLs, music, owner, caption:
+#   JSON only, never audio) kept in RAM by shortcode until the lower of 24 h and the CDN link's
+#   own expiry (oe=) minus 1 h; 1 h when the link carries none. Live tlog 12-06..12-13: 43 of
+#   227 IG scans re-scanned a reel read fine in the previous 24 h, and 6 of the 16 "did not
+#   answer" failures were such reels. A definite answer (photo post, deleted, private, gated) is
+#   kept CRATE_IG_NEG_S=600 s. A "did not answer" is never kept.
+# - COOLDOWN (CRATE_IG_COOL_S=180, 0 = off). After a measured block on this IP (401 / 403 / 429
+#   or the login page) or a relay reading a reel this IP could not, no request leaves this IP
+#   for 180 s; every attempt goes through the relays. The morning window of 12-13 lasted 147 s,
+#   and the retry storm (DeXagCbtScT failed 7 times in 2.5 min) landed on the throttled IP.
+# - PATIENCE (CRATE_IG_PATIENCE_S=30, 0 = off). A "did not answer" is asked again at +5 s and
+#   +15 s (fresh relays from the round-robin, this IP only when not cooling) before the error
+#   card, and the page's step line says so (set_wait_note). Absorbs short gaps, not a whole
+#   47-147 s window: that is what the relays and the page's own 20 s retry are for.
+IG_CACHE_H = float(os.environ.get("CRATE_IG_CACHE_H") or 24)
+IG_NEG_S = float(os.environ.get("CRATE_IG_NEG_S") or 600)
+IG_COOL_S = float(os.environ.get("CRATE_IG_COOL_S") or 180)
+IG_PATIENCE_S = float(os.environ.get("CRATE_IG_PATIENCE_S") or 30)
+IG_PATIENCE_STEPS = (5.0, 15.0)
+IG_PATIENCE_GAP = 2.0      # at least this long between the end of one try and the next
+IG_CACHE_MAX = 2000
+_CACHE_LOCK = threading.Lock()
+_REEL_CACHE = {}           # code -> (expires, result dict)
+_NEG_CACHE = {}            # code -> (expires, error message)
+_COOL = {"until": 0.0}
+_NOTE = threading.local()
+
+
+def set_wait_note(cb):
+    """server.py: a callable(message) for this thread's scan, or None. get_reel tells the page
+    through it that it is still trying."""
+    _NOTE.cb = cb
+
+
+def _wait_note(msg):
+    cb = getattr(_NOTE, "cb", None)
+    if cb is not None:
+        try:
+            cb(msg)
+        except Exception:
+            pass
+
+
+def _oe_expiry(link):
+    """The epoch second an Instagram CDN link stops working (its oe= query value, hex), or None."""
+    m = re.search(r"[?&]oe=([0-9A-Fa-f]{6,10})(?:&|$)", link or "")
+    if not m:
+        return None
+    try:
+        return int(m.group(1), 16)
+    except ValueError:
+        return None
+
+
+def _cache_ttl(r, now):
+    ttl = IG_CACHE_H * 3600.0
+    oe = _oe_expiry(r.get("video_url") or r.get("audio_url"))
+    if oe is None:
+        return min(ttl, 3600.0)
+    return min(ttl, oe - 3600.0 - now)
+
+
+def _cache_put(table, code, until, val):
+    with _CACHE_LOCK:
+        if len(table) >= IG_CACHE_MAX:
+            now = time.time()
+            for k in [k for k, v in table.items() if v[0] <= now] or list(table)[:IG_CACHE_MAX // 4]:
+                table.pop(k, None)
+        table[code] = (until, val)
+
+
+def _cache_get(table, code, now):
+    with _CACHE_LOCK:
+        v = table.get(code)
+        if v is None:
+            return None
+        if v[0] <= now:
+            table.pop(code, None)
+            return None
+        return v[1]
+
+
+def cool_left():
+    """Seconds this IP still skips Instagram (0 = not cooling)."""
+    return max(0.0, _COOL["until"] - time.time()) if IG_COOL_S > 0 else 0.0
+
+
+def _cool(why):
+    if IG_COOL_S <= 0:
+        return
+    until = time.time() + IG_COOL_S
+    if until > _COOL["until"] + 1:
+        _COOL["until"] = until
+        _tlog("ig_cool", IG_COOL_S, why=why)
+
+
+def get_reel(url):
+    """fetch_reel with the reel cache, the cooldown and patience (GET_REEL above)."""
+    import copy
+    code = parse_code(url)
+    if not code:
+        return fetch_reel(url)
+    now = time.time()
+    if IG_CACHE_H > 0:
+        hit = _cache_get(_REEL_CACHE, code, now)
+        if hit is not None:
+            _tlog("ig_cache", 0.0, code=code, kind="hit")
+            return copy.deepcopy(hit)
+    if IG_NEG_S > 0:
+        msg = _cache_get(_NEG_CACHE, code, now)
+        if msg is not None:
+            _tlog("ig_cache", 0.0, code=code, kind="neg")
+            raise RuntimeError(msg)
+    t0 = time.time()
+    steps = list(IG_PATIENCE_STEPS) if IG_PATIENCE_S > 0 else []
+    n = 0
+    while True:
+        info = {}
+        direct = cool_left() <= 0
+        try:
+            r = fetch_reel(url, direct=direct, login_on_fail=not steps, info=info,
+                           retry_blocked=IG_COOL_S <= 0)
+        except RuntimeError as e:
+            msg = str(e)
+            if info.get("block"):
+                _cool("embed %s/%s gql %s/%s" % (info.get("embed_st"), info.get("embed_kind"),
+                                                  info.get("gql_st"), info.get("gql_kind")))
+            if "did not answer" not in msg:
+                if IG_NEG_S > 0:
+                    _cache_put(_NEG_CACHE, code, time.time() + IG_NEG_S, msg)
+                raise
+            if not steps or time.time() - t0 >= IG_PATIENCE_S:
+                _tlog("ig_patience", time.time() - t0, code=code, tries=n + 1, ok=False)
+                raise
+            n += 1
+            _wait_note("Instagram is slow, still trying (%d)" % n)
+            time.sleep(max(IG_PATIENCE_GAP, t0 + steps.pop(0) - time.time()))
+            continue
+        if info.get("block"):
+            _cool("relay read it")
+        if n:
+            _tlog("ig_patience", time.time() - t0, code=code, tries=n + 1, ok=True)
+        if IG_CACHE_H > 0 and (r.get("video_url") or r.get("audio_url")):
+            ttl = _cache_ttl(r, time.time())
+            if ttl > 60:
+                _cache_put(_REEL_CACHE, code, time.time() + ttl, copy.deepcopy(r))
+        return r
 
 
 def _why_unreadable(code, why, sess):

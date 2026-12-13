@@ -186,6 +186,7 @@ class PhoneSession(object):
         self._claimed = {}            # id -> job handed to the phone, answer pending
         self._fb = {}                 # event loop -> asyncio.Lock around the server backend
         self._lat = []
+        self._late = collections.OrderedDict()   # job id -> when it was queued, for late answers
         self.n = {"asked": 0, "matched": 0, "no_match": 0, "errors": 0, "unclaimed": 0,
                   "late": 0, "server": 0}
 
@@ -218,6 +219,13 @@ class PhoneSession(object):
     def post_result(self, job_id, answer):
         with self._cv:
             job = self._claimed.pop(job_id, None)
+            t_late = self._late.pop(job_id, None) if job is None else None
+        if job is None and t_late is not None:
+            # LATE ANSWERS (2026-12-13): the phone did answer, after ANSWER_TIMEOUT. It used to
+            # be dropped here without a trace (caddy said: median 4.72 s, max 8.37 s on 12-13).
+            _tlog("phone_late_answer", time.time() - t_late,
+                  matched=bool((answer or {}).get("matched")) if isinstance(answer, dict) else None)
+            return False
         if job is None or job.answer.done():
             return False
         try:
@@ -321,6 +329,10 @@ class PhoneSession(object):
             done, _ = await asyncio.wait({af}, timeout=max(0.05, left))
             if not done:
                 self.n["late"] += 1
+                with self._cv:
+                    self._late[job.id] = job.t0
+                    while len(self._late) > 64:
+                        self._late.popitem(last=False)
                 self._miss("late")
                 _tlog("phone_probe", time.time() - job.t0, kind="late")
                 raise asyncio.TimeoutError()
