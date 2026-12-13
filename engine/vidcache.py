@@ -17,6 +17,9 @@ import re
 import time
 
 VID_TTL_S = float(os.environ.get("CRATE_VID_TTL_DAYS", "90") or 90) * 86400.0
+# CRATE_SOFT_TTL_S (wave 2, 2026-12-13): a SOFT entry (server.py _soft_put: a finished answer with
+# no crown, refused by `confirmed` only as low confidence) lives this long, in RAM only.
+SOFT_TTL_S = float(os.environ.get("CRATE_SOFT_TTL_S", "1800") or 0)
 # Bump to drop every saved answer at once (for a matching change that must reach saved answers
 # before they expire). Rows carry it instead of the code md5 the url/sound rows carry, so an
 # ordinary deploy does not wipe them (it wiped the whole store 3 times on 2026-10-06 alone).
@@ -194,7 +197,8 @@ def expired(entry, now=None):
         pass
     now = time.time() if now is None else now
     try:
-        return now - float(entry.get("t") or 0) > VID_TTL_S
+        ttl = SOFT_TTL_S if (entry or {}).get("soft") else VID_TTL_S
+        return now - float(entry.get("t") or 0) > ttl
     except (TypeError, ValueError):
         return True
 

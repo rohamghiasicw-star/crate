@@ -777,6 +777,8 @@ def _vid_get(vk, check_dead=True):
     # a row saved under an older, looser confirmed() rule (unsure / withheld crown, before
     # 2026-10-07) is dropped on read, so the good rows survive without a CRATE_VID_EPOCH bump
     ok, why = VC.confirmed(e.get("res"))
+    if not ok and e.get("soft") and why in _SOFT_WHY:
+        return e                 # CRATE_SOFT_CACHE: held on purpose, for SOFT_TTL_S only
     _own = _owner_held(e.get("res"))
     if not ok and not _own and not (PROVEN_ON and not _owner_on()
                                     and (e.get("res") or {}).get("user_locked")
@@ -917,6 +919,8 @@ def _may_replace(old, new):
     otherwise only a strictly stronger answer, or an equal one over a row that is not proven."""
     if (new or {}).get("from_correction"):
         return True
+    if (old or {}).get("soft_cache"):
+        return True              # CRATE_SOFT_CACHE: a held no-crown answer never blocks one
     if (old or {}).get("from_correction"):
         return False
     so, sn = _strength(old), _strength(new)
@@ -939,6 +943,38 @@ def _phone_proven(res):
     if not _proven(r):
         return False, "not_proven"
     return _crown_vouches(r)
+
+
+# CRATE_PHONE_FIG90 (wave 2, 2026-12-13). A phone-named answer is kept out of the shared store
+# unless its crown is proven (figure 100). Live 12-07..12-13, 57 finished scans logged vid_skip
+# why=phone_named (27 not_proven), and each repeat of those reels ran the whole hunt again. A
+# figure-90 crown ("closest version") is still a row the server downloaded and verified against
+# the clip itself; when its own title names the song and artist (_crown_vouches) it is kept the
+# same way, with the phone's text scrubbed (_phone_scrub). It is never LOCKED (_proven stays
+# figure 100), so any stronger answer replaces it and an X drops it.
+PHONE_FIG90 = E._speed_flag("CRATE_PHONE_FIG90", True)
+# CRATE_SOFT_CACHE (wave 2, 2026-12-13). A finished answer with no crown ("unsure", a withheld or
+# weak crown) is never stored (Konnor item 4), so a repeat scan within minutes hunts from nothing
+# (vid_skip unsure: 90 in the same week). It is now held SOFT_TTL_S (30 min) in RAM only, under
+# the reel's video key: never written to disk, replaced by any stored-quality answer, dropped by
+# any X on the reel. Phone-named answers stay out (their text is client input with no crown to
+# vouch for it); cut-short hunts (hunt_budget, hunt_starved) stay out too.
+SOFT_CACHE = E._speed_flag("CRATE_SOFT_CACHE", True)
+_SOFT_WHY = ("unsure", "weak_exact", "crown_rejected")
+
+
+def _fig90(res):
+    """A finished, confirmed answer whose crown the server verified and prints figure >= 90."""
+    r = res or {}
+    if r.get("result") != "found" or not r.get("base_song") or r.get("crown_is_source"):
+        return False
+    ex = r.get("exact") or None
+    if not isinstance(ex, dict) or not ex.get("url"):
+        return False
+    f = ex.get("fig")
+    if not isinstance(f, (int, float)) or isinstance(f, bool) or f < 90:
+        return False
+    return VC.confirmed(r)[0]
 
 
 def _crown_vouches(res):
@@ -1075,7 +1111,9 @@ def _check_lock(obj, owner=None):
     why = "no_match"
     with _VID_LOCK:
         e = VID_CACHE.get(vk)
-    live = e if (e is not None and not VC.expired(e)) else None
+    # CRATE_SOFT_CACHE: a held no-crown answer is not a stored one: a check mark reads the
+    # recent answers (only an owner keeps an unsure answer) and never writes the soft row to disk
+    live = e if (e is not None and not VC.expired(e) and not e.get("soft")) else None
     if live is not None and seen(live.get("res")):
         if not live["res"].get("user_locked") or (own and not live["res"].get("owner_locked")):
             mark(live["res"])
@@ -1152,7 +1190,7 @@ def _x_drop(obj, owner=None):
     if vk:
         with _VID_LOCK:
             e = VID_CACHE.get(vk)
-        if e is not None and hit(e.get("res")):
+        if e is not None and (hit(e.get("res")) or e.get("soft")):
             sids.add(_corr_sid(e.get("res")))
             dv = int(_vid_drop(vk, "owner_x" if owner and _owner_on() else "x_mark"))
     for ck, r in list(CACHE.items()):
@@ -1198,12 +1236,16 @@ def _vid_put(key, res, base=None):
         # ONE REEL, ONE BEST ANSWER: a proven crown the server verified itself is kept even
         # when the phone named the song (see _phone_proven); anything else stays phone-only
         pok, pwhy = _phone_proven(r) if PROVEN_ON else (False, "off")
+        if not pok and pwhy == "not_proven" and PHONE_FIG90 and _fig90(r):
+            pok, pwhy = _crown_vouches(r)
+            if pok:
+                pwhy = "fig90"
         if _phone_fetched(r):
             # PHONE FETCH: the crown was verified against the phone's audio, so "proven" proves
             # nothing about the reel itself
             pok, pwhy = False, "phone_fetched"
         if pok:
-            phone, why = True, "phone_proven"
+            phone, why = True, ("phone_fig90" if pwhy == "fig90" else "phone_proven")
         else:
             ok, why = False, "phone_named"
     if ok and vk and not replayed and PROVEN_ON:
@@ -1215,6 +1257,8 @@ def _vid_put(key, res, base=None):
     E.tlog("vid_store" if ok else "vid_skip", 0.0, url=key, vkey=vk, why=why,
            **({"phone_why": pwhy} if pwhy and pwhy != "ok" else {}))
     if not ok:
+        if why in _SOFT_WHY and vk and not replayed:
+            _soft_put(key, vk, r, base)
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
@@ -1245,6 +1289,37 @@ def _vid_put(key, res, base=None):
                                  key=lambda kv: kv[1].get("t", 0))[:len(VID_CACHE) - VID_MAX]:
                 VID_CACHE.pop(_k, None)
     _vid_disk(vk, e)
+    return True
+
+
+def _soft_put(key, vk, r, base=None):
+    """CRATE_SOFT_CACHE: hold a finished no-crown answer for SOFT_TTL_S, RAM only. Never over
+    a live entry that is not itself soft, never a phone-named answer. -> True if held."""
+    if not (SOFT_CACHE and VID_CACHE_ON and VC.SOFT_TTL_S > 0):
+        return False
+    if r.get("result") != "found" or not r.get("base_song") or _phone_unconfirmed(r):
+        return False
+    if any(r.get(k) for k in ("hunt_budget", "hunt_starved", "shazam_partial", "busy",
+                              "edits_pending", "base_uncertain", "listen")):
+        return False
+    now = time.time()
+    keep = {k: v for k, v in r.items()
+            if k not in ("cached", "_phone_named", "_phone_nomatch", "phone", "joined",
+                         "vid_hit", "replay", "busy", "vid_ok", "held")}
+    keep["soft_cache"] = True
+    b = None
+    if isinstance(base, dict):
+        b = {k: v for k, v in base.items()
+             if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "phone", "cached")}
+    e = {"res": keep, "base": b, "meta": VC.summary(vk, keep, now, now), "t": now, "tv": now,
+         "td": now, "soft": True}
+    with _VID_LOCK:
+        _old = VID_CACHE.get(vk)
+        if _old is not None and not _old.get("soft") and not VC.expired(_old):
+            return False
+        VID_CACHE[vk] = e
+    E.tlog("vid_soft", 0.0, url=key, vkey=vk, why=next((k for k in _SOFT_WHY if r.get(k)), ""),
+           ttl=VC.SOFT_TTL_S)
     return True
 
 

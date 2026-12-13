@@ -322,7 +322,10 @@ class SafetyNet(Base):
         ctx = make_ctx()
         S._fast_original_finish(ctx, {"score": 100, "parts": {}})
         S._fast_replace(ctx, full_edit(unsure=True, weak_exact=0.5))
-        self.assertNotIn(VK, S.VID_CACHE)               # the fast row is gone
+        # the fast row is gone; wave 2 (CRATE_SOFT_CACHE) may hold the hunt's own unsure answer
+        # for 30 min in RAM, never the fast one
+        e = S.VID_CACHE.get(VK)
+        self.assertTrue(e is None or (e.get("soft") and not e["res"].get("fast_original")))
         self.assertEqual(S.CACHE[KEY]["exact"]["url"], CROWN)
 
     def test_a_newer_full_answer_is_not_dropped(self):

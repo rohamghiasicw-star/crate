@@ -156,9 +156,14 @@ class Proven(Base):
         self.assertIsNone(S.VID_CACHE[VK]["base"]["shazam"])
 
     def test_phone_named_weaker_answer_still_not_stored(self):
-        self.assertFalse(S._vid_put(REEL, answer(YT, fig=90, phone=True)))
+        # wave 2 (CRATE_PHONE_FIG90): a figure-90 crown whose title vouches is kept, scrubbed and
+        # unlocked; below figure 90 a phone-named answer still stays on the phone
+        self.assertFalse(S._vid_put(REEL, answer(YT, fig=80, phone=True)))
         self.assertEqual(tlog("vid_skip")[-1]["why"], "phone_named")
         self.assertNotIn(VK, S.VID_CACHE)
+        self.assertTrue(S._vid_put(REEL, answer(YT, fig=90, phone=True)))
+        self.assertEqual(tlog("vid_store")[-1]["why"], "phone_fig90")
+        self.assertFalse(S._locked(stored()))
 
     def test_phone_named_crown_must_name_the_song(self):
         r = answer(phone=True, base_song="Some Other Song")
@@ -349,8 +354,8 @@ class CheckMark(Base):
         self.assertNotIn(VK, S.VID_CACHE)
 
     def test_check_on_an_unstored_phone_answer_stores_it_locked(self):
-        r = answer(YT, fig=90, phone=True, art="https://evil.example/a.png")
-        self.assertFalse(S._vid_put(REEL, r))           # phone-named, not proven: not stored
+        r = answer(YT, fig=80, phone=True, art="https://evil.example/a.png")
+        self.assertFalse(S._vid_put(REEL, r))           # phone-named, under figure 90: not stored
         self.assertNotIn(VK, S.VID_CACHE)
         fb("right", YT)
         self.assertEqual(tlog("check_lock")[-1]["why"], "locked_recent")
@@ -488,7 +493,8 @@ class OwnerLock(Base):
         r = answer2(art="https://evil.example/a.png")
         self.assertFalse(S._vid_put(REEL2, r))        # live: vid_skip why=phone_named
         self.assertEqual(tlog("vid_skip")[-1]["why"], "phone_named")
-        self.assertEqual(tlog("vid_skip")[-1]["phone_why"], "not_proven")
+        # wave 2: a figure-90 crown is asked to vouch, and this one's title does not name the song
+        self.assertEqual(tlog("vid_skip")[-1]["phone_why"], "crown_not_song")
         fb("right", YT, url=REEL2, song="Paper Planes")          # a user: refused
         self.assertTrue(tlog("check_lock")[-1]["why"].startswith("phone_"))
         self.assertNotIn(VK2, S.VID_CACHE)
@@ -510,7 +516,9 @@ class OwnerLock(Base):
         self.assertFalse(S._vid_put(REEL, r))         # unsure: the store refuses it
         fb("right", YT)
         self.assertTrue(tlog("check_lock")[-1]["why"].startswith("vote_unconfirmed_unsure"))
-        self.assertNotIn(VK, S.VID_CACHE)
+        # wave 2 (CRATE_SOFT_CACHE): only the 30-min RAM copy, never a stored or locked row
+        self.assertTrue(S.VID_CACHE[VK].get("soft"))
+        self.assertFalse(stored().get("user_locked"))
         fb("right", YT, owner="roham")
         self.assertEqual(tlog("check_lock")[-1]["why"], "owner_locked_recent")
         got = S._answer_get(REEL, REEL, "find")

@@ -144,5 +144,127 @@ class LyricNoWait(unittest.TestCase):
             S.LYRIC_JOIN = old
 
 
+VK = "ig:Dgt_4yINZ5f"
+REEL = "https://www.instagram.com/reel/Dgt_4yINZ5f/"
+CROWN = "https://www.youtube.com/watch?v=Y9PFExaF1xY"
+
+
+def answer(**kw):
+    r = {"result": "found", "url": REEL, "vkey": VK, "base_song": "AKAI",
+         "base_artist": "UdieNnx", "speed": "slowed ~0.80x", "edits_pending": False,
+         "exact": {"url": CROWN, "title": "UdieNnx - AKAI (super slowed)", "core": 1.0,
+                   "fp": 0.71, "fig": 90, "uploader": "UdieNnx"},
+         "candidates": [{"url": CROWN}], "hunted": True,
+         "shazam": "https://evil.example/x", "art": "https://evil.example/a.jpg"}
+    r.update(kw)
+    return r
+
+
+class _Store(unittest.TestCase):
+    def setUp(self):
+        S.VID_CACHE.clear()
+        S.CACHE.clear()
+        self._disk = S._vid_disk
+        self.disk = []
+        S._vid_disk = lambda vk, e: self.disk.append(vk)
+        self._dead = S._source_is_dead
+        S._source_is_dead = lambda u: False
+        self.flags = (S.PHONE_FIG90, S.SOFT_CACHE, S.VC.SOFT_TTL_S)
+
+    def tearDown(self):
+        S._vid_disk = self._disk
+        S._source_is_dead = self._dead
+        S.PHONE_FIG90, S.SOFT_CACHE, S.VC.SOFT_TTL_S = self.flags
+        S.VID_CACHE.clear()
+
+
+class PhoneFig90(_Store):
+    def test_fig90_phone_crown_is_kept_and_scrubbed(self):
+        r = answer(_phone_named=True)
+        self.assertTrue(S._vid_put(REEL, r))
+        e = S.VID_CACHE[VK]
+        self.assertTrue(e["res"]["phone_proven"])
+        self.assertIsNone(e["res"]["shazam"])
+        self.assertIsNone(e["res"]["art"])
+        self.assertNotIn("_phone_named", e["res"])
+        self.assertEqual(rows("vid_store")[-1]["why"], "phone_fig90")
+
+    def test_fig90_is_not_locked(self):
+        self.assertFalse(S._locked(answer()))
+        self.assertTrue(S._may_replace(answer(), answer(exact=dict(answer()["exact"], fig=100))))
+
+    def test_fig80_phone_crown_stays_out(self):
+        r = answer(_phone_named=True, exact=dict(answer()["exact"], fig=80))
+        self.assertFalse(S._vid_put(REEL, r))
+        self.assertNotIn(VK, S.VID_CACHE)
+
+    def test_crown_must_name_the_song(self):
+        r = answer(_phone_named=True, exact=dict(answer()["exact"], title="Some Other Track"))
+        self.assertFalse(S._vid_put(REEL, r))
+        self.assertEqual(rows("vid_skip")[-1]["why"], "phone_named")
+
+    def test_flag_off(self):
+        S.PHONE_FIG90 = False
+        self.assertFalse(S._vid_put(REEL, answer(_phone_named=True)))
+        self.assertNotIn(VK, S.VID_CACHE)
+
+    def test_x_drops_it(self):
+        S._vid_put(REEL, answer(_phone_named=True))
+        S._x_drop({"kind": "result", "verdict": "wrong", "url": REEL, "crown_url": CROWN})
+        self.assertNotIn(VK, S.VID_CACHE)
+
+
+class SoftCache(_Store):
+    def unsure(self, **kw):
+        return answer(exact=None, unsure=True, weak_exact=0.58, **kw)
+
+    def test_no_crown_answer_is_held_in_ram(self):
+        self.assertFalse(S._vid_put(REEL, self.unsure()))      # not a stored answer
+        e = S.VID_CACHE[VK]
+        self.assertTrue(e["soft"] and e["res"]["soft_cache"])
+        self.assertEqual(self.disk, [])                         # never on disk
+        self.assertIsNotNone(S._vid_get(VK, check_dead=False))
+        self.assertTrue(S._answer_peek(REEL, REEL))
+
+    def test_expires_after_the_soft_ttl(self):
+        S._vid_put(REEL, self.unsure())
+        S.VID_CACHE[VK]["t"] -= S.VC.SOFT_TTL_S + 1
+        self.assertIsNone(S._vid_get(VK, check_dead=False))
+        self.assertNotIn(VK, S.VID_CACHE)
+
+    def test_any_x_drops_it(self):
+        S._vid_put(REEL, self.unsure())
+        S._x_drop({"kind": "result", "verdict": "wrong", "url": REEL,
+                   "crown_url": "https://soundcloud.com/a/b"})
+        self.assertNotIn(VK, S.VID_CACHE)
+
+    def test_a_real_answer_replaces_it(self):
+        S._vid_put(REEL, self.unsure())
+        weaker = answer(exact=dict(answer()["exact"], fig=70))
+        self.assertTrue(S._vid_put(REEL, weaker))
+        self.assertFalse(S.VID_CACHE[VK].get("soft"))
+        self.assertEqual(self.disk, [VK])
+
+    def test_never_over_a_stored_answer(self):
+        self.assertTrue(S._vid_put(REEL, answer()))
+        S._vid_put(REEL, self.unsure())
+        self.assertFalse(S.VID_CACHE[VK].get("soft"))
+
+    def test_phone_named_and_cut_short_stay_out(self):
+        for r in (self.unsure(_phone_named=True), self.unsure(hunt_budget={"T": 25})):
+            S.VID_CACHE.clear()
+            S._vid_put(REEL, r)
+            self.assertNotIn(VK, S.VID_CACHE)
+
+    def test_hold_best_never_serves_soft_over_a_new_hunt(self):
+        S._vid_put(REEL, self.unsure())
+        self.assertIsNone(S._hold_best({"key": REEL}, answer(exact=None, unsure=True)))
+
+    def test_flag_off(self):
+        S.SOFT_CACHE = False
+        S._vid_put(REEL, self.unsure())
+        self.assertNotIn(VK, S.VID_CACHE)
+
+
 if __name__ == "__main__":
     unittest.main()
