@@ -12,6 +12,16 @@ val keyProps = Properties().apply {
 }
 val hasUploadKey = keyProps.getProperty("storeFile") != null
 
+// PUSH (Push.kt): the Firebase project's four public client values, from ~/.addify-keys/fcm.properties
+// (appId, apiKey, projectId, senderId). No google-services.json and no Google Services plugin: the app
+// starts Firebase itself. Missing file = PUSH_ENABLED false, and the page never offers the button.
+val fcmProps = Properties().apply {
+    val f = file(System.getProperty("user.home") + "/.addify-keys/fcm.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun fcm(k: String): String = (fcmProps.getProperty(k) ?: "").trim()
+val hasFcm = listOf("appId", "apiKey", "projectId", "senderId").all { fcm(it).isNotEmpty() }
+
 android {
     namespace = "com.addify.app"
     // The androidx libraries below need compileSdk 37 to compile against; targetSdk is what Play checks.
@@ -31,6 +41,11 @@ android {
         buildConfigField("String", "ENGINE_BASE", "\"https://addify.app\"")
         // The page opens its paywall only when ADDIFY_NATIVE.store is set (crate.html STORE).
         buildConfigField("boolean", "STORE_ENABLED", "true")
+        buildConfigField("boolean", "PUSH_ENABLED", hasFcm.toString())
+        buildConfigField("String", "FCM_APP_ID", "\"${fcm("appId")}\"")
+        buildConfigField("String", "FCM_API_KEY", "\"${fcm("apiKey")}\"")
+        buildConfigField("String", "FCM_PROJECT_ID", "\"${fcm("projectId")}\"")
+        buildConfigField("String", "FCM_SENDER_ID", "\"${fcm("senderId")}\"")
     }
 
     buildFeatures {
@@ -73,4 +88,6 @@ dependencies {
     // Play Billing 7 stopped being accepted for new apps on 31 Aug 2026 (extension ended 1 Nov 2026);
     // 8.x is accepted until 31 Aug 2027 (developer.android.com/google/play/billing/deprecation-faq).
     implementation("com.android.billingclient:billing-ktx:8.3.0")
+    // PUSH: FCM for "we'll notify you when the exact edit is found" (Push.kt). Started by hand, never auto-init.
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
 }

@@ -87,12 +87,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /* PUSH (Push.kt): Android 13+ notification permission, asked only from "Go back to scrolling". */
+    private var pendingNotif: ((Boolean) -> Unit)? = null
+    private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val f = pendingNotif
+        pendingNotif = null
+        f?.invoke(granted)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         store = AddifyStore(this, lifecycleScope, { this.takeIf { !isFinishing && !isDestroyed } }, { entitlementsChanged() })
         buildViews()
         setUpWebView()
+        AddifyPush.askPermission = { done ->
+            if (Build.VERSION.SDK_INT >= 33) {
+                pendingNotif = done
+                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else done(true)
+        }
+        AddifyPush.fromIntent(intent)        // a tapped notification that launched the app (the page asks for it)
 
         /* Back: first whatever the page has open (the paywall, the player, a scan, a result or another tab goes
            back to Home, as the page's own back chevron does), then the web view's history, then out of the app. */
@@ -135,6 +150,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (AddifyPush.fromIntent(intent)) { deliverPush(); return }
         linkFrom(intent)?.let { deliver(it) }
     }
 
@@ -471,6 +487,7 @@ class MainActivity : AppCompatActivity() {
             "addify" -> onAddify(body)
             "addifyStore" -> store.handle(body, reply)
             "addifyIG" -> InstagramFetch.handle(body, reply)     // phone fetch (engine/phone_fetch.py)
+            "addifyPush" -> AddifyPush.handle(this, body, reply)  // one notification for a hunt the user left (engine/push.py)
             "exportFinds" -> exportFinds(body, reply)
             "openSettings" -> openAppSettings(reply)
             else -> reply(null, "bad message")
@@ -560,6 +577,14 @@ class MainActivity : AppCompatActivity() {
         } catch (e: ActivityNotFoundException) {
             reply(null, "cannot open")
         }
+    }
+
+    /* PUSH: a tapped notification while the app runs. A page that is up opens it at once; one still loading asks
+       for it when it boots ({type:'pending'}). */
+    private fun deliverPush() {
+        if (!pageReady) return
+        val js = AddifyPush.openScript() ?: return
+        webView.evaluateJavascript(js) { v -> if (v == "true") AddifyPush.delivered() }
     }
 
     /* Called by the store when a purchase lands that the page did not wait on (a pending purchase completing). */

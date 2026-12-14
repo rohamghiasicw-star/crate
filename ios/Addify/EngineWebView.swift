@@ -38,14 +38,16 @@ struct EngineWebView: UIViewRepresentable {
            Injected at document start so it exists before any page script runs.
            shazamkit: this build can answer the engine's Shazam probes on the phone
            (ShazamProbe.swift). igfetch: this build can read a public Instagram reel on the
-           phone (InstagramFetch.swift). The page uses each only when the engine also says so. */
-        let flag = "window.ADDIFY_NATIVE={platform:'ios',version:'\(Coordinator.appVersion)',share:true,shazamkit:\(ShazamProbe.protocolVersion),igfetch:\(InstagramFetch.protocolVersion),store:1};"
+           phone (InstagramFetch.swift). push: this build can arm one notification for a long hunt
+           the user leaves (Push.swift). The page uses each only when the engine also says so. */
+        let flag = "window.ADDIFY_NATIVE={platform:'ios',version:'\(Coordinator.appVersion)',share:true,shazamkit:\(ShazamProbe.protocolVersion),igfetch:\(InstagramFetch.protocolVersion),push:\(PushCenterInfo.protocolVersion),store:1};"
         ucc.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: Coordinator.themeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: Coordinator.screenScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         ucc.add(context.coordinator, name: "addify")
         ucc.addScriptMessageHandler(ShazamKitHandler(), contentWorld: .page, name: ShazamKitHandler.name)
         ucc.addScriptMessageHandler(InstagramFetchHandler(), contentWorld: .page, name: InstagramFetchHandler.name)
+        ucc.addScriptMessageHandler(PushHandler(), contentWorld: .page, name: PushHandler.name)
         ucc.addScriptMessageHandler(StoreKitHandler(), contentWorld: .page, name: StoreKitHandler.name)
         ucc.addScriptMessageHandler(ExportFindsHandler(bridge: bridge), contentWorld: .page, name: ExportFindsHandler.name)
         ucc.addScriptMessageHandler(OpenSettingsHandler(), contentWorld: .page, name: OpenSettingsHandler.name)
@@ -61,6 +63,7 @@ struct EngineWebView: UIViewRepresentable {
         wv.isOpaque = false
         wv.backgroundColor = UIColor(red: 0.090, green: 0.078, blue: 0.122, alpha: 1)   // #17141F, the page ground, so launch never flashes a second black
         bridge.webView = wv
+        PushCenter.shared.webView = wv          // a tapped notification reaches the page through it
         bridge.openPage = { [weak coordinator = context.coordinator, weak wv] url in
             guard let c = coordinator, let wv = wv else { return }
             c.open(url, in: wv)

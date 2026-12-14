@@ -11,7 +11,9 @@ import org.json.JSONObject
      the page uses it only when the engine also says so (crate.html pfOK). No `shazamkit` key:
      ShazamKit is Apple's, so the page never offers this phone Shazam probes and the engine answers
      them itself (crate.html kitOK). No `launch` key either, as on iOS build 34.
-   - window.webkit.messageHandlers.{addify, addifyStore, addifyIG, exportFinds, openSettings}, each with a
+   - push: this build can arm one notification for a long hunt the user leaves (Push.kt, 'addifyPush');
+     only in a build with a Firebase config.
+   - window.webkit.messageHandlers.{addify, addifyStore, addifyIG, addifyPush, exportFinds, openSettings}, each with a
      postMessage that forwards to the native object `addifyAndroid` (WebViewCompat
      addWebMessageListener, origin-locked to the engine). Handlers that answer on iOS
      (WKScriptMessageHandlerWithReply) return a Promise here too, resolved with the value or
@@ -25,11 +27,13 @@ object NativeShim {
     fun script(version: String, store: Boolean): String {
         val v = JSONObject.quote(version)
         val st = if (store) 1 else 0
+        // PUSH: advertised only when this build carries a Firebase config (BuildConfig.PUSH_ENABLED)
+        val push = if (AddifyPush.enabled) "push:${AddifyPush.PROTOCOL}, " else ""
         return """
 (function(){
   if (window.__addifyShim) return; window.__addifyShim = true;
   var A = window.addifyAndroid; if (!A) return;
-  window.ADDIFY_NATIVE = {platform:'android', version:$v, share:true, igfetch:${InstagramFetch.PROTOCOL}, store:$st};
+  window.ADDIFY_NATIVE = {platform:'android', version:$v, share:true, igfetch:${InstagramFetch.PROTOCOL}, ${push}store:$st};
   var seq = 0, waiting = {};
   A.addEventListener('message', function(ev){
     var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
@@ -53,6 +57,7 @@ object NativeShim {
     addify: handler('addify', false),
     addifyStore: handler('addifyStore', true),
     addifyIG: handler('addifyIG', true),
+    addifyPush: handler('addifyPush', true),
     exportFinds: handler('exportFinds', true),
     openSettings: handler('openSettings', true)
   };

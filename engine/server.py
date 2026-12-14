@@ -29,6 +29,7 @@ import links as L
 import find_song as FS
 import phone_probes as P     # on-device ShazamKit, off unless CRATE_PHONE_PROBES=1
 import phone_fetch as PF     # the phone reads the Instagram reel, off unless CRATE_PHONE_FETCH=1
+import push as PUSH          # one notification when a hunt the user left ends, off unless CRATE_PUSH=1
 # APPLYALL 2026-09-29: per-client limits, strict link check, internal pages closed. All off
 # unless ADDIFY_RATE_LIMIT / ADDIFY_STRICT_LINKS / ADDIFY_CLOSE_INTERNAL are set.
 import ratelimit as RL
@@ -12372,6 +12373,7 @@ class H(BaseHTTPRequestHandler):
         # Unset (the Mac): exactly the old stream.
         gated = release is not None or job is not None
         _sid = getattr(self, "_scan_id", None)   # NAMING.md: ADDIFY_SCAN_RESULT_S
+        _pn = getattr(self, "_push_id", None)    # PUSH: this hunt's notification slot, or None
 
         def worker():
             if release is not None and hasattr(release, "hand"):
@@ -12388,6 +12390,13 @@ class H(BaseHTTPRequestHandler):
                 _r = {"result": "error", "error": str(e)[:200]}
                 q.put(("fail", _r))
             finally:
+                if _pn:
+                    try:
+                        # PUSH: the hunt ended (any outcome). One notification if the user left
+                        # and armed it, sent on its own thread; the slot keeps the answer for the tap.
+                        PUSH.finished(_pn, _r)
+                    except Exception:
+                        pass
                 try:
                     # APPLYALL 2026-09-29: the in-flight slot frees when the WORK ends
                     RL.settle(tk, _r)
@@ -12717,6 +12726,10 @@ class H(BaseHTTPRequestHandler):
                 # PHONE FETCH: only with CRATE_PHONE_FETCH on, so /health is unchanged when off.
                 # The page asks an app build with ADDIFY_NATIVE.igfetch to read the reel first.
                 _hb["phone_fetch"] = PF.health()
+            if PUSH.ON:
+                # PUSH: only with CRATE_PUSH on. The page offers "Go back to scrolling" on a long
+                # hunt only in an app build with ADDIFY_NATIVE.push and this platform's sender set.
+                _hb["push"] = PUSH.health()
             if not VID_CACHE_ON:
                 # SPEED FIX 1 kill switch reaches the phones too: the page stops answering from
                 # its device copies (only sent when OFF, so /health is unchanged by default)
@@ -12842,6 +12855,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, {"fixes": CORR.fixes_for(_fl)})
             except Exception:
                 return self._send(200, {"fixes": []})
+        if u.path == "/push/result":
+            # PUSH: the finished answer a notification points at (404 unless CRATE_PUSH=1)
+            return self._send(*PUSH.http_get(parse_qs(u.query)))
         if u.path not in ("/find", "/base", "/edits", "/edits/stream"):
             return self._send(404, {"error": "not found"})
         q = parse_qs(u.query)
@@ -12864,6 +12880,10 @@ class H(BaseHTTPRequestHandler):
         # on), so a kept-alive connection never carries an old one.
         PF.CUR.set(PF.bind((q.get("pf") or [""])[0])
                    if u.path in ("/base", "/find") and "instagram.com" in link else None)
+        # PUSH: ?pn= is the page's id for this hunt's one notification. Bound only for a stream
+        # (the worker in _sse reports the end of the hunt to it); None when CRATE_PUSH is off.
+        self._push_id = (PUSH.bind((q.get("pn") or [""])[0], link.split("?")[0])
+                         if u.path == "/edits/stream" else None)
         self._batch = _is_batch(self.headers)
         # ADDIFY_SCAN_RESULT_S (NAMING.md): the page's /edits fallback for a hunt it streamed
         # with ?scan=<id> gets that hunt's finished answer, not a second whole scan.
@@ -13234,6 +13254,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(*P.http_result(parse_qs(u.query), body))
             if u.path == "/phonefetch":
                 return self._send(*PF.http_post(parse_qs(u.query), body))
+            if u.path in ("/push/arm", "/push/forget"):
+                return self._send(*PUSH.http_post(u.path, body))
             if u.path == "/feedback":
                 return self._send(200, record_feedback(RL.cap_body(json.loads(body.decode())),
                                                        owner=OWN.who(self)))

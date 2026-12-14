@@ -3,6 +3,8 @@ import SwiftUI
 @main
 struct AddifyApp: App {
     @StateObject private var bridge = EngineBridge()
+    /* Push only (Push.swift): the APNs token and a tapped notification arrive through it. */
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
 
     /* The engine-address Settings sheet is a developer tool and ships in Debug builds only

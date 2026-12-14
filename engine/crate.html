@@ -1894,6 +1894,11 @@ a.clippill{text-decoration:none;color:var(--muted);cursor:pointer;transition:fil
 /* ROUND 5B (BAD-NETWORK-R4-3): the version check could not run; the line and its Try again */
 .vcheck{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:16px 2px 6px;color:var(--muted);font-size:13.5px;font-weight:600}
 .vcheck button{min-height:44px;padding:0 18px;border-radius:999px;background:var(--raise2);color:var(--text);font-size:13.5px;font-weight:700}
+/* PUSH: the way out of a long hunt, under the tracker (app builds with push only) */
+.hleave{display:flex;flex-direction:column;align-items:center;gap:10px;margin:12px auto 4px;max-width:320px;text-align:center}
+.hleave p{margin:0;color:var(--muted);font-size:13.5px;font-weight:600;line-height:1.4}
+.hleave button{min-height:44px;padding:0 20px;border-radius:999px;background:var(--raise2);color:var(--text);font-size:13.5px;font-weight:700}
+.hleave button[disabled]{opacity:.6}
 .latehunt{display:flex;align-items:center;gap:10px;margin:16px 2px 6px;color:rgba(255,255,255,.62);font-size:13.5px;font-weight:600;letter-spacing:.1px}
 .latehunt i{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid rgba(107,95,224,.3);border-top-color:#6B5FE0;animation:lhspin .8s linear infinite}
 @keyframes lhspin{to{transform:rotate(360deg)}}
@@ -2808,6 +2813,82 @@ function pfStart(url){
   }catch(e){post({v:1,ok:false,code:code,why:'page'});}
   return id;}
 /* END PHONE FETCH */
+/* PUSH: "we'll notify you when the exact edit is found" (engine/push.py, CRATE_PUSH; Roham + Konnor
+   Sun 13 Dec 2026). Only in an app build that sets ADDIFY_NATIVE.push, and only when /health says
+   push.on with this platform's sender set. The hunt stream carries ?pn=<id>. After push.after_s of
+   hunting the tracker offers "Go back to scrolling": the app asks for notification permission THEN
+   (never at launch), sends its own device token to /push/arm for this hunt, and opens the clip's app.
+   Leaving the app mid-hunt arms it too when notifications are already allowed (no prompt). Coming
+   back while the hunt runs, or seeing it end here, takes it back (/push/forget). The page never
+   sees the token. Tapping the notification calls addifyPushOpen({pn,url}): /push/result replays
+   that answer, or the link is scanned again. Old builds: no ADDIFY_NATIVE.push, nothing changes. */
+var PUSHQ=null, PUSH_OPEN=null;
+function pushOK(){
+  var N=window.ADDIFY_NATIVE, H=window.webkit&&window.webkit.messageHandlers, P=engineInfo&&engineInfo.push;
+  if(!(N&&N.push>=1&&H&&H.addifyPush&&P&&P.on)) return false;
+  return N.platform==='android'?!!P.fcm:!!P.apns;}
+function pushNative(m){
+  try{ return Promise.resolve(window.webkit.messageHandlers.addifyPush.postMessage(m))
+    .then(function(a){return typeof a==='string'?JSON.parse(a):a;}); }
+  catch(e){ return Promise.reject(e); }}
+function pushHuntStart(url){
+  pushHuntEnd(); if(!pushOK()) return '';
+  var q={pn:rid('n'),url:url,shown:false,armed:false,timer:null};
+  var after=engineInfo.push&&engineInfo.push.after_s; after=(typeof after==='number'&&after>=0?after:15)*1000;
+  q.timer=setTimeout(function(){ if(PUSHQ!==q||!HUNT_ON) return; q.shown=true; pushLinePaint(); }, after);
+  PUSHQ=q; return q.pn;}
+function pushHuntEnd(){var q=PUSHQ; PUSHQ=null; if(!q) return; clearTimeout(q.timer); pushLineOff();
+  if(q.armed&&!document.hidden) pushForget(q);}   // the end was seen here: no notification on top of it
+function pushForget(q){ if(!q||!q.armed) return; q.armed=false;
+  fetch(ENGINE+'/push/forget',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pn:q.pn})}).catch(function(){}); }
+function pushArm(q,leave){
+  return pushNative({type:'arm',pn:q.pn,url:q.url,ask:!!leave,leave:!!leave})
+    .then(function(a){a=a||{}; if(a.ok&&PUSHQ===q) q.armed=true; return a;},
+          function(e){return {ok:false,why:String(e&&e.message||e).slice(0,80)};});}
+function pushResult(pn){
+  if(!pn) return Promise.resolve(null);
+  return fetch(ENGINE+'/push/result?pn='+pn,{cache:'no-store'})
+    .then(function(r){return r.ok?r.json():null;}).then(function(j){return j&&j.result?j:null;}).catch(function(){return null;});}
+var PUSH_LINE='You can go back to scrolling, we’ll notify you when the exact edit is found';
+function pushLineHTML(){
+  if(!(PUSHQ&&PUSHQ.shown&&HUNT_ON)) return '';
+  return '<div class="hleave" id="hleave"><p>'+esc(PUSH_LINE)+'</p>'+
+    '<button type="button" id="hleavebtn">Go back to scrolling</button></div>';}
+function pushLinePaint(){
+  var r=document.getElementById('result'); if(!r||r.querySelector('#hleave')) return;
+  var at=r.querySelector('.htrack'); if(!at||!at.parentNode) return;
+  var w=document.createElement('div'); w.innerHTML=pushLineHTML(); var n=w.firstChild; if(!n) return;
+  at.parentNode.insertBefore(n,at.nextSibling);}
+function pushLineOff(){var n=document.getElementById('hleave'); if(n) n.remove();}
+function pushLineSay(t){var n=document.getElementById('hleave'); if(!n) return;
+  var p=n.querySelector('p'); if(p) p.textContent=t; var b=n.querySelector('button'); if(b) b.remove();}
+document.addEventListener('click',function(e){
+  var b=e.target&&e.target.closest&&e.target.closest('#hleavebtn'); if(!b) return;
+  var q=PUSHQ; if(!q) return; b.setAttribute('disabled','');
+  pushArm(q,true).then(function(a){
+    if(PUSHQ!==q) return;
+    if(a.ok){ pushLineSay('We’ll notify you when the exact edit is found.'); return; }
+    b.removeAttribute('disabled');
+    if(a.why==='denied') pushLineSay('Notifications are off for Addify. You can turn them on in Settings.');});});
+document.addEventListener('visibilitychange',function(){var q=PUSHQ; if(!q||!HUNT_ON) return;
+  if(document.hidden){ if(!q.armed) pushArm(q,false); return; }   // allowed before: no prompt, nothing on screen
+  if(HUNT&&HUNT.pn===q.pn) HUNT.poke();                         // ended while away? take the answer it kept
+  if(q.armed) pushForget(q);});
+/* the app hands over a tapped notification: warm (this call) or cold (the page asks once it is up) */
+window.addifyPushOpen=function(o){
+  if(!o||!/^n[a-f0-9]{32}$/.test(String(o.pn||''))) return false;
+  var u=String(o.url||''); if(!parseLink(u).host) return false;
+  if(HUNT&&HUNT.url===u&&HUNT.pn===o.pn){ HUNT.poke(); return true; }   // still waiting on that hunt here
+  if(curURL===u&&!busy&&waveState==='locked') return true;              // its card is already up
+  pushResult(o.pn).then(function(res){
+    if(busy) return;                                                    // another scan is running: never cut it off
+    if(res&&res.base_song) PUSH_OPEN={url:u,res:res};
+    try{ run(u,{reopen:true}); }catch(e){} });
+  return true;};
+function pushPending(){var N=window.ADDIFY_NATIVE, H=window.webkit&&window.webkit.messageHandlers;
+  if(!(N&&N.push>=1&&H&&H.addifyPush)) return;
+  pushNative({type:'pending'}).then(function(o){ if(o&&o.pn) window.addifyPushOpen(o); }).catch(function(){});}
+/* END PUSH */
 var KIT=null;
 function kitOK(){
   var N=window.ADDIFY_NATIVE, H=window.webkit&&window.webkit.messageHandlers;
@@ -3014,7 +3095,7 @@ function devFull(r){var f=JSON.parse(JSON.stringify(r)); f.dev_hit=true; f.repla
 function huntEdits(url,onCand){
   HG_ADV=0; HG_SIG=''; HG_GOT=false;   // ROUND 5E: this hunt has not moved yet (the tracker's hold, hgStill)
   // SPEED FIX 1: a scan replayed from this phone's copy hands the hunt its finished answer
-  if(DEV_REPLAY&&DEV_REPLAY.url===url){var _df=DEV_REPLAY.full; DEV_REPLAY=null; HG_GOT=true; return replayHold(performance.now(),replayMs(REPLAY_HUNT_MS)).then(function(){return _df;});}
+  if(DEV_REPLAY&&DEV_REPLAY.url===url){var _df=DEV_REPLAY.full, _fast=DEV_REPLAY.fast; DEV_REPLAY=null; HG_GOT=true; return replayHold(performance.now(),_fast?0:replayMs(REPLAY_HUNT_MS)).then(function(){return _df;});}
   var _hs=performance.now();   // BELIEVABLE REPLAY: when this hunt started
   // NAMING 2026-09-30: the hunt carries this scan's random id, so the /edits fallback below
   // gets the answer this hunt already finished (the stream only dropped before its done
@@ -3026,12 +3107,20 @@ function huntEdits(url,onCand){
   if(!window.EventSource) return call('/edits',url,fb);
   var hk=huntKitOK()?kitStart():'';
   var endKit=function(){if(hk&&KIT&&KIT.id===hk) kitStop();};
+  var pn=pushHuntStart(url);   // PUSH: this hunt's notification id ('' unless the app and the engine both offer it)
+  var pushEnd=function(d){ if(PUSHQ&&PUSHQ.pn===pn) pushHuntEnd(); return d; };
   return new Promise(function(resolve){
     var es=null, settled=false, watchdog=null, aborted=false;
     var stop=function(){if(watchdog) clearTimeout(watchdog); try{if(es) es.close();}catch(e){} endKit();};
-    var giveUp=function(){if(settled||aborted) return; settled=true; stop(); call('/edits',url,fb).then(resolve);};
-    HUNT={url:url, abort:function(){ if(settled) return; aborted=true; settled=true; stop(); resolve({result:'aborted'}); }};
-    try{es=new EventSource(ENGINE+'/edits/stream?url='+encodeURIComponent(url)+(hk?'&kit='+hk:'')+(sid?'&scan='+sid:''));}
+    // PUSH: a stream lost while the app was away asks the push slot first (it keeps the finished answer
+    // for hours, the scan id only 180 s), then the old /edits fallback, which joins a hunt still running
+    var giveUp=function(){if(settled||aborted) return; settled=true; stop();
+      pushResult(pn).then(function(r){ if(r) resolve(r); else call('/edits',url,fb).then(resolve); });};
+    HUNT={url:url, pn:pn, abort:function(){ if(settled) return; aborted=true; settled=true; stop(); resolve({result:'aborted'}); },
+      // PUSH: back from the background (or a tapped notification) while this hunt still waits on its stream
+      poke:function(){ if(settled||aborted||!pn) return;
+        pushResult(pn).then(function(r){ if(!r||settled||aborted) return; settled=true; stop(); HG_GOT=true; resolve(r); }); }};
+    try{es=new EventSource(ENGINE+'/edits/stream?url='+encodeURIComponent(url)+(hk?'&kit='+hk:'')+(sid?'&scan='+sid:'')+(pn?'&pn='+pn:''));}
     catch(e){endKit(); return call('/edits',url,fb).then(resolve);}
     // last-resort guard against a half-open socket that never fires onerror: the whole
     // complaint being fixed here is a progress bar that sits there forever.
@@ -3047,7 +3136,7 @@ function huntEdits(url,onCand){
       if(d.replay){ replayHold(_hs,replayMs(REPLAY_HUNT_MS)).then(function(){resolve(d);}); return; }   // BELIEVABLE REPLAY
       resolve(d);});
     es.addEventListener('fail',giveUp);
-    es.onerror=giveUp;});}
+    es.onerror=giveUp;}).then(pushEnd);}
 // Coming back to the tab is the moment to forget a stale failure, so the next tap just works.
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&engineUp!==true) engineUp=null;});
 
@@ -3405,7 +3494,7 @@ function hgStart(){ hgS=dvNew(DVP.hunt,pgClock()); dvAhead(hgS,hgE); if(hgW) dvW
    "still working" line off the card. finalize() cancels the 90 s re-render, the only thing
    that used to remove it, so it stayed for good. `.htrack` is the three-step tracker the
    verdict build puts in the same place (TRACKER 2026-09-29), so the merged page drops it too. */
-function huntLineOff(){Array.prototype.forEach.call(document.querySelectorAll('#result .latehunt, #result .htrack'),function(e){e.remove();});}
+function huntLineOff(){Array.prototype.forEach.call(document.querySelectorAll('#result .latehunt, #result .htrack, #result .hleave'),function(e){e.remove();});}
 /* ROUND 5B (BAD-NETWORK-R4-3): the hunt failed before its budget, so no version was checked. Where the tracker was, the
    card says so, with Try again: the same link scanned again (it was counted with the song, so it is free). */
 function huntFailNote(u){
@@ -4765,7 +4854,8 @@ function huntTracker(){
       ' aria-valuenow="'+t+'" aria-valuetext="'+esc(huntPctVT(t))+'">'+wvSmHTML(v)+
       '<span class="hl">Matching the edit</span></div>'+
     '<span class="hbar b2"></span>'+
-    '<div class="hs s3"><span class="hc">3<i class="hc3" aria-hidden="true">'+HT_OK+'</i></span><span class="hl">Ready</span></div></div>';}
+    '<div class="hs s3"><span class="hc">3<i class="hc3" aria-hidden="true">'+HT_OK+'</i></span><span class="hl">Ready</span></div></div>'+
+    pushLineHTML();}   // PUSH: "Go back to scrolling" under a long hunt (app builds with push only)
 /* VERDICT 2026-09-29: right / wrong on the final answer. One vote per clip, remembered on
    the phone so a revisit shows the choice; sent through /feedback (erasable, like the rest).
    v2 (Roham, testing: "when I press the X ... store that data and go and fix it and find the
@@ -7939,10 +8029,13 @@ function run(raw,opt){if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:r
   // SPEED FIX 1: this phone's own copy of the answer first (devLookup); a hit replays it through
   // onBase and the hunt below, every step of the scan on screen, no request at all
   DEV_REPLAY=null;
-  devLookup(p.url).then(function(de){
+  // PUSH: a tapped notification hands over the finished answer the engine kept for it; it replays like this
+  // phone's own copy, without the believable-replay wait (the user already waited for it)
+  var _po=(PUSH_OPEN&&PUSH_OPEN.url===p.url)?PUSH_OPEN:null; PUSH_OPEN=null;
+  (_po?Promise.resolve({res:_po.res,push:true}):devLookup(p.url)).then(function(de){
   if(tok!==scanTok) return;
-  if(de&&de.res){ DEV_REPLAY={url:p.url,full:devFull(de.res)}; SCAN_NET=false;   // this phone's own answer: nothing to wait for
-    return replayHold(t0,replayMs(REPLAY_NAME_MS)).then(function(){ if(tok!==scanTok) return; return onBase(devBase(de.res)); }); }
+  if(de&&de.res){ DEV_REPLAY={url:p.url,full:devFull(de.res),fast:!!de.push}; SCAN_NET=false;   // this phone's own answer: nothing to wait for
+    return replayHold(t0,de.push?0:replayMs(REPLAY_NAME_MS)).then(function(){ if(tok!==scanTok) return; return onBase(devBase(de.res)); }); }
   progPollOn(p.url);
   // The poll deliberately keeps running past /base. The edit hunt is the LONGER half and
   // it reports its own milestones now (one per candidate checked), so stopping here would
@@ -9318,7 +9411,7 @@ if(_shared){
     // ROUND 9C (CHAOS-R9-01): a page that is not a clip, shared while a scan ran (the app reloaded for it), keeps its message:
     // the resumed scan's start took Home's message away, so it shows as the scan screen's toast
     if(_sharedPage) clipNote(_sharedPage.msg);},350);   // let the splash start first; boot counts the share below
-} else splash();
+} else { splash(); setTimeout(pushPending,400); }   // PUSH: a tapped notification that opened the app (a share wins)
 if(_sharedPage){   // ROUND 5B (GP-1): the link stays in the box, the address loses the share
   history.replaceState({},'',location.pathname==='/share'?'/':location.pathname);
   urlEl.value=_sharedPage.link; if(typeof syncFormAction==='function') syncFormAction();}
