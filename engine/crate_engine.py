@@ -9635,7 +9635,13 @@ class _LaneSearch(object):
 # rows (an early row that is not in the final head is stripped), so the scored pool is the serial
 # one and only the order of the downloads moves. SoundCloud only: the YouTube cookie slots are
 # reserved in download order and an early pick must not spend one the full head would not.
-EARLY_WAVE1 = _speed_flag("CRATE_EARLY_WAVE1", True)
+# DEFAULT OFF (measured 2026-12-14, droplet, direct find_edit A/B with the search still out at the
+# join, 3 clips x 2 rounds, ON/OFF alternating): totals ON 33.1 s mean vs OFF 32.0 s, same top row
+# on all 6 pairs. 14 of 34 early downloads missed the final head and were stripped (bouch r1 kept
+# 1 of 6, c38 r1 0 of 4): the partial head is not the full head, the order moves as SoundCloud
+# answers land. The early downloads also slowed the search itself (search_scyt 8.0-13.9 s ON vs
+# 7.3-9.9 s OFF). On only with a better pick rule (findings/wave3-2026-12-13.md).
+EARLY_WAVE1 = _speed_flag("CRATE_EARLY_WAVE1", False)
 EARLY_W1_N = int(os.environ.get("CRATE_EARLY_W1_N", 6))
 EARLY_W1_SC_FRAC = 0.5          # this share of the SoundCloud queries answered starts the batch
 EARLY_W1_BASE = 900             # file index base (c900.wav...), clear of every wave's indices
