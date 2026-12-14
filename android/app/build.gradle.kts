@@ -22,6 +22,18 @@ val fcmProps = Properties().apply {
 fun fcm(k: String): String = (fcmProps.getProperty(k) ?: "").trim()
 val hasFcm = listOf("appId", "apiKey", "projectId", "senderId").all { fcm(it).isNotEmpty() }
 
+// META SDK (MetaEvents.kt): install + purchase measurement for Meta App Promotion ads. The Meta app's App ID and
+// Client Token come from ~/.addify-keys/meta.properties (appId, clientToken), never from the repo. Missing or
+// malformed = META_ENABLED false: the SDK is never initialised and makes no network request.
+val metaProps = Properties().apply {
+    // ADDIFY_META_PROPERTIES points a test build at another file (same override as ios/tools/meta_keys.sh).
+    val f = file(System.getenv("ADDIFY_META_PROPERTIES") ?: (System.getProperty("user.home") + "/.addify-keys/meta.properties"))
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val metaAppId = (metaProps.getProperty("appId") ?: "").trim().takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: ""
+val metaToken = (metaProps.getProperty("clientToken") ?: "").trim().takeIf { it.matches(Regex("[0-9a-fA-F]+")) } ?: ""
+val hasMeta = metaAppId.isNotEmpty() && metaToken.isNotEmpty()
+
 android {
     namespace = "com.addify.app"
     // The androidx libraries below need compileSdk 37 to compile against; targetSdk is what Play checks.
@@ -34,8 +46,8 @@ android {
         // Play has required API 36 for new apps and updates since 31 Aug 2026
         // (developer.android.com/google/play/requirements/target-sdk). 35 would be refused at upload.
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1"
 
         // The one engine address, as ios/Addify/EngineConfig.swift (knownBaseURLs) has it.
         buildConfigField("String", "ENGINE_BASE", "\"https://addify.app\"")
@@ -46,6 +58,9 @@ android {
         buildConfigField("String", "FCM_API_KEY", "\"${fcm("apiKey")}\"")
         buildConfigField("String", "FCM_PROJECT_ID", "\"${fcm("projectId")}\"")
         buildConfigField("String", "FCM_SENDER_ID", "\"${fcm("senderId")}\"")
+        buildConfigField("boolean", "META_ENABLED", hasMeta.toString())
+        buildConfigField("String", "META_APP_ID", "\"$metaAppId\"")
+        buildConfigField("String", "META_CLIENT_TOKEN", "\"$metaToken\"")
     }
 
     buildFeatures {
@@ -90,4 +105,7 @@ dependencies {
     implementation("com.android.billingclient:billing-ktx:8.3.0")
     // PUSH: FCM for "we'll notify you when the exact edit is found" (Push.kt). Started by hand, never auto-init.
     implementation("com.google.firebase:firebase-messaging:26.0.3")
+    // META SDK: app events only (no Login, no Share). 19.0.1 is the first release that logs purchases made with
+    // Play Billing 8 ("Fixed support for in-app purchase events with Google Play Billing Library 8", CHANGELOG).
+    implementation("com.facebook.android:facebook-core:19.0.1")
 }

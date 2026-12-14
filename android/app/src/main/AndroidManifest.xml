@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Listen mode: the page records about 12 seconds with getUserMedia. WebView needs both
@@ -12,6 +13,14 @@
     <!-- PUSH (Push.kt): one notification when a long exact-edit hunt the user left ends. Asked for only
          when the user taps "Go back to scrolling", never at launch. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- META SDK (MetaEvents.kt): facebook-core merges in the advertising ID and Privacy Sandbox permissions.
+         Addify reads no advertising ID (same as iOS, where it never asks for tracking), so they are stripped.
+         Install attribution uses the Play Install Referrer, which needs no permission. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_TOPICS" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE" tools:node="remove" />
 
     <application
         android:allowBackup="true"
@@ -26,6 +35,14 @@
         <!-- PUSH: no FCM token until a user asks for a notification (Push.kt starts Firebase by hand). -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
         <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+
+        <!-- META SDK: never starts by itself. Its FacebookInitProvider is removed, and MetaEvents.start() initialises
+             it only when the build carries meta.properties keys. These flags apply once it is started. -->
+        <provider android:name="com.facebook.internal.FacebookInitProvider" tools:node="remove" />
+        <meta-data android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled" android:value="false" />
+        <meta-data android:name="com.facebook.sdk.AutoLogAppEventsEnabled" android:value="true" />
+        <meta-data android:name="com.facebook.sdk.AutoLogMetaDataEnabled" android:value="false" />
+        <meta-data android:name="com.facebook.sdk.AutoLogProductImprovementEnabled" android:value="false" />
 
         <activity
             android:name=".MainActivity"

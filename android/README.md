@@ -2,7 +2,7 @@
 
 One Activity with a full-screen WebView on https://addify.app, the same page the iPhone app loads
 (ios/Addify/EngineConfig.swift). Package `com.addify.app`, minSdk 24, targetSdk 36 (Play has refused
-anything lower for new apps since 31 Aug 2026), versionCode 2, versionName 1.1.0 (an upgrade of the 1.0 build from Thu 10 Dec 2026, branch android-1210, versionCode 1).
+anything lower for new apps since 31 Aug 2026), versionCode 3, versionName 1.1 (Monday 14 Dec 2026 bundle: phone fetch, push, Meta SDK; versionCode 2 was 1.1.0, versionCode 1 the 1.0 build of Thu 10 Dec 2026).
 
 ## What the app gives the page
 
@@ -42,3 +42,11 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties
 
 The upload key and its passwords stay in `~/.addify-keys/` (keystore.properties is read by Gradle from
 there and never copied into this repo). `store/play-icon-512.png` is the Play listing icon.
+
+## Meta SDK (`MetaEvents.kt`, facebook-core 19.0.1)
+
+Install and purchase measurement for Meta App Promotion ads, no ads in the app. Keys come from
+`~/.addify-keys/meta.properties` (`appId`, `clientToken`); `ADDIFY_META_PROPERTIES` points a test build at
+another file. No keys: `BuildConfig.META_ENABLED` is false, R8 drops the SDK code (release APK 1,360,563 bytes
+against 1,508,019 with test keys), and nothing starts. The SDK's `FacebookInitProvider` and the AD_ID /
+ACCESS_ADSERVICES_* permissions are removed in the manifest; AdvertiserIDCollectionEnabled is false.

@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        MetaEvents.start(application)        // Meta SDK: a no-op unless the build has meta.properties keys
         store = AddifyStore(this, lifecycleScope, { this.takeIf { !isFinishing && !isDestroyed } }, { entitlementsChanged() })
         buildViews()
         setUpWebView()
