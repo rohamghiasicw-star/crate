@@ -8628,7 +8628,7 @@ class _TargetSearch(object):
 # its remix, sits further down. When the pool would end that way (a tied row, nothing within the
 # gate's tolerance), one more lane searches the direction the measured speed implies ("slowed",
 # "sped up"; "super slowed" when the tied upload is itself slowed and the clip is slower still),
-# the tied upload's remix words and its uploader's name, downloads the top TEMPO_LANE_DL rows on
+# the tied upload's remix words and its uploader's name (SoundCloud), downloads the top TEMPO_LANE_DL rows on
 # its own _RecallLane and joins them like the recall lane: ordinary scored rows, every crown gate
 # unchanged (the tempo gate included). Bounded by TEMPO_LANE_WAIT and the scan's deadline.
 TEMPO_LANE = _speed_flag("CRATE_TEMPO_LANE", True)
@@ -8743,8 +8743,11 @@ def tempo_rows(found, pool, want, dir_word, cap=TEMPO_LANE_DL, tied_title=None):
         if (_dur_s(c) < MASHUP_MIN_SECS or _is_compilation(c) or _MIXY.search(fold_name(t))
                 or OTHER_RENDITION.search(fold_name(t)) or _tgt_has(t, want) != set(want)):
             continue
+        if c.get("source") != "soundcloud":
+            continue
         p = have.get(u)
-        if p is not None and (p.get("_done") or p.get("path") or p.get("fast_carry")):
+        if p is not None and (p.get("_done") or p.get("path") or p.get("fast_carry")
+                              or _tgt_has(p.get("title"), want) != set(want)):
             continue
         key = (0 if (dtoks and _tgt_has(t, dtoks) == dtoks) else 1,
                0 if bool(_TEMPO_MASH.search(t)) == tmash else 1, qi, rank)
@@ -8760,14 +8763,14 @@ def tempo_rows(found, pool, want, dir_word, cap=TEMPO_LANE_DL, tied_title=None):
 
 
 def tempo_search(queries, wait=TEMPO_SEARCH_WAIT):
-    """SoundCloud (short filter, then plain) for every query, YouTube for the first; -> (found,
-    per). Never waits past `wait`; its own executor, shut down with wait=False."""
+    """SoundCloud (short filter, then plain) for every query -> (found, per). No YouTube: a lane
+    row downloads through dl_clip without the scan's cookie route, and the droplet's plain YouTube
+    route is bot-walled (lab 2026-12-14: the one YouTube pick failed in 0.0 s). Never waits past
+    `wait`; its own executor, shut down with wait=False."""
     jobs = []
     for qi, q in enumerate(queries):
         jobs.append((qi, q, 0, _sc_api_search_short))
         jobs.append((qi, q, 1, _sc_api_search))
-        if qi == 0:
-            jobs.append((qi, q, 2, lambda x: _run_search(("ytsearch8:", "youtube", x)) or []))
     ex = ThreadPoolExecutor(max_workers=max(1, len(jobs)), thread_name_prefix="tempo")
     futs = [(j, ex.submit(j[3], j[1])) for j in jobs]
     ex.shutdown(wait=False)

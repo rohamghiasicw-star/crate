@@ -111,6 +111,13 @@ class Rows(unittest.TestCase):
         rows = E.tempo_rows(found, [], {"isc06"}, "super slowed", tied_title="Subaru x ISC06")
         self.assertEqual([r["url"] for r in rows][0], "https://soundcloud.com/m/1")
 
+    def test_soundcloud_only_and_the_pool_title_counts(self):
+        yt = c("ISC06 super slowed", None, None, None, scored=False, url="https://www.youtube.com/watch?v=x")
+        yt["source"] = "youtube"
+        pooled = c("LIGHTS", None, None, None, scored=False, url="https://soundcloud.com/p/lights")
+        found = [(yt, 0, 1), (dict(pooled, title="ISC06 super slowed"), 0, 2)]
+        self.assertEqual(E.tempo_rows(found, [pooled], {"isc06"}, "super slowed"), [])
+
     def test_cap(self):
         found = [(c("ISC06 slowed %d" % i, None, None, None, scored=False,
                     url="https://soundcloud.com/b/%d" % i), 0, i) for i in range(9)]
