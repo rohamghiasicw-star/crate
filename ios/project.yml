@@ -11,6 +11,12 @@ options:
   createIntermediateGroups: true
   generateEmptyDirectories: false
   xcodeVersion: "15.0"
+packages:
+  # META SDK (Addify/MetaEvents.swift). 18.0.3, not 18.1+/19.x: those xcframeworks carry an arm64e slice
+  # that fails to launch on iOS 17/18 after an App Store update (meta/facebook-ios-sdk#3997).
+  facebook-ios-sdk:
+    url: https://github.com/meta/facebook-ios-sdk
+    exactVersion: 18.0.3
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -37,9 +43,19 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Addify/Addify.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES
+        # tools/meta_keys.sh reads ~/.addify-keys/meta.properties, outside the sandbox.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
     dependencies:
       - target: AddifyShare
         embed: true
+      - package: facebook-ios-sdk
+        product: FacebookCore
+    postBuildScripts:
+      - name: Meta keys from ~/.addify-keys
+        script: '"${SRCROOT}/tools/meta_keys.sh"'
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        basedOnDependencyAnalysis: false
     scheme:
       testTargets: []
   AddifyShare:
