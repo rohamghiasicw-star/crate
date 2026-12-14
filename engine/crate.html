@@ -1138,6 +1138,32 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .obpin .obh{margin-top:0}
 .obpin .obs{margin-top:calc(10 * var(--k))}
 .obpin .obsteps{margin-top:calc(22 * var(--k))}
+/* ONBOARDING 1214 (Konnor, Sun 13 Dec: "easier to have a demo", "it's in a different spot at first"):
+   the Try-it reel card (step 3) and the pin card as the last first-run step on iOS (step 2, with its dots). */
+.obpin.obfirst{justify-content:flex-start}
+.obpin.obfirst .obh{margin-top:calc(26 * var(--k))}
+.obpin.obfirst .obcta{margin-top:auto}
+.obstep .si2.gp{color:var(--good)}
+.obv5c .obh{margin-top:calc(26 * var(--k))}
+.obv5c .obs{margin-top:calc(9 * var(--k));max-width:calc(290 * var(--k))}
+.obdemo{display:flex;gap:calc(13 * var(--k));align-items:center;margin-top:calc(20 * var(--k));padding:calc(11 * var(--k));
+  border-radius:calc(16 * var(--k));background:var(--raise);border:1px solid var(--line);text-align:left;flex:none}
+.obdemo .dt{position:relative;width:calc(66 * var(--k));height:calc(88 * var(--k));border-radius:calc(12 * var(--k));flex:none;overflow:hidden;
+  background:radial-gradient(120% 80% at 30% 15%,color-mix(in oklab,var(--accent2) 55%,transparent),transparent 60%),
+    linear-gradient(170deg,#2a2342,#141019 70%);border:1px solid var(--line)}
+.obdemo .dp{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:calc(30 * var(--k));height:calc(30 * var(--k));
+  border-radius:50%;display:grid;place-items:center;color:#fff;background:rgba(255,255,255,.18)}
+.obdemo .dp svg{width:calc(14 * var(--k));height:calc(14 * var(--k));margin-left:calc(2 * var(--k))}
+.obdemo .dl{position:absolute;right:calc(6 * var(--k));bottom:calc(5 * var(--k));font-size:calc(10 * var(--k));font-weight:700;color:#fff}
+.obdemo .dx{display:flex;flex-direction:column;gap:calc(3 * var(--k));min-width:0}
+.obdemo .dx b{font-size:calc(13.5 * var(--k));color:var(--text)}
+.obdemo .dc{font-size:calc(12 * var(--k));line-height:calc(16 * var(--k));color:var(--muted)}
+.obdemo .dm{font-size:calc(11 * var(--k));color:var(--faint)}
+.obv5c .obcta{margin-top:auto}
+/* the demo result: its "your turn" row sits where the right-version question goes (no vote on a replay) */
+.vfeed.demoend{flex-direction:column;align-items:stretch;text-align:center;gap:10px;padding:14px}
+.vfeed.demoend .vq{color:var(--text)}
+.vfeed.demoend .cta{width:100%}
 .obpin .obcta{margin-top:calc(26 * var(--k))}
 
 /* ---------- listen mode ---------- */
@@ -4956,7 +4982,7 @@ function vcFold(d,listed,rank0){var x=vcOthers(d,listed); if(!x.length) return '
    this same card, without its entrance, once it answers. One ask per clip per session. */
 var VC_ASK={}, VC_REFRESH=false;
 function vcFetch(d){
-  var u=curURL; if(!u||!d||VC_ASK[u]) return; VC_ASK[u]='busy';
+  var u=curURL; if(!u||!d||d.demo||VC_ASK[u]) return;   // ONBOARDING 1214: the Try-it replay carries its own ladder answer VC_ASK[u]='busy';
   var e=encodeURIComponent, lab=String(d.sound_name||d.credit||'');
   var q='song='+e(d.base_song||'')+'&artist='+e(d.base_artist||'')+'&speed='+e(d.speed||'')+'&label='+e(lab)+
     '&art='+e(/^https:\/\//i.test(String(d.art||''))?d.art:'')+'&preview='+e(NC_PREV.test(String(d.preview_url||''))?d.preview_url:'');
@@ -5164,6 +5190,7 @@ function vfPendAdd(url,song){
   a.unshift({url:url,song:song||'',shown:shown||'',asked_at:Date.now()}); lsSet(VF_PEND,a.slice(0,50));}
 function vfShown(d){try{return cardName(d).title||'';}catch(e){return '';}}
 function verdictRow(d){
+  if(d&&d.demo) return demoEndRow();   // ONBOARDING 1214: a replay asks no vote
   if(!d||d.result!=='found'||!curURL) return '';
   var pk=vfPick(d), st=vfState(curURL), v=st.v;
   // RF2: with no crown pk is the song at its speed (ncSaid), so the question keys off what was
@@ -6578,7 +6605,7 @@ function findByLike(d,on){var a=loadCrate(), i=-1;
   if(on) a[i].byLike=true; else delete a[i].byLike;
   storeCrate(a); return false;}
 function autoSave(d,final){
-  if(!d || !d.base_song) return;
+  if(!d || !d.base_song || d.demo) return;   // ONBOARDING 1214: the Try-it replay never lands in Finds by itself
   // Autosave off: nothing new is saved, but an entry the user saved by hand still takes
   // the final crown (FLOW-AUDIT 3).
   if(!autoOn()){ if(final) updateSaved(d); return; }
@@ -6608,7 +6635,7 @@ function scanLog(){return lsGet('addify-scanlog','[]');}
 /* One entry per scan, written with the final answer (F3). `ts` replaces the entry this scan
    already wrote instead of adding a second one, so a crown that lands after the 90 s cap
    corrects the log without counting the scan twice for trending. Returns the entry's ts. */
-function logScan(d,ts){var a=scanLog(), e={song:d.base_song,artist:d.base_artist,speed:d.speed||'',ts:ts||Date.now(),
+function logScan(d,ts){if(d&&d.demo) return ts||0; var a=scanLog(), e={song:d.base_song,artist:d.base_artist,speed:d.speed||'',ts:ts||Date.now(),
              handle:urlHandle(d.url)||d.poster||d.handle||'',listen:!!d.listen}, i=-1;
   if(ts) for(var k=0;k<a.length;k++) if(a[k].ts===ts){i=k;break;}
   if(i>=0) a[i]=e; else a.unshift(e);
@@ -7656,6 +7683,7 @@ function renderProf(){
     '<div class="sect">Scanning</div><div class="setlist">'+
       // ONBOARDING v3 2026-09-30 (Konnor): the way back to the share sheet steps, screen 2 replayed
       '<button class="setrow" id="pfhowto"><span class="st">How to add Addify</span><span class="go2">'+IC.rchev+'</span></button>'+
+      (ONB_NEW?'<button class="setrow" id="pfonbre"><span class="st">Replay onboarding</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // OWNER PREVIEW 1214
       '<div class="setrow"><span class="st">Add every match to Finds</span><button class="sw'+(autoOn()?' on':'')+'" id="pfauto" role="switch" aria-checked="'+autoOn()+'" aria-label="Add every match to Finds"></button></div>'+
       '</div>'+   // APPLYALL 2026-09-29 (build 3): the "Notifications / iOS app" placeholder row is gone
     '<div class="sect">Manage</div><div class="setlist">'+
@@ -7681,6 +7709,7 @@ function renderProf(){
     try{localStorage.setItem('addify-autosave', autoOn()?'off':'on');}catch(e){} renderProf(); fkHand(had,document.getElementById('pfauto'));};
   var _pfexp=document.getElementById('pfexp'); if(_pfexp) _pfexp.onclick=exportFinds;
   var _pfh=document.getElementById('pfhowto'); if(_pfh) _pfh.onclick=function(){openOnb(1,'replay');};   // ONBOARDING v3
+  var _pfo=document.getElementById('pfonbre'); if(_pfo) _pfo.onclick=onbReplayAll;   // OWNER PREVIEW 1214
   document.getElementById('pfclear').onclick=function(){var had=document.activeElement===this;
     // ROUND 6C (RETURNING-R6-02): the likes and the "Not matched yet" rows go too, so nothing cleared comes back in Finds
     if(confirm('Clear all your finds?')){lsSet('addify-liked',[]); lsSet('addify-unmatched',[]); storeCrate([]); lsSet('addify-scanlog',[]); renderProf();
@@ -7974,12 +8003,13 @@ function run(raw,opt){if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:r
   errHide();
   var p=parseLink(raw), arrived='arrived' in opt?opt.arrived:shareArrival();     // ROUND 5C: a share from the share sheet (no tap on this page)
   var reopen=!!opt.reopen||(!!p.host&&findReopen(p.url));
+  var demo=!!opt.demo&&p.url===DEMO_URL;          // ONBOARDING 1214: the Try-it replay
   // ROUND 8C (CHAOS-R8-01): a shared clip the paywall opens for goes in the Home box first, so the box, PW_AFTER and the
   // share name the same clip, and closing the paywall leaves it there ready to scan (the box kept the earlier clip). The
   // box's button follows what it holds (Find it, not Paste), as it does for a cold share's link
   var pwBox=function(){if(arrived) urlEl.value=p.url; if(typeof syncFormAction==='function') syncFormAction();};
   var let6=PRO_LET&&!!p.host&&!reopen&&outOfScans()&&!scanCounted(p.url);   // ROUND 6 (IAP-R6-01): no answer by PRO_CAP: it goes, uncounted
-  if(p.host&&!reopen&&!let6&&outOfScans()&&!scanCounted(p.url)){
+  if(p.host&&!demo&&!reopen&&!let6&&outOfScans()&&!scanCounted(p.url)){
     // ROUND 5C (IAP-R5-1): before the first entitlement answer the gate waits for it (ROUND 6: PRO_CAP at most), then decides
     // again, so a subscriber's share scans and never flashes the paywall. A share still counts as one when it runs.
     if(!PRO_KNOWN){ RUN_GATE=true; planNote(true);
@@ -7993,7 +8023,7 @@ function run(raw,opt){if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:r
         else {pwBox(); sheetsOff(true); PW_AFTER=raw||''; openPaywall();}});
       return;}
     if(!devHas(_vk)){pwBox(); sheetsOff(true); PW_AFTER=raw||''; openPaywall(); return;}}   // ROUND 5B: the paywall alone, in front
-  SCAN_FREE=reopen||let6;
+  SCAN_FREE=reopen||let6||demo;
   onbNoteRun(arrived);                             // ONBOARDING v4: a share-sheet arrival marks onboarding done
   sheetsOff();                                     // ROUND 5B: the scan (or its message) is never behind a sheet
   HUNT_ON=false;                                   // TRACKER 2026-09-29: a new scan starts clean
@@ -8007,7 +8037,7 @@ function run(raw,opt){if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:r
     else showErr(notClipMsg(p));
     stopClock(); return;}
   endHunt();                       // never two hunts at once (see HUNT)
-  curURL=p.url; pendPark(p.url); WV_MIC=false;   // ROUND 7 (NATIVE-R7-04) + (LAWYER-R7-03): a link scan: no "Listening…" on the dial
+  curURL=p.url; if(!demo) pendPark(p.url); WV_MIC=false;   // ROUND 7 (NATIVE-R7-04) + (LAWYER-R7-03): a link scan: no "Listening…" on the dial
   var tok=++scanTok; p1Busy=true;   // APPLYALL 2026-09-29 (finding 15)
   SCAN_ID=rid('s'); KIT_MOVED=false; SCAN_TAP=Date.now();   // ROUND 3: the tap, for the liveness bound   // NAMING 2026-09-30: this scan's id (hunt fallback), fresh origin state
   busy=true; leftScan=false; document.getElementById('gobtn').setAttribute('disabled','');
@@ -8032,7 +8062,7 @@ function run(raw,opt){if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:r
   // PUSH: a tapped notification hands over the finished answer the engine kept for it; it replays like this
   // phone's own copy, without the believable-replay wait (the user already waited for it)
   var _po=(PUSH_OPEN&&PUSH_OPEN.url===p.url)?PUSH_OPEN:null; PUSH_OPEN=null;
-  (_po?Promise.resolve({res:_po.res,push:true}):devLookup(p.url)).then(function(de){
+  (_po?Promise.resolve({res:_po.res,push:true}):demo?Promise.resolve({res:demoRes()}):devLookup(p.url)).then(function(de){
   if(tok!==scanTok) return;
   if(de&&de.res){ DEV_REPLAY={url:p.url,full:devFull(de.res),fast:!!de.push}; SCAN_NET=false;   // this phone's own answer: nothing to wait for
     return replayHold(t0,de.push?0:replayMs(REPLAY_NAME_MS)).then(function(){ if(tok!==scanTok) return; return onBase(devBase(de.res)); }); }
@@ -8364,7 +8394,7 @@ function run(raw,opt){if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:r
    front. Feature-detected and swallowed so plain Safari / Chrome never sees it. Posted once
    per scan with the final answer (finish() for a scan with no hunt, finalize() in run()
    for one with a hunt). */
-function postBridge(d){
+function postBridge(d){if(d&&d.demo) return;   // ONBOARDING 1214: no "Match found" banner for the Try-it replay
   // ROUND 5B (GUIDELINE-LAWYER-R4-02, FIRST-LAUNCH-R4-02, NATIVE-R4-5): the native "Match found" banner and its
   // success haptic only follow a card that names a found song. No match, a guess, an unverified or uncertain base,
   // an error, busy or offline card posts nothing.
@@ -9168,7 +9198,8 @@ var OBI={
   fwd:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.6 4.6v3.9C8 9.1 4.7 12.7 4 18.9c2-3.1 5.1-4.6 9.6-4.7v3.9l7.2-6.75z"/></svg>',
   ring:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><circle cx="8.2" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.8" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>',
   arrow:'<svg viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 6h16M13 1.8 17.5 6 13 10.2"/></svg>',
-  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12.6l4.3 4.2L18.6 7.6"/></svg>'};
+  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12.6l4.3 4.2L18.6 7.6"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.2v9.6M7.2 12h9.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>'};   // ONBOARDING 1214: the share sheet's green +
 /* The app icon's own wave (WVG.big, Konnor's logo sine: 1.5 periods, stroke 11.6% of the tile),
    drawn over the whole tile, so every Addify tile on these cards is the real icon. */
 function onbLogo(){
@@ -9182,10 +9213,10 @@ function onbOpen(){var o=document.getElementById('onb'); return !!o&&!o.hidden;}
 function onbClose(){document.getElementById('onb').hidden=true; onbMode='first'; onbLitStop();}
 function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbClose(); paintHome();}
 function openOnb(step,mode){
-  onbMode=mode||'first'; onbStep=Math.max(0,Math.min(1,+step||0));
-  if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',onbStep); onbEv('onb_open');}
+  onbMode=mode||'first'; onbStep=Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast='';
+  if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');}
   document.getElementById('onb').hidden=false; paintOnb();}
-function onbGo(step){onbStep=step; if(onbMode==='first') onbSet('addify-onb-at',step); paintOnb();
+function onbGo(step){onbStep=step; if(onbMode==='first') onbSet('addify-onb-at',Math.min(1,step)); paintOnb();
   // ROUND 5B (A11Y-R4-08): the screen was redrawn under "Set it up", so focus fell to <body>. The new screen's heading
   // takes it: VoiceOver reads "Pin Addify to your share sheet" and Tab goes on to Let's go.
   var h=document.querySelector('#onbbody .obh'); if(h){h.setAttribute('tabindex','-1'); try{h.focus({preventScroll:true});}catch(e){}}}
@@ -9199,7 +9230,35 @@ function onbLetsGo(){if(onbMode==='replay'||onbMode==='pin'){onbClose(); return;
    "Start scanning" and "Skip" both close it on Home. Pinning Addify to the front of the share sheet moved out
    of onboarding: it is asked once, after the first real scan (pinPromptDue / openOnb(0,'pin')).
    Every step pings /ev (onb_open, onb_s1, onb_s2, onb_skip, onb_start) so the drop-off shows on the stats page. */
-var ONB_TAB='ig', onbLitT=0;
+var ONB_TAB='ig', onbLitT=0, onbEvLast='';
+/* ONBOARDING 1214: TRY IT. A replay of one real scan (@bouch.szn on TikTok, a /edits answer from the test box, 2026-11-04,
+   engine/testdata/layout/bouch_crown.json) played through the real scanning and result screens the way this phone's own
+   copy of an answer replays (devBase/devFull, SPEED FIX 1). No request goes to the engine, no free scan is used, nothing
+   lands in Finds, the scan log, the phone's copies or the app's "Match found" banner, and the result asks no vote.
+   version_card is the live /versions answer for this song (14 Dec 2026), so the card asks the engine nothing. */
+var DEMO_URL='https://www.tiktok.com/@bouch.szn/video/7651437319941066005', DEMO_DONE=false;
+/* ONB_NEW: the server says this phone gets the new flow (GET /onb/flags, onbflags.py: CRATE_ONB_TRYIT, off by default,
+   "owners" = only a phone with an owner cookie). False until it answers, and on any error or an older server: v5 unchanged. */
+var ONB_NEW=false;
+function onbFlagsLoad(){try{fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+  .then(function(j){var was=ONB_NEW; ONB_NEW=!!(j&&j.tryit===true); if(was===ONB_NEW) return;
+    if(onbOpen()&&onbMode==='first') paintOnb();
+    if(document.getElementById('app').getAttribute('data-state')==='profile'){try{renderProf();}catch(e){}}})
+  .catch(function(){});}catch(e){}}
+/* OWNER PREVIEW (Roham, 14 Dec): You tab > "Replay onboarding", only with ONB_NEW. Clears this phone's onboarding-seen
+   state (and the pin card's once-only mark) and opens the first-run flow from slide 1, as a fresh install sees it. */
+function onbReplayAll(){onbSet('addify-onboarded',null); onbSet('addify-onb-at',null); onbSet('addify-pin-shown',null);
+  PIN_DUE=false; PIN_SRC=''; ONB_TAB='ig'; nav('idle'); setTimeout(function(){openOnb(0,'first');},250);}
+var DEMO_RES={"version_card":{"step":4,"kind":"none","q":"Hoodfellas Blow (Electro Remix)","search":{"soundcloud":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29","youtube":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"},"searched":true},"art":"https://is1-ssl.mzstatic.com/image/thumb/Music/82/b4/90/mzi.zksmsdmt.jpg/400x400cc.jpg","base_artist":"Hoodfellas","base_song":"Blow (Electro Remix)","candidates":[{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-XxtW9rlLZ2GH2lLQ-XIPWiQ-t200x200.jpg","bass":0.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":550230,"score":0.999,"slope":1.03,"source":"soundcloud","tempo_unmeasured":null,"title":"Kesha - Blow (Hoodtrap Remix)","uploader":"\u2671\ud83e\udd87\ud83d\ude35\u200d\ud83d\udcab\ud83c\udff3\ufe0f\u200d\ud83c\udf08\ud835\udc28\ud835\udc1c\ud835\udc2d\ud835\udc28\ud835\udc31\ud835\udfd1\ud83c\udff3\ufe0f\u200d\u26a7\ufe0f\ud83c\udfb8\ud83d\ude3b\u2671","url":"https://soundcloud.com/rockocto/kesha-blow-hoodtrap-remix-not","vspeed":1.0008}],"clip_secs":32.2,"closest":{"fig":90,"kind":"crown","title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","why":"the crowned upload"},"creator":{"caption":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","caption_mentions":[],"caption_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"clip_creator":"bouch.szn","clip_creator_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","clip_creator_url":"https://www.tiktok.com/@bouch.szn","errors":[],"ok":true,"origin_delta_s":-15,"origin_desc":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","origin_edit_tags":[],"origin_mentions":[],"origin_plays":103400,"origin_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"origin_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","platform":"tiktok","seed_queries":["creatorsearchinsights hockeyedit connormcdavid"],"seed_terms":["creatorsearchinsights","hockeyedit","connormcdavid"],"sound_age_days":142.2,"sound_author":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_created":1781489091,"sound_id":"7651437385154923271","sound_is_original":true,"sound_is_own":true,"sound_kind":"original","sound_owner":"bouch.szn","sound_owner_url":"https://www.tiktok.com/@bouch.szn","sound_title":"original sound","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","sound_video_count":6,"third_party_edit":false,"took":7.12,"top_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","top_video_plays":103400,"verdict":"@bouch.szn posted their own original sound - they are the editor"},"creator_line":"posted by @bouch.szn | sound by @bouch.szn | 6 videos on it | 142d old","credit":"original sound - \ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","decisive":false,"edit_certain":false,"edit_label":"as posted","edits_pending":false,"exact":{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},"fig_pitched":false,"gates_on_rows":true,"handle":"bouch.szn","hunted":true,"is_original":true,"links":[{"exact":false,"kind":"soundcloud","name":"SoundCloud","url":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"spotify","name":"Spotify","url":"https://open.spotify.com/search/Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"youtube","name":"YouTube","url":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"}],"peaks":[0.888,0.784,0.828,0.863,0.771,0.701,0.886,0.766,0.825,0.763,0.812,0.778,0.822,0.853,0.806,0.799,0.737,0.739,0.888,0.768,0.821,0.758,0.84,0.779,0.79,0.892,0.783,0.923,0.801,0.811,0.896,0.794,0.791,0.867,0.831,0.747,0.857,0.887,0.718,0.803,0.829,0.785,0.803,0.808,0.825,0.803,0.645,0.676,0.702,0.721,0.764,0.619,0.641,0.908,0.936,0.926,0.895,0.919,0.908,0.925,0.885,0.888,0.898,0.838,0.879,0.903,0.891,0.866,0.879,0.906,0.895,0.964,0.863,0.904,0.874,0.842,0.656,0.798,0.842,0.923,0.94,0.873,0.896,0.847,1.0,0.927,0.874,0.84,0.887,0.9,0.949,0.928,0.934,0.795,0.256,0.148],"platform":"tiktok","result":"found","shazam":"https://www.shazam.com/track/61382908/blow-electro-remix","sound_creator":"bouch.szn","sound_match_core":1.0,"sound_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","speed":"as posted","thumb":null,"url":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","vid_ok":true,"wave":{"amp":[0.225,0.756,0.705,0.629,0.72,0.512,0.646,0.601,0.64,0.739,0.68,0.71,0.69,0.842,0.61,0.86,0.649,0.766,0.879,0.712,0.724,0.796,0.676,0.739,0.594,0.88,0.793,1.0,0.866,0.633,0.797,0.699,0.5,0.721,0.572,0.686,0.805,0.773,0.656,0.805,0.697,0.726,0.66,0.676,0.757,0.647,0.496,0.343,0.43,0.67,0.546,0.266,0.46,0.373,0.929,0.941,0.782,0.954,0.794,0.902,0.782,0.802,0.859,0.885,0.768,0.569,0.996,0.772,0.592,0.702,0.829,0.824,0.88,0.938,0.799,0.975,0.492,0.506,0.67,0.868,0.573,0.907,0.821,0.758,0.807,0.924,0.832,0.747,0.845,0.853,0.856,0.77,0.944,0.924,0.223,0.141],"centroid":0.35,"hi":[0.136,0.538,0.556,0.58,0.368,0.431,0.494,0.531,0.465,0.392,0.547,0.503,0.393,0.456,0.439,0.391,0.573,0.666,0.602,0.453,0.481,0.499,0.475,0.446,0.516,0.474,0.516,0.519,0.426,0.474,0.426,0.477,0.455,0.527,0.566,0.457,0.517,0.571,0.484,0.465,0.593,0.505,0.536,0.533,0.443,0.616,0.632,0.473,0.526,0.58,0.524,0.293,0.586,0.548,0.371,0.347,0.34,0.321,0.358,0.317,0.409,0.391,0.308,0.289,0.338,0.558,0.565,0.447,0.557,0.532,0.51,0.384,0.397,0.367,0.339,0.268,0.502,0.395,0.438,0.34,0.489,0.364,0.274,0.309,0.322,0.405,0.321,0.275,0.278,0.475,0.354,0.345,0.453,0.481,0.47,0.434],"lo":[0.649,0.156,0.141,0.108,0.183,0.098,0.075,0.075,0.196,0.126,0.105,0.147,0.112,0.15,0.184,0.104,0.116,0.065,0.075,0.149,0.082,0.112,0.091,0.208,0.11,0.291,0.146,0.145,0.143,0.158,0.163,0.133,0.112,0.105,0.137,0.168,0.097,0.196,0.13,0.09,0.079,0.096,0.087,0.055,0.074,0.058,0.075,0.077,0.009,0.128,0.052,0.466,0.07,0.133,0.244,0.309,0.313,0.274,0.281,0.342,0.319,0.273,0.363,0.34,0.346,0.017,0.225,0.231,0.087,0.25,0.265,0.333,0.341,0.3,0.34,0.319,0.1,0.07,0.256,0.349,0.146,0.364,0.293,0.331,0.408,0.298,0.345,0.295,0.374,0.276,0.352,0.406,0.301,0.306,0.292,0.252],"mid":[0.214,0.306,0.303,0.312,0.449,0.471,0.431,0.394,0.339,0.482,0.348,0.35,0.495,0.394,0.378,0.505,0.311,0.27,0.323,0.398,0.437,0.389,0.434,0.346,0.373,0.235,0.338,0.336,0.431,0.369,0.411,0.39,0.433,0.368,0.297,0.374,0.385,0.233,0.386,0.445,0.328,0.399,0.376,0.412,0.483,0.327,0.293,0.45,0.465,0.292,0.423,0.241,0.344,0.32,0.385,0.343,0.347,0.405,0.361,0.341,0.272,0.336,0.329,0.371,0.316,0.425,0.21,0.321,0.356,0.218,0.226,0.283,0.262,0.333,0.321,0.413,0.398,0.535,0.306,0.311,0.366,0.272,0.433,0.361,0.269,0.297,0.335,0.43,0.348,0.249,0.294,0.249,0.246,0.213,0.238,0.315],"reverb":0.78,"tilt":15.5},"demo":true};
+function demoRes(){var r=JSON.parse(JSON.stringify(DEMO_RES)); r.demo=true; return r;}
+function demoStart(){onbEv('onb_try_scan'); DEMO_DONE=false; onbDone();
+  if(!PLAY){PIN_DUE=true; PIN_SRC='onb_pin';}          // back on Home after the demo: the pin card, once
+  setTimeout(function(){onbQuiet=true; try{run(DEMO_URL,{demo:true});}finally{onbQuiet=false;}},250);}
+function demoEndRow(){
+  if(!DEMO_DONE){DEMO_DONE=true; onbEv('onb_try_done');}
+  return '<div class="vfeed demoend" id="demoend"><span class="vq">That was a replay, so it didn\'t use a scan. Your turn.</span>'+
+    '<button type="button" class="cta" id="demogo">Try my own reel</button></div>';}
+document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demogo'):null; if(b) goHome();});
 var ONB_STEPS={ig:['Tap <b>Share</b> on the reel','Tap <b>More</b>','Tap <b>Addify</b>'],
   tt:['Tap <b>Share</b> on the reel','Swipe the middle row, tap <b>More</b>','Tap <b>Addify</b>']};
 function onbEv(e){try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
@@ -9220,11 +9279,12 @@ function onbSkip(){onbEv('onb_skip'); onbLetsGo();}
 function paintOnb(){
   var _oc=document.querySelector('#onb .onbcard'); if(_oc) _oc.setAttribute('aria-label',onbMode==='replay'?'How to add Addify':onbMode==='pin'?'Pin Addify':'Welcome to Addify');
   var pin=onbMode==='pin';
-  document.getElementById('onbdots').innerHTML=pin?'':[0,1].map(function(i){return '<i class="'+(i===onbStep?'on':'')+'"></i>';}).join('');
+  var _nd=(onbMode==='first'&&!PLAY&&ONB_NEW)?[0,1,2]:[0,1], _on=onbStep===3?1:onbStep;   // ONBOARDING 1214: iOS has the pin step
+  document.getElementById('onbdots').innerHTML=pin?'':_nd.map(function(i){return '<i class="'+(i===_on?'on':'')+'"></i>';}).join('');
   var b=document.getElementById('onbbody'), h='', cls='';
   var row=function(n,txt,ic,c){return '<div class="obstep"><span class="sn">'+n+'</span><span class="sx">'+txt+'</span>'+
       (ic?'<span class="si2'+(c||'')+'">'+ic+'</span>':'')+'</div>';};
-  if(pin){                                             /* after the first real scan: pin it to the front */
+  if(pin&&!ONB_NEW){                                   /* after the first real scan: pin it to the front (v5, unchanged) */
     cls='ob2 obpin';
     h='<h2 class="obh">Pin Addify to your<br>share sheet</h2>'+
       '<p class="obs">One tap on every reel from now on.</p>'+
@@ -9234,6 +9294,31 @@ function paintOnb(){
         row(3,'Drag <b>Addify</b> to the front',onbLogo(),' ad')+
       '</div>'+
       '<button class="obcta" id="ob-go">Got it</button>';
+  } else if(pin||onbStep===2){                         /* pin it to the front: after the first real scan, after the demo, or step 3 of the first run */
+    /* ONBOARDING 1214: the iOS share sheet's own steps (MacRumors "How to Customize the Apps in the iOS Share Sheet";
+       iGeeksBlog, updated 12 Feb 2026): swipe the app row to the end, More, Edit, the green + next to the app (it goes in
+       Favorites, which come first in the row), Done. Konnor: Addify starts out under More, "just gotta press '+'". */
+    cls='ob2 obpin'+(pin?'':' obfirst');
+    h='<h2 class="obh">Pin Addify to your<br>share sheet</h2>'+
+      '<p class="obs">At first Addify hides under More. Pin it once and it\'s up front on every reel.</p>'+
+      '<div class="obsteps">'+
+        row(1,'Tap <b>Share</b> on a reel, swipe the apps to the end, tap <b>More</b>',OBI.ring,'')+
+        row(2,'Tap <b>Edit</b>, then the green <b>+</b> next to Addify',OBI.plus,' gp')+
+        row(3,'Tap <b>Done</b>. Addify\'s first now',onbLogo(),' ad')+
+      '</div>'+
+      '<button class="obcta" id="ob-pinok">Got it</button>';
+  } else if(onbStep===3){                              /* ONBOARDING 1214 · Try it: a real reel, replayed */
+    cls='obv5c';
+    h='<h2 class="obh">Try it on a real reel</h2>'+
+      '<p class="obs">A hockey edit off TikTok. Watch Addify find the exact remix. It\'s a replay, so it\'s free.</p>'+
+      '<div class="obdemo">'+
+        '<div class="dt" aria-hidden="true"><span class="dp"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span>'+
+          '<span class="dl">0:32</span></div>'+
+        '<div class="dx"><b>@bouch.szn</b><span class="dc">Mcdavids The Best. #hockeyedit #connormcdavid</span>'+
+          '<span class="dm">TikTok</span></div>'+
+      '</div>'+
+      '<button class="obcta" id="ob-scan">Scan this reel</button>'+
+      '<button class="obskip" id="ob-notnow">Not now</button>';
   } else if(onbStep===0){                              /* 1 · welcome */
     cls='obv5a';
     var bars=[5,9,14,8,12,16,7,11,15,6,10,13,7,9].map(function(x){return '<i style="height:'+(x*6)+'%"></i>';}).join('');
@@ -9254,9 +9339,13 @@ function paintOnb(){
       '<div class="obsteps" role="tabpanel">'+
         row(1,st[0],OBI.fwd,'')+row(2,st[1],OBI.ring,'')+row(3,st[2],onbLogo(),' ad')+
       '</div>'+
-      '<button class="obcta" id="ob-go">'+(onbMode==='replay'?'Got it':'Start scanning')+'</button>'+
-      '<div class="obfoot">Or copy the link and open Addify</div>'+
-      (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>');
+      (onbMode==='first'&&ONB_NEW
+        ?'<button class="obcta" id="ob-try">Try it on a reel</button>'+     // ONBOARDING 1214 (the approved Try-it mockup)
+         '<div class="obfoot">Or copy the link and open Addify</div>'+
+         '<button class="obskip" id="ob-go">Start scanning</button>'
+        :'<button class="obcta" id="ob-go">'+(onbMode==='replay'?'Got it':'Start scanning')+'</button>'+
+         '<div class="obfoot">Or copy the link and open Addify</div>'+
+         (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>'));
   }
   b.className='onbbody '+cls;
   b.innerHTML=h;
@@ -9266,19 +9355,25 @@ function paintOnb(){
   var on=function(id,f){var el=document.getElementById(id);
     if(el) el.onclick=function(){var n=Date.now(); if(n-onbTapOK<450) return; onbTapOK=n; f();};};
   on('ob-next',function(){onbGo(1);});
-  on('ob-go',function(){if(onbMode==='first') onbEv('onb_start'); onbLetsGo();});
+  on('ob-go',function(){if(onbMode==='first'){onbEv('onb_start'); if(ONB_NEW&&!PLAY){onbGo(2); return;}} onbLetsGo();});
   on('ob-skip',onbSkip);
+  on('ob-try',function(){onbEv('onb_try'); onbGo(3);});
+  on('ob-notnow',function(){onbEv('onb_try_skip'); if(!PLAY) onbGo(2); else onbLetsGo();});
+  on('ob-scan',demoStart);
+  on('ob-pinok',function(){if(onbMode==='first'||PIN_SRC==='onb_pin') onbEv('onb_pin_ok'); PIN_SRC=''; onbLetsGo();});
   ['ig','tt'].forEach(function(t){var el=document.getElementById('ob-tab-'+t);
     if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; paintOnb();};});
-  if(onbMode==='first') onbEv(onbStep===0?'onb_s1':'onb_s2');
+  if(onbMode==='first'){var _se=['onb_s1','onb_s2','onb_pin'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
+  if(onbStep===2&&onbMode==='first'){try{localStorage.setItem('addify-pin-shown','1');}catch(e){}}   // asked here: not again after the first scan
   if(!pin&&onbStep===1) onbLitRun(); else onbLitStop();
 }
 /* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */
-var PIN_DUE=false;
-function pinNote(){try{if(localStorage.getItem('addify-pin-shown')) return; PIN_DUE=true;}catch(e){}}
+var PIN_DUE=false, PIN_SRC='';
+function pinNote(){try{if(localStorage.getItem('addify-pin-shown')) return; PIN_DUE=true; if(!PIN_SRC) PIN_SRC='pin_after';}catch(e){}}
 /* ANDROID 2026-12-12: the pin steps (Share, More, Edit, drag Addify to the front) are the iOS share sheet's; Android's
    share sheet has no Edit and no order to drag, so the Android app never shows them. */
 function pinShow(){if(!PIN_DUE||PLAY) return false; PIN_DUE=false; try{localStorage.setItem('addify-pin-shown','1');}catch(e){}
+  if(PIN_SRC&&ONB_NEW) onbEv(PIN_SRC);   // ONBOARDING 1214: onb_pin after the demo, pin_after after a first real scan
   setTimeout(function(){if(onbOpen()) return; openOnb(0,'pin');
     var h=document.querySelector('#onbbody .obh'); if(h){h.setAttribute('tabindex','-1'); try{h.focus({preventScroll:true});}catch(e){}}},450); return true;}
 /* WHICH SCANS CAME IN THROUGH THE SHARE SHEET. A share reaches the page one of two ways
@@ -9389,6 +9484,7 @@ function sheetsOff(keepPaywall){
   if(onbOpen()){ if(onbMode==='replay') onbClose(); else onbDone(); }}
 /* ---------- boot ---------- */
 paintHome(); renderLib(); nav('idle'); kcPull(); freeGuardCheck();
+onbFlagsLoad();                                    // ONBOARDING 1214: which onboarding this phone gets
 fetchTrending();
 var _shared=sharedLink(), _sharedPage=_shared?null:sharedPage();
 var _viaSheet=!!_shared&&!/[?&]moved=1/.test(location.search);   // ONBOARDING v3: opened from the share sheet (NAMING: not a page that moved engines)

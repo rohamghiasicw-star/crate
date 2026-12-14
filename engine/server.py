@@ -30,6 +30,7 @@ import find_song as FS
 import phone_probes as P     # on-device ShazamKit, off unless CRATE_PHONE_PROBES=1
 import phone_fetch as PF     # the phone reads the Instagram reel, off unless CRATE_PHONE_FETCH=1
 import push as PUSH          # one notification when a hunt the user left ends, off unless CRATE_PUSH=1
+import onbflags as ONBF       # ONBOARDING 1214: the Try-it onboarding, off unless CRATE_ONB_TRYIT=owners|1
 # APPLYALL 2026-09-29: per-client limits, strict link check, internal pages closed. All off
 # unless ADDIFY_RATE_LIMIT / ADDIFY_STRICT_LINKS / ADDIFY_CLOSE_INTERNAL are set.
 import ratelimit as RL
@@ -12844,6 +12845,10 @@ class H(BaseHTTPRequestHandler):
             # read off the access log's path. No install, device or person identifier is sent.
             _e = ((parse_qs(u.query).get("e") or [""])[0])[:24]
             return self._send(200, {"ok": bool(re.fullmatch(r"[a-z0-9_]+", _e))})
+        if u.path == "/onb/flags":
+            # ONBOARDING 1214: which onboarding this phone gets (onbflags.py). Off by default; CRATE_ONB_TRYIT=owners
+            # gives the new flow only to a phone holding an owner cookie. Read-only, nothing kept.
+            return self._send(200, ONBF.flags(OWN.who(self)))
         if u.path == "/fixes":
             # X-TO-FIX 2026-09-29: which of these clips now have a correction. The page asks
             # on open with the links the user X'd, to say "we found the exact version".
