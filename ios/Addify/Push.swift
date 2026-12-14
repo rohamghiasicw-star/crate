@@ -211,6 +211,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        /* Meta SDK: a no-op unless the build carries meta.properties keys (MetaEvents.swift). */
+        MetaEvents.start(application, launchOptions)
         return true
     }
 

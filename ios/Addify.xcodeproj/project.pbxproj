@@ -20,6 +20,8 @@
 		AD00B00D000000000000B00D /* ShazamProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F00F000000000000F00F /* ShazamProbe.swift */; };
 		AD00B0A1000000000000B0A1 /* InstagramFetch.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F0A1000000000000F0A1 /* InstagramFetch.swift */; };
 		AD00B0A2000000000000B0A2 /* Push.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F0A2000000000000F0A2 /* Push.swift */; };
+		AD00B0A3000000000000B0A3 /* MetaEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F0A3000000000000F0A3 /* MetaEvents.swift */; };
+		AD00B0A4000000000000B0A4 /* FacebookCore in Frameworks */ = {isa = PBXBuildFile; productRef = AD00P0A1000000000000P0A1 /* FacebookCore */; };
 		AD00B009000000000000B009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AD00F00A000000000000F00A /* Assets.xcassets */; };
 		AD00B00A000000000000B00A /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F00B000000000000F00B /* ShareViewController.swift */; };
 		AD00B00B000000000000B00B /* SharedInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD00F005000000000000F005 /* SharedInbox.swift */; };
@@ -68,6 +70,7 @@
 		AD00F00F000000000000F00F /* ShazamProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShazamProbe.swift; sourceTree = "<group>"; };
 		AD00F0A1000000000000F0A1 /* InstagramFetch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstagramFetch.swift; sourceTree = "<group>"; };
 		AD00F0A2000000000000F0A2 /* Push.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Push.swift; sourceTree = "<group>"; };
+		AD00F0A3000000000000F0A3 /* MetaEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetaEvents.swift; sourceTree = "<group>"; };
 		AD00F009000000000000F009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AD00F00A000000000000F00A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AD00F00B000000000000F00B /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -83,6 +86,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AD00B0A4000000000000B0A4 /* FacebookCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -116,6 +120,7 @@
 				AD00F00F000000000000F00F /* ShazamProbe.swift */,
 				AD00F0A1000000000000F0A1 /* InstagramFetch.swift */,
 				AD00F0A2000000000000F0A2 /* Push.swift */,
+				AD00F0A3000000000000F0A3 /* MetaEvents.swift */,
 				AD00F004000000000000F004 /* EngineConfig.swift */,
 				AD00F005000000000000F005 /* SharedInbox.swift */,
 				AD00F006000000000000F006 /* ResultToast.swift */,
@@ -160,6 +165,7 @@
 				AD0050020000000000005002 /* Frameworks */,
 				AD0050030000000000005003 /* Resources */,
 				AD0050040000000000005004 /* Embed Foundation Extensions */,
+				AD0050080000000000005008 /* Meta keys from ~/.addify-keys */,
 			);
 			buildRules = (
 			);
@@ -167,6 +173,9 @@
 				AD00D001000000000000D001 /* PBXTargetDependency */,
 			);
 			name = Addify;
+			packageProductDependencies = (
+				AD00P0A1000000000000P0A1 /* FacebookCore */,
+			);
 			productName = Addify;
 			productReference = AD00A001000000000000A001 /* Addify.app */;
 			productType = "com.apple.product-type.application";
@@ -215,6 +224,9 @@
 				Base,
 			);
 			mainGroup = AD0060010000000000006001;
+			packageReferences = (
+				AD00R0A1000000000000R0A1 /* XCRemoteSwiftPackageReference "facebook-ios-sdk" */,
+			);
 			productRefGroup = AD0060040000000000006004 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -245,6 +257,30 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		AD0050080000000000005008 /* Meta keys from ~/.addify-keys */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Meta keys from ~/.addify-keys";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"${SRCROOT}/tools/meta_keys.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		AD0050010000000000005001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -258,6 +294,7 @@
 				AD00B00D000000000000B00D /* ShazamProbe.swift in Sources */,
 				AD00B0A1000000000000B0A1 /* InstagramFetch.swift in Sources */,
 				AD00B0A2000000000000B0A2 /* Push.swift in Sources */,
+				AD00B0A3000000000000B0A3 /* MetaEvents.swift in Sources */,
 				AD00B004000000000000B004 /* EngineConfig.swift in Sources */,
 				AD00B005000000000000B005 /* SharedInbox.swift in Sources */,
 				AD00B006000000000000B006 /* ResultToast.swift in Sources */,
@@ -353,16 +390,17 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
 				CODE_SIGN_ENTITLEMENTS = Addify/Addify.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Addify/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.addify.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -377,16 +415,17 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = "";
 				CODE_SIGN_ENTITLEMENTS = Addify/Addify.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Addify/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.addify.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -399,7 +438,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = AddifyShare/AddifyShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AddifyShare/Info.plist;
@@ -408,7 +447,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.addify.app.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -422,7 +461,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = AddifyShare/AddifyShare.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 35;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AddifyShare/Info.plist;
@@ -431,7 +470,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.addify.app.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -471,6 +510,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		AD00R0A1000000000000R0A1 /* XCRemoteSwiftPackageReference "facebook-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/meta/facebook-ios-sdk";
+			requirement = {
+				kind = exactVersion;
+				version = 18.0.3;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AD00P0A1000000000000P0A1 /* FacebookCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AD00R0A1000000000000R0A1 /* XCRemoteSwiftPackageReference "facebook-ios-sdk" */;
+			productName = FacebookCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = AD00EE00000000000000EE00 /* Project object */;
 }

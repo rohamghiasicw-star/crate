@@ -99,6 +99,23 @@ jobs:
             exit 1
           fi
 
+      # META SDK (ios/Addify/MetaEvents.swift, ios/tools/meta_keys.sh). The archive reads the Meta App ID and
+      # Client Token from ~/.addify-keys/meta.properties, written here from two OPTIONAL secrets. Without them the
+      # build is the same app with the SDK never started (no init, no network). Values are never echoed.
+      - name: Meta keys (optional)
+        env:
+          MID: ${{ secrets.META_APP_ID }}
+          MTOK: ${{ secrets.META_CLIENT_TOKEN }}
+        run: |
+          if [ -n "$MID" ] && [ -n "$MTOK" ]; then
+            mkdir -p ~/.addify-keys && chmod 700 ~/.addify-keys
+            printf 'appId=%s\nclientToken=%s\n' "$MID" "$MTOK" > ~/.addify-keys/meta.properties
+            chmod 600 ~/.addify-keys/meta.properties
+            echo "Meta keys: set"
+          else
+            echo "Meta keys: not set, Meta SDK stays off in this build"
+          fi
+
       # Every upload needs a build number Apple has not seen before. The run number is
       # monotonic per workflow, so it can never collide or go backwards.
       - name: Stamp the build number
@@ -165,6 +182,7 @@ jobs:
             fam=$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily' "$p" 2>/dev/null | tr -d '\n ' || true)
             echo "$p version=$v build=$b UIDeviceFamily=$fam"
           done
+          if /usr/libexec/PlistBuddy -c 'Print :FacebookAppID' "$app/Info.plist" >/dev/null 2>&1; then echo "Meta SDK: ON in this archive"; else echo "Meta SDK: OFF in this archive"; fi
 
       - name: Export the ipa
         run: |

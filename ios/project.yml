@@ -16,8 +16,8 @@ settings:
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: 16
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: 35
     TARGETED_DEVICE_FAMILY: "1"   # iPhone only for 1.0: the page is a phone layout; iPad can be added in an update
     GENERATE_INFOPLIST_FILE: NO
 targets:
