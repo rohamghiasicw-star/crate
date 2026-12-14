@@ -7610,7 +7610,7 @@ function sRun(q,mode){
     document.getElementById('sscan').onclick=function(){nav('idle'); urlEl.value=q;
       if(typeof syncFormAction==='function') syncFormAction(); run(q);};
     return;}
-  var seq=++sSeq; if(!/^addify-owner-/i.test(q)) sRemember(q);
+  var seq=++sSeq; if(!/^(addify-owner-|ao-[a-z0-9]{8}$)/i.test(q)) sRemember(q);
   sState={q:q,mode:mode||'auto',busy:true,res:null,err:''}; renderSearch();
   var ctl=('AbortController' in window)?new AbortController():null;
   var to=setTimeout(function(){if(ctl) ctl.abort();},14000);
