@@ -5792,6 +5792,7 @@ function renderResult(d,partial){
          accessible name: a search fallback still reads "Search <name>", so a tap never lies
          about where it lands, it just stops showing a mark he found useless. */
       return '<a class="opl'+(l.exact?' ex':' srch')+'" href="'+esc(l.url)+'" target="_blank" rel="noopener"'+
+        ' data-ev="'+openEvName(l.kind)+'"'+
         ' aria-label="'+(l.exact?'Open in ':'Search ')+esc(l.name)+'">'+
         (IC[l.kind]||'')+'<b>'+esc(l.name)+'</b></a>';}).join('')+'</div>' : '';
   // The badge is a VERDICT ("Original" / "Slowed ~0.71x + bass boosted"), and while the
@@ -5898,7 +5899,7 @@ function renderResult(d,partial){
   var hero='<div class="hero"><span class="artwrap">'+artHtml+corner+'</span>'+
     '<h2 class="rtitle">'+esc(_htitle)+'</h2>'+
     '<p class="rartist">'+esc(_hartist)+'</p>'+
-    (_am?'<p class="rartist"><a class="playerout" href="'+esc(_am)+'" target="_blank" rel="noopener">'+esc(amHeroLabel(_aml.n,_htitle,_aml.same,_mv?_mv.row.title:''))+'</a></p>':'')+
+    (_am?'<p class="rartist"><a class="playerout" href="'+esc(_am)+'" target="_blank" rel="noopener" data-ev="open_apple">'+esc(amHeroLabel(_aml.n,_htitle,_aml.same,_mv?_mv.row.title:''))+'</a></p>':'')+
     badge+'</div>';
   // MASHUPS. The engine already splits a multi-song clip and names each part - it has a
   // dedicated mashup pass and returns `sections`/`songs` with per-part timestamps. None of
@@ -9109,6 +9110,13 @@ var ONB_TAB='ig', onbLitT=0;
 var ONB_STEPS={ig:['Tap <b>Share</b> on the reel','Tap <b>More</b>','Tap <b>Addify</b>'],
   tt:['Tap <b>Share</b> on the reel','Swipe the middle row, tap <b>More</b>','Tap <b>Addify</b>']};
 function onbEv(e){try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
+/* WAVE 3 2026-12-13 (Roham): which platform people open a result in. The result card's Open in tiles and the hero's
+   Apple Music line carry data-ev="open_<sc|yt|spotify|apple|other>"; a tap sends that step name to /ev, the same
+   fire-and-forget ping as onboarding (no install, device or person identifier), and the stats page counts it. */
+function openEvName(k){k=String(k||'').toLowerCase();
+  return 'open_'+(k==='soundcloud'?'sc':k==='youtube'?'yt':k==='spotify'?'spotify':k==='apple'?'apple':'other');}
+document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[data-ev]'):null;
+  if(a){var n=a.getAttribute('data-ev')||''; if(/^open_[a-z]+$/.test(n)) onbEv(n);}},true);
 function onbLitStop(){clearInterval(onbLitT); onbLitT=0;}
 function onbLitRun(){onbLitStop(); var rows=[].slice.call(document.querySelectorAll('#onbbody .obstep')); if(!rows.length) return;
   var still=false; try{still=matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){}
