@@ -8637,7 +8637,8 @@ TEMPO_LANE_WAIT = float(os.environ.get("CRATE_TEMPO_LANE_WAIT", 18.0))
 TEMPO_SEARCH_WAIT = 6.0
 TEMPO_LANE_OFF = 0.045        # the tied row is at least this far off (|v - 1|)
 TEMPO_LANE_TOL = 0.06         # |log2 v| = server _TEMPO_TOL: a row inside it can still be crowned
-TEMPO_LANE_FP = 0.638         # "tied": raw fp at or above every same-speed right pair's minimum
+TEMPO_LANE_FLOOR = 0.62       # a row inside the gate blocks the lane only above the fp floor
+                              # (CRATE_FP_FLOOR_REFUSE: a crown at fp <= 0.62 is refused anyway)
 _TEMPO_SLOW = re.compile(r"\b(slowed|slow|daycore)\b", re.I)
 _TEMPO_FAST = re.compile(r"\b(sped|speed ?up|nightcore)\b", re.I)
 _TEMPO_DROP = set("""slowed slow sped speed up super ultra perfectly perfection to nightcore daycore
@@ -8657,9 +8658,11 @@ def _tempo_v(c):
 
 def tempo_lane_plan(cands, base_title, base_artist=None, known_dir=None):
     """-> None, or {tied, v, dir, words, queries} when the pool would end "closest upload, not
-    crowned (tempo)": some scored row ties the recording (core >= CORE_SAME, raw fp >=
-    TEMPO_LANE_FP, every song word in its title), the best tied row is TEMPO_LANE_OFF or more off
-    the clip, and no row at CORE_EDIT sits inside the tempo gate. Zero network."""
+    crowned (tempo)": some scored row ties the recording (every song word in its title, and core
+    >= CORE_SAME, or >= CORE_EDIT with the artist named: server._closest_usable's rule; no fp bar,
+    a row 10% off the clip reads fp ~0.55 on the same recording), the best tied row is
+    TEMPO_LANE_OFF or more off the clip, and no row that could still be crowned (core >= CORE_EDIT
+    and raw fp above TEMPO_LANE_FLOOR) sits inside the tempo gate. Zero network."""
     core_title = re.sub(r"[\(\[].*?[\)\]]", "", base_title or "").strip()
     want = {t for t in re.findall(r"[a-z0-9]+", fold_name(core_title).lower())
             if len(t) >= 2 and t not in ORIGINAL_WORDS and not EDIT_WORDS.search(t)}
@@ -8669,14 +8672,19 @@ def tempo_lane_plan(cands, base_title, base_artist=None, known_dir=None):
               and c.get("core") is not None]
     for c in scored:
         v = _tempo_v(c)
-        if (c.get("core") or 0) >= CORE_EDIT and v and abs(float(np.log2(v))) <= TEMPO_LANE_TOL:
+        if ((c.get("core") or 0) >= CORE_EDIT and float(c.get("fp") or 0) > TEMPO_LANE_FLOOR
+                and v and abs(float(np.log2(v))) <= TEMPO_LANE_TOL):
             return None
-    tied = [c for c in scored if (c.get("core") or 0) >= CORE_SAME
-            and float(c.get("fp") or 0) >= TEMPO_LANE_FP and _tempo_v(c)
-            and _tgt_has(c.get("title"), want) == want]
+    art = {t for t in re.findall(r"[a-z0-9]+", fold_name(base_artist or "").lower()) if len(t) >= 3}
+
+    def _artist_named(c):
+        return bool(art) and bool(_tgt_has((c.get("title") or "") + " " + (c.get("uploader") or ""), art))
+    tied = [c for c in scored if _tempo_v(c) and _tgt_has(c.get("title"), want) == want
+            and ((c.get("core") or 0) >= CORE_SAME
+                 or ((c.get("core") or 0) >= CORE_EDIT and _artist_named(c)))]
     if not tied:
         return None
-    t = max(tied, key=lambda c: (float(c.get("fp") or 0), float(c.get("core") or 0)))
+    t = max(tied, key=lambda c: (float(c.get("core") or 0), float(c.get("fp") or 0)))
     v = _tempo_v(t)
     if abs(v - 1.0) < TEMPO_LANE_OFF:
         return None

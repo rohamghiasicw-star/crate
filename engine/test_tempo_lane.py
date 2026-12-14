@@ -40,9 +40,28 @@ class Plan(unittest.TestCase):
     def test_close_enough_means_no_lane(self):
         self.assertIsNone(E.tempo_lane_plan([c("ISC06 slowed", 1.0, 0.8, 0.965)], "ISC06"))
 
-    def test_low_fp_or_no_song_words_is_not_tied(self):
-        self.assertIsNone(E.tempo_lane_plan([c("ISC06 slowed", 1.0, 0.60, 0.88)], "ISC06"))
+    def test_low_fp_is_tied_but_other_songs_are_not(self):
+        # lab 2026-12-14: Devil eyes' tied row read core 1.000 fp 0.552 at 0.90x; off-tempo fp is low
+        p = E.tempo_lane_plan([c("Devil eyes (speed up + bass boosted)", 1.0, 0.552, 0.8972)], "Devil Eyes")
+        self.assertIsNotNone(p)
         self.assertIsNone(E.tempo_lane_plan([c("other song slowed", 1.0, 0.9, 0.88)], "ISC06"))
+
+    def test_an_in_gate_row_under_the_fp_floor_does_not_block(self):
+        # lab 2026-12-14, Montagem: "MONTAGEM - ORQUESTRA SINFONICA 2" core 0.711 fp 0.510 at 1.000,
+        # refused as another song; the tied Ultra Slowed row core 0.986 at 0.883
+        pool = [c("Montagem Fim Proximo 2 (Ultra Slowed)", 0.986, 0.6427, 0.8832),
+                c("MONTAGEM - ORQUESTRA SINFONICA 2", 0.7107, 0.51, 1.0)]
+        p = E.tempo_lane_plan(pool, "Montagem Fim Proximo 2")
+        self.assertIsNotNone(p)
+        self.assertEqual(p["dir"], "super slowed")
+        pool[1]["fp"] = 0.70
+        self.assertIsNone(E.tempo_lane_plan(pool, "Montagem Fim Proximo 2"))
+
+    def test_under_core_same_needs_the_artist(self):
+        r = c("Paparazzi slowed", 0.80, 0.6, 0.88)
+        self.assertIsNone(E.tempo_lane_plan([r], "Paparazzi", "Kim Dracula"))
+        r["title"] = "Paparazzi - Kim Dracula {Slowed}"
+        self.assertIsNotNone(E.tempo_lane_plan([r], "Paparazzi", "Kim Dracula"))
 
     def test_unscored_rows_do_not_count(self):
         self.assertIsNone(E.tempo_lane_plan([c("ISC06 slowed", 1.0, 0.9, 0.88, scored=False)],
