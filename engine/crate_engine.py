@@ -14124,16 +14124,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             _ewj = time.time()
             _ew_ok = _early.join(_hb_left(_hb, EARLY_W1_JOIN))
             n += _early.n
-            _w1ids = {id(c) for c in wave1}
-            for _c in _early.rows:
-                if _w1_hit is not None and _c.get("core") is not None:
-                    try:
-                        _w1_hit(_c)
-                    except Exception:
-                        pass
-            tlog("early_w1_join", time.time() - _ewj, done=_ew_ok, n=_early.n,
-                 secs=_early.secs, in_wave1=sum(1 for c in _early.rows if id(c) in _w1ids),
-                 rows=len(_early.rows))
+            try:                            # NEVER FATAL: the stream and the log line only
+                _w1ids = {id(c) for c in wave1}
+                for _c in _early.rows:
+                    if _w1_hit is not None and _c.get("core") is not None:
+                        try:
+                            _w1_hit(_c)
+                        except Exception:
+                            pass
+                tlog("early_w1_join", time.time() - _ewj, done=_ew_ok, n=_early.n,
+                     ran=_early.secs, in_wave1=sum(1 for c in _early.rows if id(c) in _w1ids),
+                     rows=len(_early.rows))
+            except Exception as e:
+                tlog("early_w1_join", 0.0, error=type(e).__name__)
         if _hb is not None:
             _hb.wave_done("dl_wave1")           # HUNT_EXTEND
         _wave1_done = [c for c in wave1 if c.get("_done")]

@@ -104,5 +104,22 @@ class Batch(unittest.TestCase):
         self.assertEqual((early_row["query"], early_row["sc_top"], early_row["core"]), ("first", 2, 0.9))
 
 
+class TlogCalls(unittest.TestCase):
+    def test_no_tlog_call_passes_stage_or_secs_by_keyword(self):
+        # tlog(stage, secs, **kw): early_w1_join once passed secs= and the TypeError failed the scan
+        import ast
+        import os
+        bad = []
+        for fn in ("crate_engine.py", "server.py"):
+            tree = ast.parse(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), fn)).read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    f = node.func
+                    name = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
+                    if name == "tlog" and any(k.arg in ("stage", "secs") for k in node.keywords):
+                        bad.append("%s:%d" % (fn, node.lineno))
+        self.assertEqual(bad, [])
+
+
 if __name__ == "__main__":
     unittest.main()
