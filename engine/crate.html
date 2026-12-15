@@ -1160,7 +1160,51 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .obdemo .dc{font-size:calc(12 * var(--k));line-height:calc(16 * var(--k));color:var(--muted)}
 .obdemo .dm{font-size:calc(11 * var(--k));color:var(--faint)}
 .obv5c .obcta{margin-top:auto}
-.obv5c .obcta.obcta2{margin-top:calc(10 * var(--k));background:transparent;border:1px solid rgba(255,255,255,.28);box-shadow:none}
+.trysb{display:flex;align-items:flex-start;justify-content:space-between;margin-top:calc(16 * var(--k));flex:none}
+.trysb .tp{width:calc(90 * var(--k));display:flex;flex-direction:column;align-items:center;opacity:.4;
+  animation:trylit 3.6s var(--ease) infinite}
+.trysb .tp2{animation-delay:-2.4s}
+.trysb .tp3{animation-delay:-1.2s}
+@keyframes trylit{0%,28%{opacity:1;transform:translateY(calc(-3 * var(--k)))}36%,92%{opacity:.4;transform:none}
+  100%{opacity:1;transform:translateY(calc(-3 * var(--k)))}}
+.trysb .tv{position:relative;width:100%;height:calc(138 * var(--k));border-radius:calc(15 * var(--k));overflow:hidden;
+  border:1px solid var(--line);box-sizing:border-box;
+  background:radial-gradient(120% 80% at 30% 15%,color-mix(in oklab,var(--accent2) 55%,transparent),transparent 60%),
+    linear-gradient(170deg,#2a2342,#141019 70%);box-shadow:0 calc(10 * var(--k)) calc(24 * var(--k)) rgba(0,0,0,.4)}
+.trysb svg{width:100%;height:100%;display:block}
+.trysb .tcap{margin-top:calc(8 * var(--k));font-size:calc(11.5 * var(--k));line-height:calc(15 * var(--k));font-weight:650;color:var(--text)}
+.trysb .tarr{width:calc(12 * var(--k));height:calc(12 * var(--k));margin-top:calc(63 * var(--k));color:var(--faint);flex:none}
+.trysb .tplay{position:absolute;left:42%;top:40%;transform:translate(-50%,-50%);width:calc(26 * var(--k));height:calc(26 * var(--k));
+  border-radius:50%;background:rgba(255,255,255,.16);color:#fff;padding:calc(7 * var(--k)) calc(6 * var(--k)) calc(7 * var(--k)) calc(8 * var(--k));box-sizing:border-box}
+.trysb .tp2p{top:26%;left:50%;opacity:.55}
+.trysb .trail{position:absolute;right:calc(6 * var(--k));bottom:calc(26 * var(--k));display:flex;flex-direction:column;gap:calc(8 * var(--k))}
+.trysb .trail i{display:block;width:calc(14 * var(--k));height:calc(14 * var(--k));color:rgba(255,255,255,.85)}
+.trysb .trail i.hot{color:#fff;border-radius:50%;box-shadow:0 0 0 calc(4 * var(--k)) color-mix(in oklab,var(--accent2) 60%,transparent)}
+.trysb .tsnd{position:absolute;left:calc(8 * var(--k));right:calc(26 * var(--k));bottom:calc(9 * var(--k));display:flex;align-items:center;
+  gap:calc(4 * var(--k));color:rgba(255,255,255,.85);font-size:calc(9 * var(--k))}
+.trysb .tsnd b{font-weight:400}
+.trysb .tsnd u{flex:1;height:calc(4 * var(--k));border-radius:9px;background:rgba(255,255,255,.4)}
+.trysb .tsheet{position:absolute;left:0;right:0;bottom:0;height:46%;display:flex;align-items:center;justify-content:center;gap:calc(7 * var(--k));
+  background:var(--raise);border-top:1px solid var(--line);border-radius:calc(12 * var(--k)) calc(12 * var(--k)) 0 0}
+.trysb .ta{display:block;width:calc(17 * var(--k));height:calc(17 * var(--k));border-radius:calc(5 * var(--k));background:var(--raise2)}
+.trysb .tad{display:grid;place-items:center;width:calc(26 * var(--k));height:calc(26 * var(--k));border-radius:calc(7 * var(--k));color:#fff;
+  background:linear-gradient(150deg,var(--accent2),var(--accent));box-shadow:0 0 0 calc(3 * var(--k)) color-mix(in oklab,var(--accent2) 45%,transparent)}
+.trysb .tad svg,.trysb .tart svg{width:78%;height:78%}
+.trysb .tres{display:flex;flex-direction:column;align-items:center;padding-top:calc(16 * var(--k))}
+.trysb .tart{display:grid;place-items:center;width:calc(40 * var(--k));height:calc(40 * var(--k));border-radius:calc(10 * var(--k));color:#fff;
+  background:linear-gradient(150deg,var(--accent2),var(--accent))}
+.trysb .tln{display:block;width:62%;height:calc(5 * var(--k));border-radius:9px;background:rgba(255,255,255,.55);margin-top:calc(10 * var(--k))}
+.trysb .tln.t2{width:40%;background:rgba(255,255,255,.3);margin-top:calc(6 * var(--k))}
+.trysb .tok{display:inline-flex;align-items:center;gap:calc(3 * var(--k));margin-top:auto;margin-bottom:calc(12 * var(--k));
+  padding:calc(4 * var(--k)) calc(7 * var(--k));border-radius:99px;font-size:calc(9.5 * var(--k));font-weight:700;color:var(--good);white-space:nowrap;
+  background:color-mix(in oklab,var(--good) 14%,transparent);border:1px solid color-mix(in oklab,var(--good) 42%,transparent)}
+.trysb .tok svg{width:calc(10 * var(--k));height:calc(10 * var(--k))}
+.obv5c .trysb+.obh{margin-top:calc(20 * var(--k))}
+.trybtns{display:flex;gap:calc(10 * var(--k));margin-top:auto;flex:none}
+.trybtns .tryapp{flex:1;width:auto;display:flex;align-items:center;justify-content:center;gap:calc(8 * var(--k))}
+.trybtns .tryapp svg{width:calc(19 * var(--k));height:calc(19 * var(--k));flex:none}
+.obv5c .trybtns+.obskip{margin-top:calc(4 * var(--k))}
+@media (prefers-reduced-motion:reduce){.trysb .tp{animation:none;opacity:1}}
 /* the demo result: its "your turn" row sits where the right-version question goes (no vote on a replay) */
 .vfeed.demoend{flex-direction:column;align-items:stretch;text-align:center;gap:10px;padding:14px}
 .vfeed.demoend .vq{color:var(--text)}
@@ -9327,12 +9371,34 @@ function paintOnb(){
       '<button class="obcta" id="ob-pinok">Got it</button>';
   } else if(onbStep===3){                              /* ONBOARDING 1214 · Try it: a real reel, replayed */
     cls='obv5c';
-    /* ONBOARDING 1215 (Roham): a real reel in their own app, not a replay. Open Instagram or TikTok and share
-       one to Addify; never forced, Not now goes on. The link opens the app through its universal link. */
-    h='<h2 class="obh">Let\'s try it on a reel</h2>'+
-      '<p class="obs">Open Instagram or TikTok, find a reel with a song you like and share it to Addify.</p>'+
-      '<button class="obcta" id="ob-open-ig">Open Instagram</button>'+
-      '<button class="obcta obcta2" id="ob-open-tt">Open TikTok</button>'+
+    /* ONBOARDING 1215 v2 (Roham: "put some visuals"): the three moves as a strip that lights up in turn, in the
+       welcome card's reel look (Konnor's pattern), then one tap opens Instagram or TikTok. Never forced: Not now. */
+    var ico=function(d,f){return '<svg viewBox="0 0 24 24" '+(f?'fill="currentColor"':'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"')+'>'+d+'</svg>';};
+    var IGG=ico('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor" stroke="none"/>'),
+        TTG=ico('<path d="M16.6 3c.3 2.2 1.7 3.8 3.9 4v3.1c-1.4 0-2.8-.4-3.9-1.1v6.3c0 3.3-2.6 5.7-5.7 5.7S5.2 18.6 5.2 15.5s2.7-5.7 6-5.6v3.2c-1.5-.2-2.8 1-2.8 2.4 0 1.4 1.1 2.5 2.5 2.5s2.6-1.1 2.6-2.6V3h3.1z"/>',1);
+    var arr='<span class="tarr">'+ico('<path d="M9 6l6 6-6 6"/>')+'</span>';
+    h='<div class="trysb" aria-hidden="true">'+
+        '<div class="tp tp1"><div class="tv">'+
+          '<span class="tplay">'+ico('<path d="M8 5v14l11-7z"/>',1)+'</span>'+
+          '<span class="trail"><i>'+ico('<path d="M12 20s-7-4.4-7-9.6A3.9 3.9 0 0 1 12 8a3.9 3.9 0 0 1 7 2.4C19 15.6 12 20 12 20z"/>')+'</i>'+
+            '<i>'+ico('<path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L5 19l1-3.6A7.5 7.5 0 1 1 20 11.5z"/>')+'</i>'+
+            '<i class="hot">'+ico('<path d="M21 4 10 13M21 4l-6.5 16-3.5-7-7-3.5z"/>')+'</i></span>'+
+          '<span class="tsnd"><b>&#9835;</b><u></u></span>'+
+        '</div><span class="tcap">Tap Share</span></div>'+arr+
+        '<div class="tp tp2"><div class="tv">'+
+          '<span class="tplay tp2p">'+ico('<path d="M8 5v14l11-7z"/>',1)+'</span>'+'<span class="tsheet"><i class="ta"></i><i class="ta"></i><i class="tad">'+onbLogo()+'</i></span>'+
+        '</div><span class="tcap">Tap Addify</span></div>'+arr+
+        '<div class="tp tp3"><div class="tv tres">'+
+          '<span class="tart">'+onbLogo()+'</span><span class="tln"></span><span class="tln t2"></span>'+
+          '<span class="tok">'+OBI.check+'Exact edit</span>'+
+        '</div><span class="tcap">Get the edit</span></div>'+
+      '</div>'+
+      '<h2 class="obh">Let\'s try it on a reel</h2>'+
+      '<p class="obs">Open Instagram or TikTok and share any reel with a song you like.</p>'+
+      '<div class="trybtns">'+
+        '<button class="obcta tryapp" id="ob-open-ig">'+IGG+'<span>Instagram</span></button>'+
+        '<button class="obcta tryapp" id="ob-open-tt">'+TTG+'<span>TikTok</span></button>'+
+      '</div>'+
       '<button class="obskip" id="ob-notnow">Not now</button>';
   } else if(onbStep===0){                              /* 1 · welcome */
     cls='obv5a';
@@ -9375,9 +9441,9 @@ function paintOnb(){
   on('ob-try',function(){onbEv('onb_try'); onbGo(3);});
   on('ob-notnow',function(){onbEv('onb_try_skip'); if(!PLAY) onbGo(2); else onbLetsGo();});
   on('ob-scan',demoStart);
-  var onbOpen=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
-  on('ob-open-ig',function(){onbOpen('onb_try_ig','https://www.instagram.com/reels/');});
-  on('ob-open-tt',function(){onbOpen('onb_try_tt','https://www.tiktok.com/foryou');});
+  var onbLeave=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
+  on('ob-open-ig',function(){onbLeave('onb_try_ig','https://www.instagram.com/reels/');});
+  on('ob-open-tt',function(){onbLeave('onb_try_tt','https://www.tiktok.com/foryou');});
   on('ob-pinok',function(){if(onbMode==='first'||PIN_SRC==='onb_pin') onbEv('onb_pin_ok'); PIN_SRC=''; onbLetsGo();});
   ['ig','tt'].forEach(function(t){var el=document.getElementById('ob-tab-'+t);
     if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; paintOnb();};});
