@@ -6963,11 +6963,11 @@ function openPaywall(){
       '<p class="pwlinks"><a href="'+PW_TERMS+'" target="_blank">Terms of Use</a> · '+
         '<a href="'+PW_PRIVACY+'" target="_blank">Privacy Policy</a> · '+
         '<a href="#" id="pwr" role="button">Restore purchases</a></p></div></div>';
-  ov.hidden=false;
+  ov.hidden=false; onbEv('pw_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
   var S=ov.querySelector('.pws'), go=document.getElementById('pwgo'), plans=[], sel=-1;
   var live=function(){return document.body.contains(S);};   // false once a reopened sheet replaced this one
   try{S.focus({preventScroll:true});}catch(e){}
-  document.getElementById('pwx').onclick=closePaywall;
+  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); closePaywall();};
   // ROUND 7C (A11Y-R7-03): the plan radios answer the arrow keys as a radio group does: selection and focus move together
   document.getElementById('pwb').onkeydown=function(e){var d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],
       r=e.target&&e.target.closest?e.target.closest('.pwplan'):null;
@@ -7021,7 +7021,7 @@ function openPaywall(){
     // ROUND 6D (FU-2): the purchase ended (cancelled, failed) and its button is on again: the focus goes back to it
     else if(!PW_BUYING&&S._back){var bk=S._back; S._back=null;
       if(document.activeElement===S&&document.body.contains(bk)&&!bk.disabled) try{bk.focus({preventScroll:true});}catch(e){}}};
-  var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return; PW_BUYING=q.id; PW_NOTE=''; pwMsg(''); paint();
+  var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return; onbEv('pw_buy'); PW_BUYING=q.id; PW_NOTE=''; pwMsg(''); paint();
     var done=pwDone, hold=pwHold;                 // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
     storeCall('buy',{id:q.id}).then(function(r){
       var e=(r&&r.error)||'';
