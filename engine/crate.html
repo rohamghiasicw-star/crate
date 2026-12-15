@@ -7803,6 +7803,7 @@ if(pasteBtn) pasteBtn.onclick=function(){
     // is not a page event, so onbNoteRun would take it for a share-sheet arrival
     // ROUND 8C (SHARE-R8-01): the box is one line, so a line break in the text becomes a space ("omg" + line break +
     // "tiktok.com/..." stays two words there, not "omgtiktok.com/...")
+    if(OWNER_BOX_RE.test(String(t||''))){ownerBox(t); return;}
     if(parseLink(t).host){urlEl.value=t.replace(/\r\n?|\n/g,' '); syncFormAction(); onbQuiet=true; try{run(t);}finally{onbQuiet=false;}}
     else {urlEl.focus(); showErr('No TikTok or Instagram link on the clipboard.');}
   }).catch(function(){urlEl.focus();});};
@@ -7996,7 +7997,21 @@ function pgResume(u){var r=PG_RESUME; PG_RESUME=null;
 function runNext(raw,opt,arr){var nx=RUN_NEXT; RUN_NEXT=null; if(nx){raw=nx.raw; opt=nx.opt; arr=nx.arr;}
   opt=Object.assign({},opt,{arrived:!!arr});
   var q0=onbQuiet; onbQuiet=!arr; try{run(raw,opt);}finally{onbQuiet=q0;}}
-function run(raw,opt){if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:raw,opt:opt,arr:'arrived' in opt?opt.arrived:shareArrival()}; return;}
+/* OWNER BOX (Roham, 14 Dec): an owner code pasted into the link box turns owner mode on (same /search route as the
+   Search tab), puts this phone's free scans back to the start, and replays onboarding (the new flow when the server
+   gives this owner the Try-it onboarding). A wrong code says so and nothing else changes. Never scanned, never logged. */
+var OWNER_BOX_RE=/^\s*(addify-owner-[A-Za-z0-9_-]{32,64}|ao-[a-z0-9]{8})\s*$/i;
+function ownerBox(code){try{urlEl.value='';}catch(e){}
+  fetch(ENGINE+'/search?q='+encodeURIComponent(String(code).trim()),{cache:'no-store',credentials:'same-origin'})
+  .then(function(r){return r.ok?r.json():null;}).then(function(j){
+    if(!(j&&j.owner)){showErr("That code doesn't work."); return;}
+    try{localStorage.setItem(scanKey(),'0'); localStorage.removeItem(scanKey()+'-urls'); localStorage.removeItem('addify-free-spent');
+      localStorage.removeItem('addify-free-checked');}catch(e){}
+    PW_DUE=false; kcPush(); try{paintPill();}catch(e){}
+    return fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+      .then(function(f){ONB_NEW=!!(f&&f.tryit===true); onbReplayAll();});
+  }).catch(function(){showErr("Couldn't check that code. Try again.");});}
+function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); return;} if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:raw,opt:opt,arr:'arrived' in opt?opt.arrived:shareArrival()}; return;}
   // ROUND 6C (SHARE-R6-01): a link that arrives while Listen records (a share, EngineBridge's run) ends the recording
   // first: the mic is released and nothing is sent, so the recording never replaces the link's card or spends a scan
   stopListen(); if(waveState==='listening') nav('idle');
