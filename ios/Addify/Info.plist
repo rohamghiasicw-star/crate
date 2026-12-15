@@ -41,6 +41,8 @@
 	<false/>
 	<key>FacebookAutoLogAppEventsEnabled</key>
 	<true/>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>This lets us see which of our ads brought you to Addify. We never sell your data.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>

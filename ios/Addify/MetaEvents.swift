@@ -1,5 +1,6 @@
 import UIKit
 import FBSDKCoreKit
+import AppTrackingTransparency
 
 /* META SDK (Monday 14 Dec 2026 update). Measures installs and Addify Plus purchases for Meta App
    Promotion ads. Addify shows no ads and never asks for App Tracking Transparency, so:
@@ -28,6 +29,29 @@ enum MetaEvents {
         guard isConfigured else { return }
         Settings.shared.isAdvertiserIDCollectionEnabled = false
         Settings.shared.isAutoLogAppEventsEnabled = true
+        if #available(iOS 14, *), ATTrackingManager.trackingAuthorizationStatus == .authorized {
+            Settings.shared.isAdvertiserIDCollectionEnabled = true
+        }
         ApplicationDelegate.shared.application(application, didFinishLaunchingWithOptions: launchOptions)
+    }
+
+    /* ATT (build 37, Roham 15 Dec): the Meta SDK's own privacy manifest declares tracking, so the app asks
+       once, on the first time it comes to the front, and the privacy label says "used for tracking".
+       Asked only while the app is active (a request made earlier is dropped by iOS and App Review sees no
+       prompt), after a short beat so the first screen is drawn. Allow: the SDK may read the IDFA. Don't
+       Allow: nothing changes, Meta still counts installs through Aggregated Event Measurement. */
+    private static var asked = false
+    @MainActor static func askTrackingIfNeeded() {
+        guard isConfigured, !asked else { return }
+        guard #available(iOS 14, *), ATTrackingManager.trackingAuthorizationStatus == .notDetermined else { return }
+        asked = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            guard UIApplication.shared.applicationState == .active else { asked = false; return }
+            ATTrackingManager.requestTrackingAuthorization { status in
+                if status == .authorized {
+                    DispatchQueue.main.async { Settings.shared.isAdvertiserIDCollectionEnabled = true }
+                }
+            }
+        }
     }
 }
