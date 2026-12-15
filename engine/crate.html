@@ -1160,6 +1160,7 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .obdemo .dc{font-size:calc(12 * var(--k));line-height:calc(16 * var(--k));color:var(--muted)}
 .obdemo .dm{font-size:calc(11 * var(--k));color:var(--faint)}
 .obv5c .obcta{margin-top:auto}
+.obv5c .obcta.obcta2{margin-top:calc(10 * var(--k));background:transparent;border:1px solid rgba(255,255,255,.28);box-shadow:none}
 /* the demo result: its "your turn" row sits where the right-version question goes (no vote on a replay) */
 .vfeed.demoend{flex-direction:column;align-items:stretch;text-align:center;gap:10px;padding:14px}
 .vfeed.demoend .vq{color:var(--text)}
@@ -6692,7 +6693,8 @@ var FREE_SCANS=2;   // Konnor Fri 11 Dec 2026 9:12pm ET: 2 free exact scans, the
    feedback log, so X abuse can be audited. */
 var STORE=!!(window.ADDIFY_NATIVE&&window.ADDIFY_NATIVE.store&&window.webkit&&
   window.webkit.messageHandlers&&window.webkit.messageHandlers.addifyStore);
-var PAYWALL_ON=STORE, PRO=false;
+var OWN=(function(){try{return localStorage.getItem('addify-own')==='1';}catch(e){return false;}})();   // OWNER 1215: owner code = unlimited on this phone
+var PAYWALL_ON=STORE, PRO=OWN;
 /* ANDROID 2026-12-12: the Android app (android/) answers the same addifyStore ops on Google Play Billing and sets
    ADDIFY_NATIVE.platform 'android'. Every store word the paywall and the You tab show names Google Play there; on
    iOS and in the browser every string reads exactly as before. */
@@ -6730,7 +6732,7 @@ function proOn(){PRO=true; PW_BUYING=false; PW_NOTE=''; clearTimeout(PW_BUSYT); 
   var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; paintPill(); try{renderProf();}catch(e){}
   if(PW_AFTER){var l=PW_AFTER; PW_AFTER=''; setTimeout(function(){run(l);},300);}}
 function storeRefresh(){if(!STORE) return Promise.resolve(false);
-  return storeCall('status').then(function(r){var was=PRO; PRO=!!(r&&r.pro); var first=!STATUS_IN; STATUS_IN=true;
+  return storeCall('status').then(function(r){var was=PRO; PRO=!!(r&&r.pro)||OWN; var first=!STATUS_IN; STATUS_IN=true;
     // ROUND 5C: a clip parked while the first answer was out (the paywall closed meanwhile) goes, now the answer is no
     var pw=document.getElementById('paywall'); if(first&&!PRO&&(!pw||pw.hidden)) PW_AFTER='';
     if(PRO&&!was) proOn(); else if(was&&!PRO){try{renderProf();}catch(e){}}
@@ -7065,7 +7067,7 @@ function openPaywall(){
     PW_RESTORING=true; pwRestoreBusy(true); pwMsg('Checking your '+STORE_ACCT+'...');
     // build 28 answers {pro, error}: '' (synced), 'cancelled' (the Apple ID prompt was dismissed) or 'failed';
     // build 27 sends no error, read as ''
-    storeCall('restore').then(function(r){PW_RESTORING=false; pwRestoreBusy(false); PRO=!!(r&&r.pro); paintPill();
+    storeCall('restore').then(function(r){PW_RESTORING=false; pwRestoreBusy(false); PRO=!!(r&&r.pro)||OWN; paintPill();
       if(PRO){proOn(); return;}
       var e=(r&&r.error)||'';
       // ROUND 6 (IAP-R6-04): a purchase still waiting (Ask to Buy, or one the App Store has yet to confirm) keeps its line,
@@ -8007,6 +8009,7 @@ function ownerBox(code){try{urlEl.value='';}catch(e){}
     if(!(j&&j.owner)){showErr("That code doesn't work."); return;}
     try{localStorage.setItem(scanKey(),'0'); localStorage.removeItem(scanKey()+'-urls'); localStorage.removeItem('addify-free-spent');
       localStorage.removeItem('addify-free-checked');}catch(e){}
+    OWN=true; PRO=true; try{localStorage.setItem('addify-own','1');}catch(e){}
     PW_DUE=false; kcPush(); try{paintPill();}catch(e){}
     return fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
       .then(function(f){ONB_NEW=!!(f&&f.tryit===true); onbReplayAll();});
@@ -9324,22 +9327,19 @@ function paintOnb(){
       '<button class="obcta" id="ob-pinok">Got it</button>';
   } else if(onbStep===3){                              /* ONBOARDING 1214 · Try it: a real reel, replayed */
     cls='obv5c';
-    h='<h2 class="obh">Try it on a real reel</h2>'+
-      '<p class="obs">A hockey edit off TikTok. Watch Addify find the exact remix. It\'s a replay, so it\'s free.</p>'+
-      '<div class="obdemo">'+
-        '<div class="dt" aria-hidden="true"><span class="dp"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span>'+
-          '<span class="dl">0:32</span></div>'+
-        '<div class="dx"><b>@bouch.szn</b><span class="dc">Mcdavids The Best. #hockeyedit #connormcdavid</span>'+
-          '<span class="dm">TikTok</span></div>'+
-      '</div>'+
-      '<button class="obcta" id="ob-scan">Scan this reel</button>'+
+    /* ONBOARDING 1215 (Roham): a real reel in their own app, not a replay. Open Instagram or TikTok and share
+       one to Addify; never forced, Not now goes on. The link opens the app through its universal link. */
+    h='<h2 class="obh">Let\'s try it on a reel</h2>'+
+      '<p class="obs">Open Instagram or TikTok, find a reel with a song you like and share it to Addify.</p>'+
+      '<button class="obcta" id="ob-open-ig">Open Instagram</button>'+
+      '<button class="obcta obcta2" id="ob-open-tt">Open TikTok</button>'+
       '<button class="obskip" id="ob-notnow">Not now</button>';
   } else if(onbStep===0){                              /* 1 · welcome */
     cls='obv5a';
     var bars=[5,9,14,8,12,16,7,11,15,6,10,13,7,9].map(function(x){return '<i style="height:'+(x*6)+'%"></i>';}).join('');
     h='<div class="obreel" aria-hidden="true"><span class="rw">'+onbLogo()+'</span><span class="rb">'+bars+'</span></div>'+
       '<span class="obfound" aria-hidden="true">'+OBI.check+'Exact version found</span>'+
-      '<h2 class="obh">Find the exact song<br>in any reel</h2>'+
+      '<h2 class="obh">Find the exact edit<br>in any reel</h2>'+
       '<p class="obs">Even when it\'s slowed, sped up or remixed.</p>'+
       '<button class="obcta" id="ob-next">Get started</button>'+
       (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>');
@@ -9375,6 +9375,9 @@ function paintOnb(){
   on('ob-try',function(){onbEv('onb_try'); onbGo(3);});
   on('ob-notnow',function(){onbEv('onb_try_skip'); if(!PLAY) onbGo(2); else onbLetsGo();});
   on('ob-scan',demoStart);
+  var onbOpen=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
+  on('ob-open-ig',function(){onbOpen('onb_try_ig','https://www.instagram.com/reels/');});
+  on('ob-open-tt',function(){onbOpen('onb_try_tt','https://www.tiktok.com/foryou');});
   on('ob-pinok',function(){if(onbMode==='first'||PIN_SRC==='onb_pin') onbEv('onb_pin_ok'); PIN_SRC=''; onbLetsGo();});
   ['ig','tt'].forEach(function(t){var el=document.getElementById('ob-tab-'+t);
     if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; paintOnb();};});
