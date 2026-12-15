@@ -110,17 +110,17 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
   </div>
   <h1>Privacy policy</h1>
   <p class="lede">Addify names the song playing in a clip and finds the closest version. Here's what that takes, what it doesn't, and what happens to it. Written from what the app and its server actually do.</p>
-  <p class="eff">Effective 13 November 2026</p>
+  <p class="eff">Effective 15 December 2026</p>
 
   <div class="card">
     <h2>The short version</h2>
     <ul>
       <li><b>No accounts.</b> No sign-up, no email, no password. What you save lives on your phone.</li>
       <li><b>Audio is never kept.</b> Clip audio and your 12-second recordings are used for one lookup, then deleted.</li>
-      <li><b>No analytics SDKs, no ads, no tracking.</b> The only outside code is YouTube's and SoundCloud's own players, loaded when you tap play. Nothing follows you across apps or websites.</li>
+      <li><b>No ads in the app, no advertising ID.</b> The outside code is YouTube's and SoundCloud's own players, loaded when you tap play; on Android, Google's Firebase Cloud Messaging, used only for a notification you ask for; and Meta's app events SDK, which tells Meta when the app is installed and opened and when someone subscribes, so we can see which of our Facebook and Instagram ads bring people in. On iPhone, Addify asks once, with Apple's tracking prompt, whether Meta's SDK may use your advertising ID, and it only does if you tap Allow. On Android it never reads your advertising ID.</li>
       <li><b>You can erase what you sent.</b> <span class="path">You &rsaquo; Delete account</span> removes your votes from our server and clears the app.</li>
     </ul>
-    <div class="callout"><b>We don't collect:</b> your name, email, phone number, contacts, location, photos, payment details, advertising ID or device identifiers. The microphone is used only for the 12 seconds after you tap to listen.</div>
+    <div class="callout"><b>We don't collect:</b> your name, email, phone number, contacts, location, photos, payment details or advertising ID (on iPhone, Meta's SDK can read the advertising ID only if you allow tracking). Two exceptions: a notification token, only when you ask us to notify you about a scan, deleted once that notification is sent (see "You ask to be notified"), and the random install ID Meta's SDK keeps on your phone (see "Measuring our ads"). The microphone is used only for the 12 seconds after you tap to listen.</div>
   </div>
 
   <div class="sect">Who runs Addify</div>
@@ -143,6 +143,15 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
   <div class="card">
     <h2>Shazam on your iPhone</h2>
     <p>In the iOS app, the server can send your phone short pieces (up to 12 seconds) of the clip you shared. Apple's ShazamKit on your phone turns each piece into a signature and matches it with Apple's Shazam service. This is the clip's audio, not your microphone. The pieces stay in memory and are never saved.</p>
+  </div>
+  <div class="card">
+    <h2>You ask to be notified</h2>
+    <p>Finding the exact edit can take a while. When it does, you can tap "Go back to scrolling" and we'll send you one notification when it's found. The app asks for notification permission then, never before. Your phone gets a push token from Apple (iPhone) or Google's Firebase Cloud Messaging (Android) and sends it to our server together with a random id for that one scan. When the scan ends, our server sends one notification through Apple or Google with the song or edit it found, and deletes the token. A token that is never used is deleted after 15 minutes. If you had already allowed notifications, leaving the app in the middle of that scan does the same. The token is never stored on disk, never linked to an account and never used for anything else. The finished answer is held in server memory for 2 hours so tapping the notification can open it. Turn notifications off any time in <span class="path">Settings &rsaquo; Notifications &rsaquo; Addify</span>.</p>
+    <h2>Instagram links your phone reads</h2>
+    <p>When you scan an Instagram reel, the app may read the reel's public page on Instagram itself, the same page anyone sees without logging in, and send our server the reel's public details and its video address. Our server checks that they belong to that reel, then downloads the clip from Instagram as it would otherwise. Your phone uses a fresh, signed-out connection for this, with no Instagram login, and throws its cookies away afterwards. Instagram sees your IP address and device type, as it does when you open any Instagram link.</p>
+    <h2>Measuring our ads (Meta)</h2>
+    <p>We advertise Addify on Facebook and Instagram. To know which ads work, the app includes Meta's app events SDK. It sends Meta these events: the app was installed, the app was opened, and a subscription was started, renewed or began a free trial, with the plan, price and currency. With each event Meta receives a random install ID the SDK creates on your phone, basic device details (model, system version, screen size, language, time zone, mobile carrier) and your IP address. It does not receive your name, email, the links you scan, your searches, your recordings or your Finds.</p>
+    <p>On iPhone, Addify shows Apple's tracking prompt once. If you tap Allow, Meta's SDK may send your advertising ID with these events; if you tap Ask App Not to Track, it never does, and you can change this any time in Settings, Privacy &amp; Security, Tracking. On Android the SDK's advertising ID collection is off, so Meta never gets your advertising ID from Addify there. Meta uses the events to report to us how many installs and subscriptions came from our ads, in totals, and under its own <a href="https://www.facebook.com/privacy/policy/">Privacy Policy</a>. You can see and control what Meta does with off-app activity in your Facebook or Instagram settings under Your activity off Meta technologies.</p>
   </div>
   <div class="card">
     <h2>You tap to listen</h2>
@@ -189,6 +198,8 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
       <div class="row"><div class="who">Google, Brave, DuckDuckGo</div><div class="what">Title-based searches when the server looks for an edit's name.</div></div>
       <div class="row"><div class="who">Apple Music, Deezer</div><div class="what">The song and artist, to build the links under a result. When you play a preview, your phone loads it from their servers, so they receive your IP address.</div></div>
       <div class="row"><div class="who">tokchart.com</div><div class="what">Asked by our server for the trending chart. Nothing about you is sent.</div></div>
+      <div class="row"><div class="who">Meta</div><div class="what">From the app's Meta SDK: install, app-open and subscription events (plan, price, currency), a random install ID, device details and your IP address. Your advertising ID only on iPhone and only if you allow tracking. Never your links, searches or recordings. Used to measure our Facebook and Instagram ads.</div></div>
+      <div class="row"><div class="who">Apple (push), Google Firebase Cloud Messaging</div><div class="what">Only when you ask to be notified about a scan: your phone's push token and the one notification (the name of the song or edit found, the clip link and a random scan id). Apple delivers it on iPhone, Google on Android.</div></div>
       <div class="row"><div class="who">Telegram</div><div class="what">When you tap X: a message to the developer with the clip link, the answer the app gave and your pick.</div></div>
       <div class="row"><div class="who">DigitalOcean</div><div class="what">Hosts our server in New York and carries all traffic between the app and the server.</div></div>
       <div class="row"><div class="who">GitHub</div><div class="what">When the app opens or comes back to the front, it reads a small public file on GitHub to find our server. GitHub sees your IP address and device type.</div></div>
@@ -202,10 +213,12 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
       <li><b>Audio:</b> deleted at the end of each lookup. Never written anywhere else.</li>
       <li><b>Answers for a link:</b> up to 90 days on our server for an answer we confirmed, 14 days for the rest.</li>
       <li><b>Search results:</b> about 15 minutes, in server memory.</li>
+      <li><b>Notification token:</b> in server memory until the one notification is sent, at most 15 minutes. The answer it points to, 2 hours in server memory.</li>
       <li><b>Your check or X, your picks and no-match answers</b> (and the fix-list copy of an X): until you erase them.</li>
       <li><b>Corrections list:</b> a clip link and the right upload for it, kept so that clip keeps getting the right answer. Nothing about who reported it.</li>
       <li><b>Your IP address:</b> it reaches our server with each request, as with any website. We don't store your full IP address. Our web server keeps a short access log to keep the service working (time, page requested, response code, device type, only the first part of the network address, for example 17.0.0.0, and for some requests the clip links involved), deleted after 14 days. If abuse limits are on, the server counts requests against a salted hash of the address, kept in memory only and gone when the server restarts.</li>
       <li><b>Timing log:</b> the server keeps a log of how long each step took, with the clip link and the song searches it made, kept 7 days. No audio, no IP address, nothing that identifies you.</li>
+      <li><b>Meta SDK events:</b> kept by Meta under its own policy. On your phone, the SDK's install ID and any events not yet sent stay in the app's storage until you delete the app.</li>
     </ul>
   </div>
 
@@ -215,16 +228,18 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
       <li><span class="path">You &rsaquo; Delete account</span> erases your votes, picks and fix-list rows on our server, clears everything the app stored on your phone and reloads the app. No email, no waiting.</li>
       <li>It can't reach a Telegram message already sent to the developer or a fix already in the corrections list. Neither says who you are. Email <!--email_off--><a href="mailto:kmacinnis30@gmail.com">kmacinnis30@gmail.com</a><!--/email_off--> with the clip link and we'll remove them.</li>
       <li>Microphone: turn access off any time in <span class="path">Settings &rsaquo; Apps &rsaquo; Addify &rsaquo; Microphone</span>.</li>
+      <li>Notifications: turn them off any time in <span class="path">Settings &rsaquo; Notifications &rsaquo; Addify</span>. There is nothing to erase: the token is gone once its notification is sent.</li>
       <li>Deleted the app before you erased your votes? Email <!--email_off--><a href="mailto:kmacinnis30@gmail.com">kmacinnis30@gmail.com</a><!--/email_off--> with the link you rated and roughly when, and we'll erase the rows.</li>
+      <li>Meta: deleting the app removes the SDK's install ID from your phone. What Meta already received is managed in your Facebook or Instagram settings under Your activity off Meta technologies, or through Meta's own privacy requests.</li>
     </ul>
   </div>
 
   <div class="sect">Things we don't do</div>
   <div class="card">
     <ul>
-      <li>No analytics, advertising or crash-reporting SDKs. No data brokers.</li>
-      <li>No tracking across other companies' apps or websites.</li>
-      <li>No selling or sharing of data for advertising.</li>
+      <li>No ads inside the app, no crash-reporting SDKs, no data brokers. The one measurement SDK is Meta's, described above.</li>
+      <li>On iPhone, the advertising ID only with your permission through Apple's tracking prompt. On Android, never.</li>
+      <li>No selling of your data.</li>
       <li>No downloads of songs or clips for you. Previews play in YouTube's and SoundCloud's own players or as 30-second Apple Music or Deezer previews, and everything else links out.</li>
     </ul>
   </div>
@@ -244,7 +259,7 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
     <p><b>Addify</b><br><!--email_off--><a href="mailto:kmacinnis30@gmail.com">kmacinnis30@gmail.com</a><!--/email_off--></p>
   </div>
 
-  <div class="foot"><a href="privacy.html">Privacy</a><span class="dot">&middot;</span><a href="support.html">Support</a><span class="dot">&middot;</span><a href="terms.html">Terms</a><span class="dot">&middot;</span><span>Effective 13 November 2026</span></div>
+  <div class="foot"><a href="privacy.html">Privacy</a><span class="dot">&middot;</span><a href="support.html">Support</a><span class="dot">&middot;</span><a href="terms.html">Terms</a><span class="dot">&middot;</span><span>Effective 15 December 2026</span></div>
 </div>
 </body>
 </html>
