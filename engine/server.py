@@ -31,6 +31,7 @@ import phone_probes as P     # on-device ShazamKit, off unless CRATE_PHONE_PROBE
 import phone_fetch as PF     # the phone reads the Instagram reel, off unless CRATE_PHONE_FETCH=1
 import push as PUSH          # one notification when a hunt the user left ends, off unless CRATE_PUSH=1
 import onbflags as ONBF       # ONBOARDING 1214: the Try-it onboarding, off unless CRATE_ONB_TRYIT=owners|1
+import metacfg as METACFG     # META KEYS: /cfg/meta, {} unless CRATE_META_APP_ID + CRATE_META_CLIENT_TOKEN are set
 # APPLYALL 2026-09-29: per-client limits, strict link check, internal pages closed. All off
 # unless ADDIFY_RATE_LIMIT / ADDIFY_STRICT_LINKS / ADDIFY_CLOSE_INTERNAL are set.
 import ratelimit as RL
@@ -12849,6 +12850,10 @@ class H(BaseHTTPRequestHandler):
             # ONBOARDING 1214: which onboarding this phone gets (onbflags.py). Off by default; CRATE_ONB_TRYIT=owners
             # gives the new flow only to a phone holding an owner cookie. Read-only, nothing kept.
             return self._send(200, ONBF.flags(OWN.who(self)))
+        if u.path == "/cfg/meta":
+            # META KEYS 1214: the Meta App ID + Client Token the 1.1 apps start the Meta SDK with (metacfg.py). {} until
+            # CRATE_META_APP_ID and CRATE_META_CLIENT_TOKEN are set, and with {} the apps never start the SDK. Read-only.
+            return self._send(200, METACFG.answer())
         if u.path == "/fixes":
             # X-TO-FIX 2026-09-29: which of these clips now have a correction. The page asks
             # on open with the links the user X'd, to say "we found the exact version".
