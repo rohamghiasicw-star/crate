@@ -1133,6 +1133,38 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .obv5b .obcta{margin-top:auto}
 .obv5b .obfoot{margin-top:calc(10 * var(--k))}
 @media (prefers-reduced-motion:reduce){.obv5b .obstep{opacity:1}}
+/* SHARE STEPS 1215 (Konnor's "Addify Onboarding Steps for Roham.pdf", Tue 15 Dec): the share screen lists
+   EVERY TIME and FIRST TIME ONLY, 8 compact rows, step 1 of Every time highlighted (the same lit look as v5, static).
+   The card grows for this screen only and stays centred; when a short phone can't fit it, the card scrolls.
+   Row text never drops under 13px. One fixed height for both tabs, so switching tabs never moves the card. */
+.onbcard{transition:height .3s var(--ease)}
+.onbcard.tall{height:min(calc(698 * var(--k)), calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  height:min(calc(698 * var(--k)), calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)))}
+.obv6{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.obv6::-webkit-scrollbar{display:none}
+.obv6 .obh{margin-top:calc(16 * var(--k))}
+.obv6 .obtabs{margin-top:calc(6 * var(--k))}
+.obgl{font-size:max(11px, calc(10.5 * var(--k)));line-height:calc(14 * var(--k));font-weight:700;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--faint);text-align:left;margin:calc(10 * var(--k)) 0 0 calc(2 * var(--k));flex:none}
+.obgl+.obsteps{margin-top:calc(7 * var(--k))}
+.obgl.g2{margin-top:calc(14 * var(--k))}
+.obv6 .obsteps{gap:calc(6 * var(--k))}
+.obv6 .obstep{min-height:calc(38 * var(--k));padding:calc(5 * var(--k)) calc(9 * var(--k)) calc(5 * var(--k)) calc(11 * var(--k));gap:calc(10 * var(--k))}
+.obv6 .obstep .sn{width:calc(17 * var(--k));height:calc(17 * var(--k));background:transparent;color:var(--faint)}
+.obv6 .obstep .sx{font-size:max(13px, calc(13 * var(--k)));line-height:max(16px, calc(16 * var(--k)));color:var(--muted)}
+.obv6 .obstep .sx b{color:var(--text)}
+.obv6 .obstep .si2{width:calc(27 * var(--k));height:calc(27 * var(--k));border-radius:calc(7 * var(--k))}
+.obv6 .obstep .si2 svg{width:calc(16 * var(--k));height:calc(16 * var(--k))}
+.obv6 .obstep .si2.ad svg{width:100%;height:100%}
+.obv6 .obstep .si2.ios svg{width:calc(19 * var(--k));height:calc(19 * var(--k))}
+.obv6 .obstep:not(.hl) .si2.ad{opacity:.75}
+.obv6 .obstep.hl{background:color-mix(in oklab,var(--accent) 16%,var(--raise));
+  box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accent2) 55%,transparent)}
+.obv6 .obstep.hl .sn{background:var(--accent2);color:#fff}
+.obv6 .obstep.hl .sx{color:var(--text)}
+.obv6 .obcta{margin-top:auto}
+.obgl.g2+.obsteps{margin-bottom:calc(16 * var(--k))}
+.obv6 .obfoot{margin-top:calc(10 * var(--k))}
 /* the pin card has no dots and less to say: its block sits in the middle of the card, evenly spaced */
 .obpin{justify-content:center}
 .obpin .obh{margin-top:0}
@@ -9262,7 +9294,11 @@ var OBI={
   ring:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><circle cx="8.2" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.8" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg>',
   arrow:'<svg viewBox="0 0 20 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 6h16M13 1.8 17.5 6 13 10.2"/></svg>',
   check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12.6l4.3 4.2L18.6 7.6"/></svg>',
-  plus:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.2v9.6M7.2 12h9.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>'};   // ONBOARDING 1214: the share sheet's green +
+  plus:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.2v9.6M7.2 12h9.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  send:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3.5 10.2 13.4M21 3.5l-6.6 17-3.2-7.3L4 10z"/></svg>',
+  share:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.6v11M8.3 7.2 12 3.5l3.7 3.7M9 9.8H6.8v10.6h10.4V9.8H15"/></svg>',
+  iplus:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#30D158"/><path d="M12 7.4v9.2M7.4 12h9.2" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  icheck:'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#0A84FF"/><path d="M7.7 12.3l2.9 2.9 5.7-6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'};   // ONBOARDING 1214: the share sheet's green +
 /* The app icon's own wave (WVG.big, Konnor's logo sine: 1.5 periods, stroke 11.6% of the tile),
    drawn over the whole tile, so every Addify tile on these cards is the real icon. */
 function onbLogo(){
@@ -9324,6 +9360,19 @@ function demoEndRow(){
 document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demogo'):null; if(b) goHome();});
 var ONB_STEPS={ig:['Tap <b>Share</b> on the reel','Tap <b>More</b>','Tap <b>Addify</b>'],
   tt:['Tap <b>Share</b> on the reel','Swipe the middle row, tap <b>More</b>','Tap <b>Addify</b>']};
+/* SHARE STEPS 1215 (Konnor's PDF, exact wording): [text, icon]. One list feeds both tabs and both layouts, so the
+   two tabs can't drift apart. Instagram goes through its own sheet's "Share to…" (it never shows More first). */
+var ONB_SHARE={
+  ig:{every:[['Tap <b>Share</b> on the reel','send'],['Tap <b>Share to\u2026</b>','share'],['Tap <b>Addify</b>','ad']],
+      first:[['Tap <b>Share</b> on the reel','send'],['Tap <b>Share to\u2026</b>','share'],['Swipe over to <b>More</b>','ring'],
+             ['Tap <b>Edit</b>, then <b>+</b> next to Addify','iplus'],['Tap the <b>checkmark</b>','icheck']]},
+  tt:{every:[['Tap <b>Share</b> on the reel','fwd'],['Swipe the middle row, tap <b>More</b>','ring'],['Tap <b>Addify</b>','ad']],
+      first:[['Tap <b>Share</b> on the reel','fwd'],['Swipe the middle row, tap <b>More</b>','ring'],['Swipe over to <b>More</b> again','ring'],
+             ['Tap <b>Edit</b>, then <b>+</b> next to Addify','iplus'],['Tap the <b>checkmark</b>','icheck']]}};
+function onbShareRows(list,hl){return list.map(function(r,i){
+  var ic=r[1]==='ad'?onbLogo():OBI[r[1]], c=r[1]==='ad'?' ad':(r[1]==='iplus'||r[1]==='icheck')?' ios':'';
+  return '<div class="obstep'+(hl&&i===0?' hl':'')+'"><span class="sn">'+(i+1)+'</span><span class="sx">'+r[0]+'</span>'+
+    '<span class="si2'+c+'">'+ic+'</span></div>';}).join('');}
 function onbEv(e){try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
 /* WAVE 3 2026-12-13 (Roham): which platform people open a result in. The result card's Open in tiles and the hero's
    Apple Music line carry data-ev="open_<sc|yt|spotify|apple|other>"; a tap sends that step name to /ev, the same
@@ -9411,16 +9460,20 @@ function paintOnb(){
       '<button class="obcta" id="ob-next">Get started</button>'+
       (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>');
   } else {                                             /* 2 · how to scan */
-    cls='obv5b';
+    var sh=ONB_SHARE[ONB_TAB]||ONB_SHARE.ig, two=ONB_NEW&&!PLAY;
+    cls=two?'obv6':'obv5b';
     var st=ONB_STEPS[ONB_TAB]||ONB_STEPS.ig;
     h='<h2 class="obh">Share a reel to Addify</h2>'+
       '<div class="obtabs" role="tablist">'+
         '<button role="tab" id="ob-tab-ig" aria-selected="'+(ONB_TAB==='ig')+'">Instagram</button>'+
         '<button role="tab" id="ob-tab-tt" aria-selected="'+(ONB_TAB==='tt')+'">TikTok</button>'+
       '</div>'+
-      '<div class="obsteps" role="tabpanel">'+
-        row(1,st[0],OBI.fwd,'')+row(2,st[1],OBI.ring,'')+row(3,st[2],onbLogo(),' ad')+
-      '</div>'+
+      (two
+        ?'<div class="obgl">Every time</div><div class="obsteps" role="tabpanel">'+onbShareRows(sh.every,true)+'</div>'+
+         '<div class="obgl g2">First time only</div><div class="obsteps">'+onbShareRows(sh.first,false)+'</div>'
+        :'<div class="obsteps" role="tabpanel">'+(PLAY
+          ?row(1,st[0],OBI.fwd,'')+row(2,st[1],OBI.ring,'')+row(3,st[2],onbLogo(),' ad')
+          :onbShareRows(sh.every,false))+'</div>')+
       (onbMode==='first'&&ONB_NEW
         ?'<button class="obcta" id="ob-try">Try it on a reel</button>'+     // ONBOARDING 1214 (the approved Try-it mockup)
          '<div class="obfoot">Or copy the link and open Addify</div>'+
@@ -9430,6 +9483,7 @@ function paintOnb(){
          (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>'));
   }
   b.className='onbbody '+cls;
+  if(_oc) _oc.classList.toggle('tall',cls==='obv6');
   b.innerHTML=h;
   b.style.animation='none'; void b.offsetWidth; b.style.animation='';   // replay the fade per screen
   // One tap at a time: "Get started" and the next screen's button sit in the same spot, so a quick double tap
@@ -9450,7 +9504,7 @@ function paintOnb(){
     if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; paintOnb();};});
   if(onbMode==='first'){var _se=['onb_s1','onb_s2','onb_pin'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
   if(onbStep===2&&onbMode==='first'){try{localStorage.setItem('addify-pin-shown','1');}catch(e){}}   // asked here: not again after the first scan
-  if(!pin&&onbStep===1) onbLitRun(); else onbLitStop();
+  if(!pin&&onbStep===1&&cls!=='obv6') onbLitRun(); else onbLitStop();
 }
 /* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */
 var PIN_DUE=false, PIN_SRC='';
