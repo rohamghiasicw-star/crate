@@ -44,7 +44,7 @@ class ShareLink(unittest.TestCase):
         r = SL.create({"title": "Geeked", "by": "West Coast 4 Life", "kind": "exact", "link": SC})
         p = SL.page(SL.get(r["id"]))
         for want in ("Your friend found this with Addify", "Exact edit from the reel",
-                     "/get?src=share", "Get Addify &middot; 2 free scans", 'property="og:title"'):
+                     "/get?src=share", "Get Addify &middot; 3 free scans", 'property="og:title"'):
             self.assertIn(want, p)
 
 

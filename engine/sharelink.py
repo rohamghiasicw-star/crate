@@ -290,7 +290,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--pur2);outline-offse
 %(openin)s
 <div class="cta">
 <p>Hear a song in a reel and want the exact edit?</p>
-<a class="get" href="/get?src=share">Get Addify &middot; 2 free scans</a>
+<a class="get" href="/get?src=share">Get Addify &middot; 3 free scans</a>
 <div class="small">Free on the App Store</div>
 </div>
 </main>
