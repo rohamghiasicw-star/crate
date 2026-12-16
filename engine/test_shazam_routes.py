@@ -182,14 +182,49 @@ class Routes(unittest.TestCase):
         self.assertIn(sc["why"], ("slot", "http 429"))
 
     def test_a_timeout_cools_the_route_and_stays_a_stall(self):
-        UP["bad"] = {0: "slow"}
-        ans, sc = run_scan(["/tmp/t_0.wav"], timeout=0.3)
+        zb = F.ZERO_BUSY
+        F.ZERO_BUSY = False                  # the 4e43e7a rule: one timed-out call is a stall
+        try:
+            UP["bad"] = {0: "slow"}
+            ans, sc = run_scan(["/tmp/t_0.wav"], timeout=0.3)
+        finally:
+            F.ZERO_BUSY = zb
         self.assertIsInstance(ans[0], asyncio.TimeoutError)
         self.assertEqual(sc["timeouts"], 1)
         with F._PACER.lock:
             snap = F._PACER.routes.snapshot(time.time())
         self.assertEqual(snap[0]["to"], 1)
         self.assertGreater(snap[0]["cool_s"], 0.0)
+
+    def test_zero_busy_a_timeout_is_resent_on_another_route(self):
+        # ZERO SHAZAM BUSY: the stalled route cools, the call goes out again on a healthy one
+        UP["bad"] = {0: "slow"}
+        ans, sc = run_scan(["/tmp/t2_0.wav"], timeout=0.3)
+        self.assertIsInstance(ans[0], dict)
+        self.assertEqual(sc["timeouts"], 1)              # the raw count still shows the stall
+        self.assertEqual(F.open_timeouts(sc), 0)          # ... but the window got its answer
+        with F._PACER.lock:
+            snap = F._PACER.routes.snapshot(time.time())
+        self.assertEqual(snap[0]["to"], 1)
+        self.assertEqual(snap[1]["ok"], 1)
+
+    def test_zero_busy_every_route_stalls_is_an_open_stall(self):
+        UP["bad"] = {0: "slow", 1: "slow", 2: "slow", 3: "slow"}
+        ans, sc = run_scan(["/tmp/t3_0.wav"], timeout=0.3)
+        self.assertIsInstance(ans[0], asyncio.TimeoutError)
+        self.assertEqual(sc["timeouts"], 1 + F.ROUTE_TIMEOUT_TRIES)
+        self.assertEqual(F.open_timeouts(sc), 1)
+
+    def test_zero_busy_global_cap_follows_the_routes(self):
+        pn = F.PACE_N
+        try:
+            F.PACE_N = 3
+            self.assertEqual(F._pace_n(), F.ROUTE_N * len(F._SHZ_ROUTES))
+            F.ZERO_BUSY = False
+            self.assertEqual(F._pace_n(), 3)
+        finally:
+            F.PACE_N = pn
+            F.ZERO_BUSY = True
 
     def test_tlog_rows_carry_the_route_index_only(self):
         UP["bad"] = {0: 429}
@@ -285,6 +320,113 @@ class AudD(unittest.TestCase):
         self.assertEqual(F._audd_answer({"status": "success", "result": None}), (None, True))
         self.assertEqual(F._audd_answer({"status": "error", "error": {"error_code": 901}}),
                          (None, False))
+
+
+# ZERO SHAZAM BUSY (2026-12-16): the phone is the primary Shazam, the paced server its backup.
+import subprocess as _sp       # noqa: E402
+import threading as _th        # noqa: E402
+import phone_probes as P       # noqa: E402
+
+WAV = os.path.join(TMP, "clip.wav")
+_sp.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=13", "-ac", "1", "-ar", "44100",
+         "-y", WAV], check=True)
+PHONE_HIT = {"matched": True, "reason": "match", "title": "Phone Song", "artist": "Phone",
+             "shazam_id": "1", "frequency_skew": 0.0, "offset_seconds": 1.0,
+             "web_url": "https://www.shazam.com/track/1", "t_total": 0.3}
+
+
+def fake_phone(sess, delay, answer, stop, n=2):
+    """A phone with `n` pollers; each answers `delay` s after it picks a probe up (None: never)."""
+    def run():
+        while not stop.is_set():
+            job = sess.next_job(0.2)
+            if job is None:
+                continue
+            if job == "closed":
+                return
+            if delay is None:
+                continue
+            time.sleep(delay)
+            sess.post_result(job.id, dict(answer))
+    ts = [_th.Thread(target=run, daemon=True) for _ in range(n)]
+    for t in ts:
+        t.start()
+    return ts
+
+
+def phone_scan(sess, deadline_s=30):
+    out = {}
+
+    async def go():
+        d = F.scan_begin()
+        d["deadline"] = time.time() + deadline_s
+        tok = F.PHONE.set(sess)
+        try:
+            out["ans"] = await F.shazam_call(WAV, 3.0, meta=(0.0, 1.0))
+        except Exception as e:
+            out["ans"] = e
+        finally:
+            F.PHONE.reset(tok)
+        out["scan"] = d
+    loop = asyncio.new_event_loop()
+    loop.run_until_complete(go())
+    loop.close()
+    return out["ans"], out["scan"]
+
+
+class PhoneFirst(unittest.TestCase):
+    def setUp(self):
+        reset()
+        self.saved = (P.HEDGE_S, P.ANSWER_TIMEOUT, P.LATE_MAX_S, P.CLAIM_TIMEOUT)
+        P.HEDGE_S, P.ANSWER_TIMEOUT, P.LATE_MAX_S, P.CLAIM_TIMEOUT = 0.4, 0.4, 3.0, 0.5
+        self.stop = _th.Event()
+
+    def tearDown(self):
+        self.stop.set()
+        P.HEDGE_S, P.ANSWER_TIMEOUT, P.LATE_MAX_S, P.CLAIM_TIMEOUT = self.saved
+
+    def test_server_refuses_slow_phone_answers_scan_not_throttled(self):
+        UP["bad"] = {0: 429, 1: 429, 2: 429, 3: 429}
+        sess = P.PhoneSession("k" + "a" * 20)
+        fake_phone(sess, 1.0, PHONE_HIT, self.stop)
+        ans, sc = phone_scan(sess)
+        self.assertIsInstance(ans, dict)
+        self.assertEqual(ans.get("title"), "Phone Song")
+        self.assertEqual(sc["throttled"], 0)
+        self.assertEqual(F.open_timeouts(sc), 0)
+        self.assertEqual(sess.n["hedged"], 1)
+
+    def test_server_refuses_phone_silent_is_throttled_once(self):
+        UP["bad"] = {0: 429, 1: 429, 2: 429, 3: 429}
+        sess = P.PhoneSession("k" + "b" * 20)
+        fake_phone(sess, None, PHONE_HIT, self.stop)
+        t0 = time.time()
+        ans, sc = phone_scan(sess)
+        self.assertIsInstance(ans, F.Throttled)
+        self.assertEqual(sc["throttled"], 1)
+        self.assertEqual(sc["why"], "http 429")
+        self.assertLess(time.time() - t0, P.LATE_MAX_S + 1.5)
+
+    def test_slow_phone_healthy_routes_server_answers_at_hedge(self):
+        sess = P.PhoneSession("k" + "c" * 20)
+        fake_phone(sess, 2.0, PHONE_HIT, self.stop)
+        t0 = time.time()
+        ans, sc = phone_scan(sess)
+        self.assertEqual((ans or {}).get("title"), "T")      # the server's answer
+        self.assertLess(time.time() - t0, 1.5)
+        self.assertEqual(sc["throttled"], 0)
+        self.assertEqual(sess.n["hedged"], 1)
+        self.assertEqual(sess.n["late"], 0)
+        self.assertIsNone(sess.degraded)
+
+    def test_hedge_off_is_the_old_stall(self):
+        P.HEDGE_S = 0.0
+        sess = P.PhoneSession("k" + "d" * 20)
+        fake_phone(sess, 2.0, PHONE_HIT, self.stop)
+        ans, sc = phone_scan(sess)
+        self.assertIsInstance(ans, asyncio.TimeoutError)
+        self.assertEqual(sess.n["late"], 1)
+        self.assertEqual(F.open_timeouts(sc), 1)
 
 
 if __name__ == "__main__":
