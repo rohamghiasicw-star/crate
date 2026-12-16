@@ -75,7 +75,9 @@ async def main(html, pages_dir, yml, only):
 
         async def page(w=393, h=852, init="", routes=None):
             ctx = await b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2, has_touch=True, color_scheme="dark")
-            await ctx.add_init_script(LG.INIT + "window.__sk={};" + init + STORE_STUB + WATCH)
+            # ONBFIX 1216: the share-sheet pin card now opens on Home after the first scan's Back (as onboarding v5 meant it);
+            # these checks are about the scan screen, so it is marked shown here, as round5b_a11y does for its scans
+            await ctx.add_init_script(LG.INIT + "window.__sk={};try{localStorage.setItem('addify-pin-shown','1');}catch(e){}" + init + STORE_STUB + WATCH)
             seen = []
             async def outside(route):
                 u = route.request.url

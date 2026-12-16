@@ -1247,6 +1247,40 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .vfeed.demoend .vq{color:var(--text)}
 .vfeed.demoend .cta{width:100%}
 .obpin .obcta{margin-top:calc(26 * var(--k))}
+/* ONBFIX 1216 (Roham, Wed 16 Dec: a fresh install "looks fucked"):
+   - the card sits in the middle of the SAFE AREA, not the whole screen: on an iPhone SE the tall card's top was 18 px
+     down, under the 20 px status bar. --ob-st / --ob-sb are the insets (a page test sets them by hand, a desktop
+     browser has none).
+   - Konnor's v3 rule again, ONE card for the whole first run: on iOS with the new flow, slide 1, slide 2 and Try it
+     share the tall card (it went 452 -> 679 -> 452 px at 390 wide and the dots jumped 113 px). The shorter slides keep
+     their buttons at the bottom, where slide 2's are, and their picture and words in the middle of what is left.
+   - the pin card (after the first real scan) is as tall as its rows, which are slide 2's First time only rows.
+   - the Try it strip lifts the picture only, so the three captions stay on one line; captions never under 11 px.
+   - a short phone (SE, 667 high) gets slide 2 with no scrolling. */
+.onb{--ob-st:env(safe-area-inset-top,0px); --ob-sb:env(safe-area-inset-bottom,0px);
+  padding:calc(var(--ob-st) + 8px) 0 calc(var(--ob-sb) + 8px);box-sizing:border-box}
+.onbcard.tall{height:min(calc(698 * var(--k)), calc(100vh - 16px - var(--ob-st) - var(--ob-sb)));
+  height:min(calc(698 * var(--k)), calc(100dvh - 16px - var(--ob-st) - var(--ob-sb)))}
+.onbcard.fit{height:auto;max-height:min(calc(698 * var(--k)), calc(100vh - 16px - var(--ob-st) - var(--ob-sb)));
+  max-height:min(calc(698 * var(--k)), calc(100dvh - 16px - var(--ob-st) - var(--ob-sb)))}
+.onbcard.tall .obv5a .obreel,.onbcard.tall .obv5c .trysb{margin-top:auto}
+.onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{margin-bottom:auto}
+.onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:calc(20 * var(--k))}
+.obpinx .obh{margin-top:calc(10 * var(--k))}
+.obpinx .obs{margin-top:calc(8 * var(--k));max-width:calc(295 * var(--k))}
+.obpinx .obcta{margin-top:calc(18 * var(--k))}
+.trysb .tp{animation:trylito 3.6s var(--ease) infinite}
+.trysb .tp .tv{animation:trylity 3.6s var(--ease) infinite}
+.trysb .tp2,.trysb .tp2 .tv{animation-delay:-2.4s}
+.trysb .tp3,.trysb .tp3 .tv{animation-delay:-1.2s}
+@keyframes trylito{0%,28%{opacity:1}36%,92%{opacity:.4}100%{opacity:1}}
+@keyframes trylity{0%,28%{transform:translateY(calc(-3 * var(--k)))}36%,92%{transform:none}100%{transform:translateY(calc(-3 * var(--k)))}}
+.trysb .tcap{font-size:max(11px, calc(11.5 * var(--k)))}
+@media (prefers-reduced-motion:reduce){.trysb .tp,.trysb .tp .tv{animation:none;opacity:1}}
+@media (max-height:700px){
+  .obv6 .obstep{min-height:calc(35 * var(--k))}
+  .obgl.g2{margin-top:calc(10 * var(--k))}
+  .obgl.g2+.obsteps{margin-bottom:calc(10 * var(--k))}}
 
 /* ---------- listen mode ---------- */
 #s-listen .ttl{text-transform:uppercase;letter-spacing:.17em;font-size:11px;font-weight:750;color:var(--faint)}
@@ -7740,7 +7774,10 @@ function sRun(q,mode){
         return d;});};
   ask()
     .then(function(d){ if(seq!==sSeq||d===null) return;          // a newer search won
-      if(!d||!d.ok){sState.busy=false; sState.own=!!(d&&d.owner); sState.err=(d&&d.error)||'Try again in a moment.'; renderSearch(); return;}
+      // ZEROALL merge: each quiet ask clears its own 14 s timer (zero-ui), so there is no outer one to clear here
+      if(!d||!d.ok){sState.busy=false; sState.own=!!(d&&d.owner); sState.err=(d&&d.error)||'Try again in a moment.'; renderSearch();
+        if(d&&d.owner===true) ownerOn();   // ONBFIX 1216 (F3): the Search tab's code does what the Home box's does
+        return;}
       /* One row per song. The engine can return the same track from YouTube and from
          SoundCloud; as two rows it reads like two different guesses. First one wins,
          since the engine already ranked them. */
@@ -8202,13 +8239,19 @@ function ownerBox(code){try{urlEl.value='';}catch(e){}
   fetch(ENGINE+'/search?q='+encodeURIComponent(String(code).trim()),{cache:'no-store',credentials:'same-origin'})
   .then(function(r){return r.ok?r.json():null;}).then(function(j){
     if(!(j&&j.owner)){showErr("That code doesn't work."); return;}
-    try{localStorage.setItem(scanKey(),'0'); localStorage.removeItem(scanKey()+'-urls'); localStorage.removeItem('addify-free-spent');
-      localStorage.removeItem('addify-free-checked');}catch(e){}
-    OWN=true; PRO=true; try{localStorage.setItem('addify-own','1');}catch(e){}
-    PW_DUE=false; kcPush(); try{paintPill();}catch(e){}
-    return fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
-      .then(function(f){ONB_NEW=!!(f&&f.tryit===true); onbReplayAll();});
+    ownerOn();
   }).catch(function(){showErr("Couldn't check that code. Try again.");});}
+/* ONBFIX 1216 (F3, F6): what a right owner code does on this phone, from the Home box (ownerBox) or the Search tab (sRun,
+   which only lit its "Owner mode on" line before): owner mode on (unlimited, the Replay onboarding row), free scans back to
+   the start, and onboarding replays in the flow the server now gives this owner. A /onb/flags failure only means the
+   replay keeps the flow this phone already had; it never reads as the code failing. */
+function ownerOn(){
+  try{localStorage.setItem(scanKey(),'0'); localStorage.removeItem(scanKey()+'-urls'); localStorage.removeItem('addify-free-spent');
+    localStorage.removeItem('addify-free-checked');}catch(e){}
+  OWN=true; PRO=true; try{localStorage.setItem('addify-own','1');}catch(e){}
+  PW_DUE=false; try{kcPush();}catch(e){} try{paintPill();}catch(e){}
+  fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
+    .then(function(f){if(f) ONB_NEW=f.tryit===true; onbReplayAll();});}
 function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); return;} if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:raw,opt:opt,arr:'arrived' in opt?opt.arrived:shareArrival()}; return;}
   // ROUND 6C (SHARE-R6-01): a link that arrives while Listen records (a share, EngineBridge's run) ends the recording
   // first: the mic is released and nothing is sent, so the recording never replaces the link's card or spends a scan
@@ -8641,7 +8684,7 @@ function finish(d,held){stopClock(); busy=false; clearTimeout(phaseT);
   var _noSong=d.result==='no_match'||d.result==='uncertain'||!!d.unverified_base||!!d.base_uncertain;   // REVIEWER RUNS: notes say a no-song scan doesn't count
   if(_noSong){ try{ if(PAYWALL_ON&&!PRO) scanNote(true); }catch(e){} }
   else if(!d.cached&&!d.dev_hit&&!SCAN_FREE) useScan(curURL,d);   // REVIEWER RUNS 2 (LA-1): a reopened find or this phone's own replay is free
-  if(!_noSong&&!d.cached&&!d.dev_hit){ if(!onbFlag('addify-first-scan')){onbSet('addify-first-scan','1'); onbEv('first_scan');} pinNote(); }   // ONBOARDING v5
+  if(!_noSong&&!d.cached&&!d.dev_hit){ if(!onbFlag('addify-first-scan')){onbSet('addify-first-scan','1'); onbEv('first_scan');} pinNote(d.platform); }   // ONBOARDING v5
   if(!_noSong&&!d.listen) unmatchedDone(d);         // ROUND 5C (RETURNING-USER-R5-01)
   // ROUND 7 (LAWYER-R7-01): the app's "Match found" banner and its haptic wait for the card. The post goes when the card
   // takes the screen (wlMorph's onLock), at once when the card is already up, the user left this scan or the page is
@@ -9361,8 +9404,9 @@ function lxTry(){
   LX.wait=true;
   var plan=new Promise(function(r){if(typeof PRO_KNOWN==='undefined'||PRO_KNOWN) r(); else proWaiters.push(r);});
   var font=(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();
+  var flg=(typeof ONB_FLAGS!=='undefined'&&ONB_FLAGS&&!onbSeen())?ONB_FLAGS:Promise.resolve();   // ONBFIX 1216: a fresh install's onboarding is up first
   var cap=new Promise(function(r){setTimeout(function(){if(!LX.ready) LX.capped=true; r();},LX_CAP);});
-  Promise.race([Promise.all([plan,font]).then(function(){LX.ready=performance.now();}),cap]).then(function(){
+  Promise.race([Promise.all([plan,font,flg]).then(function(){LX.ready=performance.now();}),cap]).then(function(){
     requestAnimationFrame(function(){requestAnimationFrame(function(){lxGo('ready');});});});}
 function lxGo(why){
   var el=document.getElementById('splash'), r=document.documentElement; if(LX.done) return;
@@ -9406,11 +9450,17 @@ function onbSet(k,v){try{if(v==null) localStorage.removeItem(k); else localStora
 function onbSeen(){return onbFlag('addify-onboarded');}
 function onbAt(){var n=0; try{n=parseInt(localStorage.getItem('addify-onb-at'),10)||0;}catch(e){} return Math.max(0,Math.min(1,n));}
 function onbOpen(){var o=document.getElementById('onb'); return !!o&&!o.hidden;}
-function onbClose(){document.getElementById('onb').hidden=true; onbMode='first'; onbLitStop();}
-function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbClose(); paintHome();}
+/* ONBFIX 1216 (F8): the pin card counts as asked once it was on screen and closed (Got it, the backdrop, Escape, a
+   share taking over), so killing the app while it is up asks again after the next scan. A /onb/flags answer that came
+   while someone was past slide 1 counts from here (F4). */
+function onbClose(){var wasPin=onbMode==='pin'; document.getElementById('onb').hidden=true; onbMode='first'; onbLitStop();
+  if(wasPin) onbSet('addify-pin-shown','1');
+  if(ONB_NEW_NEXT!=null){var nx=ONB_NEW_NEXT; ONB_NEW_NEXT=null; if(nx!==ONB_NEW){ONB_NEW=nx; onbFlagsPainted();}}}
+function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbSet('addify-onb-tab',null); onbClose(); paintHome();}
 function openOnb(step,mode){
   onbMode=mode||'first'; onbStep=Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast='';
-  if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');}
+  if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');
+    var _t=null; try{_t=localStorage.getItem('addify-onb-tab');}catch(e){} if(_t==='ig'||_t==='tt') ONB_TAB=_t;}   // ONBFIX 1216 (F8): the tab they picked survives a reload
   document.getElementById('onb').hidden=false; paintOnb();}
 function onbGo(step){onbStep=step; if(onbMode==='first') onbSet('addify-onb-at',Math.min(1,step)); paintOnb();
   // ROUND 5B (A11Y-R4-08): the screen was redrawn under "Set it up", so focus fell to <body>. The new screen's heading
@@ -9435,16 +9485,29 @@ var ONB_TAB='ig', onbLitT=0, onbEvLast='';
 var DEMO_URL='https://www.tiktok.com/@bouch.szn/video/7651437319941066005', DEMO_DONE=false;
 /* ONB_NEW: the server says this phone gets the new flow (GET /onb/flags, onbflags.py: CRATE_ONB_TRYIT, off by default,
    "owners" = only a phone with an owner cookie). False until it answers, and on any error or an older server: v5 unchanged. */
-var ONB_NEW=false;
-function onbFlagsLoad(){try{fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
-  .then(function(j){var was=ONB_NEW; ONB_NEW=!!(j&&j.tryit===true); if(was===ONB_NEW) return;
-    if(onbOpen()&&onbMode==='first') paintOnb();
-    if(document.getElementById('app').getAttribute('data-state')==='profile'){try{renderProf();}catch(e){}}})
-  .catch(function(){});}catch(e){}}
+var ONB_NEW=false, ONB_NEW_NEXT=null, ONB_FLAGS=null;
+/* ONBFIX 1216 (F4, L6): ONB_FLAGS settles when the answer (or an error) is in; a fresh install opens onboarding after it
+   (onbBootOpen, at most 1.5 s), and the splash waits for it too (lxTry, inside its own cap). An answer that lands while
+   someone is past slide 1 never swaps the flow under their finger: it waits for onbClose. */
+function onbFlagsLoad(){var done; ONB_FLAGS=new Promise(function(r){done=r;});
+  try{fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+  .then(function(j){var v=!!(j&&j.tryit===true);
+    if(onbOpen()&&onbMode==='first'&&onbStep>0){ONB_NEW_NEXT=v; done(); return;}
+    var was=ONB_NEW; ONB_NEW=v; done(); if(was!==ONB_NEW) onbFlagsPainted();})
+  .catch(function(){done();});}catch(e){done();}
+  return ONB_FLAGS;}
+function onbFlagsPainted(){if(onbOpen()&&onbMode==='first') paintOnb();
+  if(document.getElementById('app').getAttribute('data-state')==='profile'){try{renderProf();}catch(e){}}}
+function onbBootOpen(note){var gone=false, open=function(){if(gone) return; gone=true;
+    if(onbSeen()||onbOpen()) return;
+    var st=document.getElementById('app').getAttribute('data-state');
+    if(busy||/^(scanning|locked|listening)$/.test(st||'')){onbSet('addify-onboarded','1'); return;}   // a scan got in first: as sheetsOff does
+    openOnb(onbAt()); if(note) ONB_NOTE=note;};
+  (ONB_FLAGS||Promise.resolve()).then(open); setTimeout(open,1500);}
 /* OWNER PREVIEW (Roham, 14 Dec): You tab > "Replay onboarding", only with ONB_NEW. Clears this phone's onboarding-seen
    state (and the pin card's once-only mark) and opens the first-run flow from slide 1, as a fresh install sees it. */
-function onbReplayAll(){onbSet('addify-onboarded',null); onbSet('addify-onb-at',null); onbSet('addify-pin-shown',null);
-  PIN_DUE=false; PIN_SRC=''; ONB_TAB='ig'; nav('idle'); setTimeout(function(){openOnb(0,'first');},250);}
+function onbReplayAll(){onbSet('addify-onboarded',null); onbSet('addify-onb-at',null); onbSet('addify-pin-shown',null); onbSet('addify-onb-tab',null);
+  PIN_DUE=false; PIN_SRC=''; ONB_TAB='ig'; ONB_NEW_NEXT=null; nav('idle'); setTimeout(function(){openOnb(0,'first');},250);}
 var DEMO_RES={"version_card":{"step":4,"kind":"none","q":"Hoodfellas Blow (Electro Remix)","search":{"soundcloud":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29","youtube":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"},"searched":true},"art":"https://is1-ssl.mzstatic.com/image/thumb/Music/82/b4/90/mzi.zksmsdmt.jpg/400x400cc.jpg","base_artist":"Hoodfellas","base_song":"Blow (Electro Remix)","candidates":[{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-XxtW9rlLZ2GH2lLQ-XIPWiQ-t200x200.jpg","bass":0.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":550230,"score":0.999,"slope":1.03,"source":"soundcloud","tempo_unmeasured":null,"title":"Kesha - Blow (Hoodtrap Remix)","uploader":"\u2671\ud83e\udd87\ud83d\ude35\u200d\ud83d\udcab\ud83c\udff3\ufe0f\u200d\ud83c\udf08\ud835\udc28\ud835\udc1c\ud835\udc2d\ud835\udc28\ud835\udc31\ud835\udfd1\ud83c\udff3\ufe0f\u200d\u26a7\ufe0f\ud83c\udfb8\ud83d\ude3b\u2671","url":"https://soundcloud.com/rockocto/kesha-blow-hoodtrap-remix-not","vspeed":1.0008}],"clip_secs":32.2,"closest":{"fig":90,"kind":"crown","title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","why":"the crowned upload"},"creator":{"caption":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","caption_mentions":[],"caption_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"clip_creator":"bouch.szn","clip_creator_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","clip_creator_url":"https://www.tiktok.com/@bouch.szn","errors":[],"ok":true,"origin_delta_s":-15,"origin_desc":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","origin_edit_tags":[],"origin_mentions":[],"origin_plays":103400,"origin_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"origin_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","platform":"tiktok","seed_queries":["creatorsearchinsights hockeyedit connormcdavid"],"seed_terms":["creatorsearchinsights","hockeyedit","connormcdavid"],"sound_age_days":142.2,"sound_author":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_created":1781489091,"sound_id":"7651437385154923271","sound_is_original":true,"sound_is_own":true,"sound_kind":"original","sound_owner":"bouch.szn","sound_owner_url":"https://www.tiktok.com/@bouch.szn","sound_title":"original sound","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","sound_video_count":6,"third_party_edit":false,"took":7.12,"top_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","top_video_plays":103400,"verdict":"@bouch.szn posted their own original sound - they are the editor"},"creator_line":"posted by @bouch.szn | sound by @bouch.szn | 6 videos on it | 142d old","credit":"original sound - \ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","decisive":false,"edit_certain":false,"edit_label":"as posted","edits_pending":false,"exact":{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},"fig_pitched":false,"gates_on_rows":true,"handle":"bouch.szn","hunted":true,"is_original":true,"links":[{"exact":false,"kind":"soundcloud","name":"SoundCloud","url":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"spotify","name":"Spotify","url":"https://open.spotify.com/search/Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"youtube","name":"YouTube","url":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"}],"peaks":[0.888,0.784,0.828,0.863,0.771,0.701,0.886,0.766,0.825,0.763,0.812,0.778,0.822,0.853,0.806,0.799,0.737,0.739,0.888,0.768,0.821,0.758,0.84,0.779,0.79,0.892,0.783,0.923,0.801,0.811,0.896,0.794,0.791,0.867,0.831,0.747,0.857,0.887,0.718,0.803,0.829,0.785,0.803,0.808,0.825,0.803,0.645,0.676,0.702,0.721,0.764,0.619,0.641,0.908,0.936,0.926,0.895,0.919,0.908,0.925,0.885,0.888,0.898,0.838,0.879,0.903,0.891,0.866,0.879,0.906,0.895,0.964,0.863,0.904,0.874,0.842,0.656,0.798,0.842,0.923,0.94,0.873,0.896,0.847,1.0,0.927,0.874,0.84,0.887,0.9,0.949,0.928,0.934,0.795,0.256,0.148],"platform":"tiktok","result":"found","shazam":"https://www.shazam.com/track/61382908/blow-electro-remix","sound_creator":"bouch.szn","sound_match_core":1.0,"sound_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","speed":"as posted","thumb":null,"url":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","vid_ok":true,"wave":{"amp":[0.225,0.756,0.705,0.629,0.72,0.512,0.646,0.601,0.64,0.739,0.68,0.71,0.69,0.842,0.61,0.86,0.649,0.766,0.879,0.712,0.724,0.796,0.676,0.739,0.594,0.88,0.793,1.0,0.866,0.633,0.797,0.699,0.5,0.721,0.572,0.686,0.805,0.773,0.656,0.805,0.697,0.726,0.66,0.676,0.757,0.647,0.496,0.343,0.43,0.67,0.546,0.266,0.46,0.373,0.929,0.941,0.782,0.954,0.794,0.902,0.782,0.802,0.859,0.885,0.768,0.569,0.996,0.772,0.592,0.702,0.829,0.824,0.88,0.938,0.799,0.975,0.492,0.506,0.67,0.868,0.573,0.907,0.821,0.758,0.807,0.924,0.832,0.747,0.845,0.853,0.856,0.77,0.944,0.924,0.223,0.141],"centroid":0.35,"hi":[0.136,0.538,0.556,0.58,0.368,0.431,0.494,0.531,0.465,0.392,0.547,0.503,0.393,0.456,0.439,0.391,0.573,0.666,0.602,0.453,0.481,0.499,0.475,0.446,0.516,0.474,0.516,0.519,0.426,0.474,0.426,0.477,0.455,0.527,0.566,0.457,0.517,0.571,0.484,0.465,0.593,0.505,0.536,0.533,0.443,0.616,0.632,0.473,0.526,0.58,0.524,0.293,0.586,0.548,0.371,0.347,0.34,0.321,0.358,0.317,0.409,0.391,0.308,0.289,0.338,0.558,0.565,0.447,0.557,0.532,0.51,0.384,0.397,0.367,0.339,0.268,0.502,0.395,0.438,0.34,0.489,0.364,0.274,0.309,0.322,0.405,0.321,0.275,0.278,0.475,0.354,0.345,0.453,0.481,0.47,0.434],"lo":[0.649,0.156,0.141,0.108,0.183,0.098,0.075,0.075,0.196,0.126,0.105,0.147,0.112,0.15,0.184,0.104,0.116,0.065,0.075,0.149,0.082,0.112,0.091,0.208,0.11,0.291,0.146,0.145,0.143,0.158,0.163,0.133,0.112,0.105,0.137,0.168,0.097,0.196,0.13,0.09,0.079,0.096,0.087,0.055,0.074,0.058,0.075,0.077,0.009,0.128,0.052,0.466,0.07,0.133,0.244,0.309,0.313,0.274,0.281,0.342,0.319,0.273,0.363,0.34,0.346,0.017,0.225,0.231,0.087,0.25,0.265,0.333,0.341,0.3,0.34,0.319,0.1,0.07,0.256,0.349,0.146,0.364,0.293,0.331,0.408,0.298,0.345,0.295,0.374,0.276,0.352,0.406,0.301,0.306,0.292,0.252],"mid":[0.214,0.306,0.303,0.312,0.449,0.471,0.431,0.394,0.339,0.482,0.348,0.35,0.495,0.394,0.378,0.505,0.311,0.27,0.323,0.398,0.437,0.389,0.434,0.346,0.373,0.235,0.338,0.336,0.431,0.369,0.411,0.39,0.433,0.368,0.297,0.374,0.385,0.233,0.386,0.445,0.328,0.399,0.376,0.412,0.483,0.327,0.293,0.45,0.465,0.292,0.423,0.241,0.344,0.32,0.385,0.343,0.347,0.405,0.361,0.341,0.272,0.336,0.329,0.371,0.316,0.425,0.21,0.321,0.356,0.218,0.226,0.283,0.262,0.333,0.321,0.413,0.398,0.535,0.306,0.311,0.366,0.272,0.433,0.361,0.269,0.297,0.335,0.43,0.348,0.249,0.294,0.249,0.246,0.213,0.238,0.315],"reverb":0.78,"tilt":15.5},"demo":true};
 function demoRes(){var r=JSON.parse(JSON.stringify(DEMO_RES)); r.demo=true; return r;}
 function demoStart(){onbEv('onb_try_scan'); DEMO_DONE=false; onbDone();
@@ -9488,35 +9551,29 @@ function onbSkip(){onbEv('onb_skip'); onbLetsGo();}
 function paintOnb(){
   var _oc=document.querySelector('#onb .onbcard'); if(_oc) _oc.setAttribute('aria-label',onbMode==='replay'?'How to add Addify':onbMode==='pin'?'Pin Addify':'Welcome to Addify');
   var pin=onbMode==='pin';
-  var _nd=(onbMode==='first'&&!PLAY&&ONB_NEW)?[0,1,2]:[0,1], _on=onbStep===3?1:onbStep;   // ONBOARDING 1214: iOS has the pin step
-  document.getElementById('onbdots').innerHTML=pin?'':_nd.map(function(i){return '<i class="'+(i===_on?'on':'')+'"></i>';}).join('');
+  /* ONBFIX 1216: the new flow's first run is three slides on both platforms, Welcome, Share a reel, Try it, and Try it
+     lights dot 3 (it kept dot 2 lit). A one-screen replay (How to add Addify) and the pin card have no dots (F9). */
+  var _nd=(onbMode==='first'&&ONB_NEW)?[0,1,2]:[0,1], _on=onbStep===3?2:onbStep;
+  document.getElementById('onbdots').innerHTML=(pin||onbMode==='replay')?'':_nd.map(function(i){return '<i class="'+(i===_on?'on':'')+'"></i>';}).join('');
   var b=document.getElementById('onbbody'), h='', cls='';
+  var tabs='<div class="obtabs" role="tablist">'+
+        '<button role="tab" id="ob-tab-ig" aria-selected="'+(ONB_TAB==='ig')+'">Instagram</button>'+
+        '<button role="tab" id="ob-tab-tt" aria-selected="'+(ONB_TAB==='tt')+'">TikTok</button>'+
+      '</div>';
   var row=function(n,txt,ic,c){return '<div class="obstep"><span class="sn">'+n+'</span><span class="sx">'+txt+'</span>'+
       (ic?'<span class="si2'+(c||'')+'">'+ic+'</span>':'')+'</div>';};
-  if(pin&&!ONB_NEW){                                   /* after the first real scan: pin it to the front (v5, unchanged) */
-    cls='ob2 obpin';
-    h='<h2 class="obh">Pin Addify to your<br>share sheet</h2>'+
-      '<p class="obs">One tap on every reel from now on.</p>'+
-      '<div class="obsteps">'+
-        row(1,'Tap <b>Share</b>, then <b>More</b>, on any reel',OBI.fwd,'')+
-        row(2,'Tap <b>Edit</b>',OBI.ring,'')+
-        row(3,'Drag <b>Addify</b> to the front',onbLogo(),' ad')+
-      '</div>'+
-      '<button class="obcta" id="ob-go">Got it</button>';
-  } else if(pin||onbStep===2){                         /* pin it to the front: after the first real scan, after the demo, or step 3 of the first run */
-    /* ONBOARDING 1214: the iOS share sheet's own steps (MacRumors "How to Customize the Apps in the iOS Share Sheet";
-       iGeeksBlog, updated 12 Feb 2026): swipe the app row to the end, More, Edit, the green + next to the app (it goes in
-       Favorites, which come first in the row), Done. Konnor: Addify starts out under More, "just gotta press '+'". */
-    cls='ob2 obpin'+(pin?'':' obfirst');
+  if(pin){                                             /* after the first real scan (iOS): pin Addify to the front */
+    /* ONBFIX 1216 (W1, W2, F2, V2, W11, L2): the pin card's own three rows named a More that Instagram's Share sheet
+       doesn't have (it goes through Share to...) and a Done that slide 2 calls the checkmark, with a different green +.
+       It now shows slide 2's First time only rows for the tab (Konnor's PDF, 15 Dec, word for word), so the two can't
+       disagree; the tab starts on the app the first scan came from. The v5 card (no flag) gets the same rows. */
+    var _ps=ONB_SHARE[ONB_TAB]||ONB_SHARE.ig;
+    cls='obv6 obpinx';
     h='<h2 class="obh">Pin Addify to your<br>share sheet</h2>'+
       '<p class="obs">At first Addify hides under More. Pin it once and it\'s up front on every reel.</p>'+
-      '<div class="obsteps">'+
-        row(1,'Tap <b>Share</b> on a reel, swipe the apps to the end, tap <b>More</b>',OBI.ring,'')+
-        row(2,'Tap <b>Edit</b>, then the green <b>+</b> next to Addify',OBI.plus,' gp')+
-        row(3,'Tap <b>Done</b>. Addify\'s first now',onbLogo(),' ad')+
-      '</div>'+
+      tabs+'<div class="obsteps" role="tabpanel">'+onbShareRows(_ps.first,false)+'</div>'+
       '<button class="obcta" id="ob-pinok">Got it</button>';
-  } else if(onbStep===3){                              /* ONBOARDING 1214 · Try it: a real reel, replayed */
+  } else if(onbStep===3){                              /* Try it (since 46eb560 it opens Instagram or TikTok; the canned replay below is unused) */
     cls='obv5c';
     /* ONBOARDING 1215 v2 (Roham: "put some visuals"): the three moves as a strip that lights up in turn, in the
        welcome card's reel look (Konnor's pattern), then one tap opens Instagram or TikTok. Never forced: Not now. */
@@ -9560,11 +9617,7 @@ function paintOnb(){
     var sh=ONB_SHARE[ONB_TAB]||ONB_SHARE.ig, two=ONB_NEW&&!PLAY;
     cls=two?'obv6':'obv5b';
     var st=ONB_STEPS[ONB_TAB]||ONB_STEPS.ig;
-    h='<h2 class="obh">Share a reel to Addify</h2>'+
-      '<div class="obtabs" role="tablist">'+
-        '<button role="tab" id="ob-tab-ig" aria-selected="'+(ONB_TAB==='ig')+'">Instagram</button>'+
-        '<button role="tab" id="ob-tab-tt" aria-selected="'+(ONB_TAB==='tt')+'">TikTok</button>'+
-      '</div>'+
+    h='<h2 class="obh">Share a reel to Addify</h2>'+tabs+
       (two
         ?'<div class="obgl">Every time</div><div class="obsteps" role="tabpanel">'+onbShareRows(sh.every,true)+'</div>'+
          '<div class="obgl g2">First time only</div><div class="obsteps">'+onbShareRows(sh.first,false)+'</div>'
@@ -9580,7 +9633,8 @@ function paintOnb(){
          (onbMode==='replay'?'':'<button class="obskip" id="ob-skip">Skip</button>'));
   }
   b.className='onbbody '+cls;
-  if(_oc) _oc.classList.toggle('tall',cls==='obv6');
+  /* ONBFIX 1216 (L1): one card size for the whole iOS first run (Konnor's v3 rule, nothing jumps); the pin card fits its rows */
+  if(_oc){_oc.classList.toggle('tall',cls==='obv6'||(onbMode==='first'&&ONB_NEW&&!PLAY)); _oc.classList.toggle('fit',pin);}
   b.innerHTML=h;
   b.style.animation='none'; void b.offsetWidth; b.style.animation='';   // replay the fade per screen
   // One tap at a time: "Get started" and the next screen's button sit in the same spot, so a quick double tap
@@ -9588,29 +9642,40 @@ function paintOnb(){
   var on=function(id,f){var el=document.getElementById(id);
     if(el) el.onclick=function(){var n=Date.now(); if(n-onbTapOK<450) return; onbTapOK=n; f();};};
   on('ob-next',function(){onbGo(1);});
-  on('ob-go',function(){if(onbMode==='first'){onbEv('onb_start'); if(ONB_NEW&&!PLAY){onbGo(2); return;}} onbLetsGo();});
+  /* ONBFIX 1216 (F1, V3, W6): "Start scanning" closes onboarding on Home, as it says and as v5 does. It used to open a
+     third card that taught the share-sheet pin again in other words, right after slide 2's First time only rows. The pin
+     card still comes once, after the first real scan (pinNote). "Not now" on Try it lands on Home too. */
+  on('ob-go',function(){if(onbMode==='first') onbEv('onb_start'); onbLetsGo();});
   on('ob-skip',onbSkip);
   on('ob-try',function(){onbEv('onb_try'); onbGo(3);});
-  on('ob-notnow',function(){onbEv('onb_try_skip'); if(!PLAY) onbGo(2); else onbLetsGo();});
+  on('ob-notnow',function(){onbEv('onb_try_skip'); onbLetsGo();});
   on('ob-scan',demoStart);
   var onbLeave=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
   on('ob-open-ig',function(){onbLeave('onb_try_ig','https://www.instagram.com/reels/');});
   on('ob-open-tt',function(){onbLeave('onb_try_tt','https://www.tiktok.com/foryou');});
   on('ob-pinok',function(){if(onbMode==='first'||PIN_SRC==='onb_pin') onbEv('onb_pin_ok'); PIN_SRC=''; onbLetsGo();});
   ['ig','tt'].forEach(function(t){var el=document.getElementById('ob-tab-'+t);
-    if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; paintOnb();};});
-  if(onbMode==='first'){var _se=['onb_s1','onb_s2','onb_pin'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
-  if(onbStep===2&&onbMode==='first'){try{localStorage.setItem('addify-pin-shown','1');}catch(e){}}   // asked here: not again after the first scan
+    if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; if(onbMode==='first') onbSet('addify-onb-tab',t); paintOnb();};});
+  if(onbMode==='first'){var _se=['onb_s1','onb_s2'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
   if(!pin&&onbStep===1&&cls!=='obv6') onbLitRun(); else onbLitStop();
 }
 /* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */
 var PIN_DUE=false, PIN_SRC='';
-function pinNote(){try{if(localStorage.getItem('addify-pin-shown')) return; PIN_DUE=true; if(!PIN_SRC) PIN_SRC='pin_after';}catch(e){}}
+/* ONBFIX 1216: the card's tab starts on the app this scan came from, and when the hunt ends after the person already
+   went Back to Home (nothing else open), the card shows now instead of one scan late (F5). */
+function pinNote(plat){try{if(localStorage.getItem('addify-pin-shown')) return; PIN_DUE=true; if(!PIN_SRC) PIN_SRC='pin_after';
+  if(plat==='tiktok') ONB_TAB='tt'; else if(plat==='instagram') ONB_TAB='ig';
+  if(pinHomeFree()) pinShow();}catch(e){}}
+function pinHomeFree(){if(document.getElementById('app').getAttribute('data-state')!=='idle'||onbOpen()) return false;
+  if(urlEl&&(urlEl.value||document.activeElement===urlEl)) return false;   // never over someone typing or pasting the next link
+  var ids=['paywall','player','ipl']; for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]); if(el&&!el.hidden) return false;}
+  return !(PW_DUE&&outOfScans());}
 /* ANDROID 2026-12-12: the pin steps (Share, More, Edit, drag Addify to the front) are the iOS share sheet's; Android's
    share sheet has no Edit and no order to drag, so the Android app never shows them. */
-function pinShow(){if(!PIN_DUE||PLAY) return false; PIN_DUE=false; try{localStorage.setItem('addify-pin-shown','1');}catch(e){}
+function pinShow(){if(!PIN_DUE||PLAY) return false; PIN_DUE=false;   // ONBFIX 1216 (F8): marked asked when it closes (onbClose)
   if(PIN_SRC&&ONB_NEW) onbEv(PIN_SRC);   // ONBOARDING 1214: onb_pin after the demo, pin_after after a first real scan
-  setTimeout(function(){if(onbOpen()) return; openOnb(0,'pin');
+  setTimeout(function(){if(onbOpen()||document.getElementById('app').getAttribute('data-state')!=='idle'){PIN_DUE=true; return;}   // a scan or a sheet got in first: next time Home is reached
+    openOnb(0,'pin');
     var h=document.querySelector('#onbbody .obh'); if(h){h.setAttribute('tabindex','-1'); try{h.focus({preventScroll:true});}catch(e){}}},450); return true;}
 /* WHICH SCANS CAME IN THROUGH THE SHARE SHEET. A share reaches the page one of two ways
    (ios/Addify/EngineBridge.swift deliver()): /share?url=... while the page loads (sharedLink()
@@ -9775,7 +9840,7 @@ if(_sharedPage){   // ROUND 5B (GP-1): the link stays in the box, the address lo
 Promise.resolve().then(function(){
   onbSet('addify-onb-return',null);                   // ONBOARDING v3: the Spotify step is gone
   if(_viaSheet){onbSharedIn(); return;}                // a share opened the app: no onboarding over the scan
-  if(!onbSeen()){openOnb(onbAt()); if(_sharedPage) ONB_NOTE=_sharedPage.msg; return;}   // resume where the share sheet round trip left them
+  if(!onbSeen()){onbBootOpen(_sharedPage?_sharedPage.msg:''); return;}   // resume where the share sheet round trip left them (ONBFIX 1216: once /onb/flags answered)
   if(_sharedPage) showErr(_sharedPage.msg,{sticky:true});   // ROUND 5B (GP-1): stays until the next tap
 });
 // ROUND 5B (A11Y-R4-08): Escape closes the How to add replay, as its backdrop does (the first run has no way out but
