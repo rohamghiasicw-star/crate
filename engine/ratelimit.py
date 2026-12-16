@@ -526,7 +526,11 @@ _REFUND_BUSY = ("queue_full", "queue_wait", "draining", "cpu", "shazam", "starve
 
 def settle(tk, res):
     """After the WORK ends (not the socket): free the in-flight slot, and refund the scan
-    when the answer came from a cache or a join, or the server itself said busy."""
+    when the answer came from a cache or a join, or the server itself said busy.
+    ZERO ERRORS 2026-12-16: or the scan ended in an error (Instagram or TikTok did not answer,
+    a timeout, a private or unreadable link). The page now asks again quietly on every
+    failure (crate.html zeroBase / zeroListen), so charging each ask would hand a user the
+    "limit" answer for an outage on our side. A failed ask costs nothing, as busy does."""
     if tk is None:
         return
     with _LOCK:
@@ -542,7 +546,7 @@ def settle(tk, res):
                 _INFLIGHT.pop(c.bid, None)
         r = res if isinstance(res, dict) else {}
         if tk.charged and (r.get("cached") or r.get("from_sound_cache") or r.get("joined")
-                           or r.get("busy") in _REFUND_BUSY):
+                           or r.get("busy") in _REFUND_BUSY or r.get("result") == "error"):
             _refund("scan", c)
             _day_add(c, -1)
 
