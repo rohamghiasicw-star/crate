@@ -99,7 +99,10 @@ def health():
     """The /health block, only sent when ON (server.py), so /health is unchanged when off."""
     # doc: the logged-out GraphQL doc_id the server itself uses (CRATE_IG_GQL_DOC), handed to the
     # phone so a rotation by Instagram is fixed with an env change, not an app update
-    return {"on": True, "v": PROTOCOL, "wait": WAIT_S, "doc": ig.IG_GQL_DOC}
+    out = {"on": True, "v": PROTOCOL, "wait": WAIT_S, "doc": ig.IG_GQL_DOC}
+    if TT_ON:
+        out["tt"] = TT_PROTOCOL       # ZERO TT: the page may read a TikTok on the phone (see the end of this file)
+    return out
 
 
 def _prune(now):
@@ -270,3 +273,100 @@ def download(link, path, timeout=90, ua=None):
     if n == 0:
         raise RuntimeError("phone fetch: empty video")
     return n
+
+
+# ------------------------------------------------------------------ TikTok (ZERO TT, 16 Dec 2026)
+# The page itself can read a TikTok on the phone, no app update: tikwm's API answers any origin
+# (Access-Control-Allow-Origin: *, measured 16 Dec), and tikwm's free limit is per caller IP. So with
+# CRATE_TT_PHONE on, the page (every app build and the web, since none of this is native) asks tikwm
+# for the scanned link from the phone, and POSTs what it got to /phonefetch?pf=<id> exactly like an
+# Instagram read. crate_engine._tt_zero_rest asks for it only after the server's own tikwm gave no
+# sound: a read that already landed is taken before TikTok's own page; it is waited for (CRATE_TT_PHONE_WAIT_S)
+# only when the page gave no answer or a verdict that may be about the server's IP. Off by default: it
+# sends the user's IP and the link to tikwm.com from the phone, a privacy-note change for Roham to say yes to.
+#
+# WHAT IS CHECKED (client input, as for Instagram): the answer is tikwm-shaped with code 0, its video id
+# is the scanned post's (the server resolved the link itself), every media link is https on a TikTok
+# CDN (or tikwm's own media host), text is capped. A scripted client can still hand over another
+# post's real CDN audio, so the source is marked phone_fetched: no shared cache, as for Instagram.
+TT_ON = _flag("CRATE_TT_PHONE", False)
+TT_PROTOCOL = 1
+_TT_CDN_HOST = re.compile(r"^(?:[a-z0-9-]+\.)+(?:tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|"
+                          r"byteoversea\.com|ibytedtos\.com|muscdn\.com)$|^(?:www\.)?tikwm\.com$")
+_TT_ID = re.compile(r"^\d{6,25}$")
+
+
+def tt_cdn_ok(link):
+    """An https TikTok CDN (or tikwm media) link, no userinfo, default port, or None."""
+    if not isinstance(link, str) or len(link) > 4096:
+        return None
+    try:
+        u = urllib.parse.urlsplit(link)
+        port = u.port
+    except ValueError:
+        return None
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or u.username or u.password or port not in (None, 443):
+        return None
+    return link if _TT_CDN_HOST.match(host) else None
+
+
+def tiktok_from(video_id, ans):
+    """The phone's tikwm answer -> (tiktok_fetch-shaped info, None) or (None, why). Never raises."""
+    try:
+        return _tiktok_from(video_id, ans)
+    except Exception as e:
+        return None, "bad:%s" % type(e).__name__
+
+
+def _tiktok_from(video_id, ans):
+    if not isinstance(ans, dict):
+        return None, "no_answer"
+    if ans.get("platform") != "tiktok":
+        return None, "not_tiktok"
+    if not ans.get("ok"):
+        return None, "phone:%s" % (_cap(str(ans.get("why") or "fail"), 40))
+    j = ans.get("j") if isinstance(ans.get("j"), dict) else None
+    if j is None:
+        return None, "no_answer"
+    if j.get("code") != 0 or not isinstance(j.get("data"), dict):
+        return None, "tikwm:%s" % (_cap(str(j.get("msg") or j.get("code")), 40))
+    d = j["data"]
+    vid = str(d.get("id") or "")
+    if not _TT_ID.match(str(video_id or "")) or vid != str(video_id):
+        return None, "id_mismatch"
+    mi = d.get("music_info") if isinstance(d.get("music_info"), dict) else {}
+    au = tt_cdn_ok(d.get("music"))
+    vu = tt_cdn_ok(d.get("play")) or tt_cdn_ok(d.get("hdplay"))
+    if not (au or vu):
+        return None, "not_cdn"
+    title = _cap(mi.get("title"), 200) or None
+    au_id = (d.get("author") or {}).get("unique_id") if isinstance(d.get("author"), dict) else None
+    try:
+        dur = float(d.get("duration") or 0) or None
+    except (TypeError, ValueError):
+        dur = None
+    info = {"playUrl": au, "sound_title": title, "sound_author": _cap(mi.get("author"), 200),
+            "is_original": bool(title and title.strip().lower().startswith("original sound")),
+            "music_id": _cap(str(mi["id"]), 40) if mi.get("id") is not None else None,
+            "desc": _cap(d.get("title"), 300) or "",
+            "creator": au_id if isinstance(au_id, str) and _USER.match(au_id) else None,
+            "video_url": vu, "duration": dur, "phone": True, "via": "phone_tikwm"}
+    return info, None
+
+
+def tiktok_for(slot):
+    """The callable crate_engine.TT_PHONE_LOOKUP hands out, or None (flag off, no pf on this scan).
+    -> f(video_id, timeout) -> (info or None, why)."""
+    if slot is None or not TT_ON:
+        return None
+
+    def _read(video_id, timeout=None):
+        if not slot.ev.wait(WAIT_S if timeout is None else timeout):
+            return None, "timeout"
+        r, why = tiktok_from(video_id, slot.answer)
+        if r is not None:
+            slot.used = True
+        return r, why
+    return _read
+

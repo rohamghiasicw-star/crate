@@ -716,6 +716,10 @@ def _short_lookup(u):
 
 
 E.SHORT_LOOKUP = _short_lookup
+# ZERO TT: this scan's phone read of a TikTok (the page asked tikwm from the phone, phone_fetch.py,
+# CRATE_TT_PHONE off by default). PF.CUR is bound for the length of the /base call, the same thread
+# tiktok_fetch runs on.
+E.TT_PHONE_LOOKUP = lambda: PF.tiktok_for(PF.CUR.get())
 
 
 def _vid_disk(vk, e):
@@ -2626,6 +2630,24 @@ def _get_source_noted(url, key):
             _setn(None)
 
 
+def _tt_unreadable_res(e, key, t0):
+    """ZERO TT (16 Dec 2026): a TikTok link no route can read (crate_engine.TikTokUnreadable: TikTok's own
+    page said deleted / private, or a short link TikTok sent to a page with no video) -> the error answer,
+    same text as before plus the `unreadable` block zero-ig's Instagram errors carry:
+        {"platform": "tiktok", "kind": "gone" | "private" | "age", "fallback": "listen"}
+    so the page shows its rescue card (listen / search) instead of asking again. None for anything else."""
+    _TU = getattr(E, "TikTokUnreadable", None)
+    if _TU is None or not isinstance(e, _TU):
+        return None
+    kind = getattr(e, "kind", None) or "private"
+    E.tlog("tt_unreadable", time.time() - t0, url=key, kind=kind, status=getattr(e, "status", None),
+           confirmed=bool(getattr(e, "confirmed", False)))
+    return {"result": "error", "error": str(e)[:200], "platform": "tiktok", "url": key,
+            "unreadable": {"platform": "tiktok", "kind": kind,
+                           "fallback": "retry" if kind == "busy" else "listen"},
+            "secs": round(time.time() - t0, 1)}
+
+
 def _phase1(url, key, t0):
     """NAME THE SONG - the fast half. Fetch the clip, Shazam it, read the comments.
     Deliberately stops before the SoundCloud/YouTube hunt, which is what actually costs
@@ -2664,6 +2686,9 @@ def _phase1(url, key, t0):
                             speed="as posted", decisive=False, exact=None, candidates=[])
                 _closest_pick(base, where="credit")     # FIX 7: the song itself, logged
             return base, None
+        _ttu = _tt_unreadable_res(e, key, t0)
+        if _ttu is not None:
+            return _ttu, None
         raise
     res = {
         "result": "pending",
@@ -12925,8 +12950,10 @@ class H(BaseHTTPRequestHandler):
         # PHONE FETCH: ?pf= is the page's id for this scan's phone read of an Instagram reel.
         # Set on every scan request (None unless a /base or /find carried one and the flag is
         # on), so a kept-alive connection never carries an old one.
+        # ZERO TT: a TikTok link too when CRATE_TT_PHONE is on (the page's tikwm read from the phone).
         PF.CUR.set(PF.bind((q.get("pf") or [""])[0])
-                   if u.path in ("/base", "/find") and "instagram.com" in link else None)
+                   if u.path in ("/base", "/find") and ("instagram.com" in link or
+                                                         (PF.TT_ON and "tiktok.com" in link)) else None)
         # PUSH: ?pn= is the page's id for this hunt's one notification. Bound only for a stream
         # (the worker in _sse reports the end of the hunt to it); None when CRATE_PUSH is off.
         self._push_id = (PUSH.bind((q.get("pn") or [""])[0], link.split("?")[0])

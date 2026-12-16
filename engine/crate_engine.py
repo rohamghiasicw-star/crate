@@ -3347,6 +3347,8 @@ def tt_tikwm(full_url):
                     "is_original": title.strip().lower().startswith("original sound"),
                     "desc": data.get("title") or "",
                     "creator": (data.get("author") or {}).get("unique_id")}
+        if TT_ZERO and _tikwm_final(d):
+            return None       # tikwm's own "cannot read this post" (10.9 s each, measured): asking again repeats it
         time.sleep(1.2)   # 1 req/s free limit
     return None
 
@@ -3392,6 +3394,8 @@ def tt_video_audio(full_url, tmp, seconds=30):
             if vu:
                 _remember_video_url(full_url, vu, vdur, vsize)
                 break
+            if TT_ZERO and _tikwm_final(_j):
+                return None
             time.sleep(1.3)
     if not vu:
         return None
@@ -3497,6 +3501,8 @@ def _tt_video_audio_after(full_url, tmp, gate, seconds=30):
             # the same memo value tt_video_audio writes (play or hdplay, tikwm's `size`)
             _remember_video_url(full_url, vu_play or vu_hd, vdur, sz_play)
             break
+        if TT_ZERO and _tikwm_final(_j):
+            return None
         time.sleep(1.3)
     if not (vu_play or vu_hd):
         return None
@@ -3569,11 +3575,391 @@ def _tt_video_audio_after(full_url, tmp, gate, seconds=30):
     return wav
 
 
+# ---- ZERO TT (branch zero-tt, 16 Dec 2026; references/findings/tiktok-zero-errors-2026-12-16.md) ----
+# What the live tlog (9-16 Dec) and real requests showed:
+#   - embed/v2 has carried no music for the whole window: 97 of 99 TikTok scans got two 200-empty pages
+#     and 2 got a 403. TikTok rebuilt the page (no __FRONTITY_CONNECT_STATE__, measured). So tikwm alone
+#     fed every live TikTok scan, and a tikwm "no" had nothing behind it but item/detail (200 with an empty
+#     body, measured, and 7.2 s of sleeps) and a curl_cffi page read (a 1.4 KB WAF shell, measured).
+#   - kelthraxx (the gate's TikTok clip): tikwm answers code 0 "success" from every IP we tried (Mac,
+#     Toronto test box) with an EMPTY `music` and empty music_info, while `play` (the mp4) is there. The
+#     sound's audio asset is gone; the video still plays it (mean -15.7 dB). It ended tiktok_rate_limited.
+#   - TikTok's own video page read with plain urllib + a browser UA (the same read _tt_unavailable uses)
+#     is a working second route from the Mac and from the DO test box: statusCode 0 with music.playUrl
+#     (slideshows too, through the /video/<id> form; the /photo/ page carries no data), video.playAddr
+#     (downloads only with the page's own cookies: 403 without, 200 with), or a non-zero statusCode
+#     (10204 "item doesn't exist" for a deleted or never-existing post).
+# CRATE_TT_ZERO (default on) adds, after tikwm and only when it gave no sound:
+#   1. tikwm's own video when it answered without a sound asset (the clip's audio is the video's);
+#   2. the scanning phone's read (page JS asks tikwm from the phone, CRATE_TT_PHONE, off by default);
+#   3. TikTok's own page: the sound, else the video, else a typed verdict (TikTokUnreadable);
+# and a short link TikTok itself sends to a page with no video is a verdict, not "busy".
+# CRATE_TT_ZERO=0 is the old chain line for line (item/detail, the cffi page, "busy").
+TT_ZERO = _speed_flag("CRATE_TT_ZERO", True)
+TT_PAGE_TRIES = int(os.environ.get("CRATE_TT_PAGE_TRIES") or 2)
+TT_PHONE_WAIT_S = float(os.environ.get("CRATE_TT_PHONE_WAIT_S") or 4.0)
+TT_VIDEO_MAX = int(float(os.environ.get("CRATE_TT_VIDEO_MAX_MB") or 120) * 1024 * 1024)
+TT_PHONE_LOOKUP = None    # server.py sets it: () -> callable(video_id, timeout) -> (info or None, why), or None
+_TT_PAGE_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/122.0 Safari/537.36")
+
+
+class TikTokUnreadable(RuntimeError):
+    """A TikTok link no route can read, and why. Same idea as zero-ig's ig.Unreadable: the text is what the
+    page has always matched (errLinkKind: "video is unavailable" -> gone, "private"/"region" -> private,
+    "age restricted" -> age), plus `.kind` (gone / private / age) for server.py's `unreadable` block.
+    `.confirmed`: TikTok itself said so (a page status, or a short link it sent to a page with no video)."""
+    platform = "tiktok"
+
+    def __init__(self, msg, kind, confirmed=True, status=None):
+        RuntimeError.__init__(self, msg)
+        self.kind, self.confirmed, self.status = kind, bool(confirmed), status
+
+
+_TT_TEXT = {
+    "gone": "tiktok video is unavailable (deleted or private)",
+    "link": "tiktok video is unavailable (the link opens no video)",
+    "private": "tiktok video is private",
+    "region": "tiktok video is private or region-locked",
+    "age": "tiktok video is age restricted",
+}
+
+
+def _tt_status_kind(status, msg):
+    """TikTok's page statusCode (+ statusMsg) -> (kind, text key). 10216 private post and 10222 private
+    account (yt-dlp's map); 10204 is "item doesn't exist" for a deleted post (measured), and yt-dlp reads
+    other 10204s as an IP block, so a 10204 that does not say "exist" is private-or-region."""
+    m = (msg or "").lower()
+    if status in (10216, 10222) or "privacy" in m or "private" in m or "self_see" in m:
+        return "private", "private"
+    if re.search(r"\bage\b|age_restrict|minor", m):
+        return "age", "age"
+    if "exist" in m or "delete" in m or "removed" in m:
+        return "gone", "gone"
+    return "private", "region"
+
+
+def tt_page(video_id, tries=None):
+    """TikTok's own video page, read like _tt_unavailable reads it (plain urllib, a browser UA, its own
+    cookie jar), always as /@/video/<id> (a photo post's /photo/ page carries no data; its /video/ form
+    does, measured). -> dict, or None when no try got a readable page (a WAF shell, a timeout).
+    The dict: status (TikTok's statusCode, 0 = fine), msg, playUrl (the sound), video_url + cookie (the
+    playAddr only downloads with this page's cookies), credits."""
+    import http.cookiejar as _cj
+    url = "https://www.tiktok.com/@/video/%s" % video_id
+    for i in range(TT_PAGE_TRIES if tries is None else tries):
+        _t = time.time()
+        jar = _cj.CookieJar()
+        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        budget_call("tiktok")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": _TT_PAGE_UA,
+                                                       "Accept-Language": "en-US,en;q=0.9"})
+            with op.open(req, timeout=12) as r:
+                t = r.read(4_000_000).decode("utf-8", "replace")
+        except Exception as ex:
+            tlog("tt_page", time.time() - _t, i=i, st="exc", err=type(ex).__name__)
+            continue
+        m = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', t, re.S)
+        vd = None
+        if m:
+            try:
+                vd = json.loads(m.group(1)).get("__DEFAULT_SCOPE__", {}).get("webapp.video-detail")
+            except Exception:
+                vd = None
+        if not isinstance(vd, dict):
+            tlog("tt_page", time.time() - _t, i=i, st="shell", n=len(t))
+            continue
+        try:
+            status = int(vd.get("statusCode") or 0)
+        except (TypeError, ValueError):
+            status = -1
+        it = (vd.get("itemInfo") or {}).get("itemStruct") or {}
+        mus, vid = it.get("music") or {}, it.get("video") or {}
+        imgs = len(((it.get("imagePost") or {}).get("images")) or [])
+        out = {"status": status, "msg": str(vd.get("statusMsg") or "")[:80],
+               "playUrl": mus.get("playUrl") or None, "sound_title": mus.get("title") or None,
+               "sound_author": mus.get("authorName") or None, "is_original": bool(mus.get("original")),
+               "music_id": mus.get("id") or None, "desc": it.get("desc") or "",
+               "creator": (it.get("author") or {}).get("uniqueId"),
+               "video_url": vid.get("playAddr") or vid.get("downloadAddr") or None,
+               "cookie": "; ".join("%s=%s" % (c.name, c.value) for c in jar),
+               "cover": vid.get("cover") or vid.get("originCover") or None,
+               "images": imgs}
+        tlog("tt_page", time.time() - _t, i=i, st=200, status=status, music=bool(out["playUrl"]),
+             video=bool(out["video_url"]), images=imgs)
+        return out
+    return None
+
+
+def _tikwm_final(d):
+    """tikwm's own final word that it cannot read the post ("Url parsing is failed! Please check url.", code
+    -1): a deleted post (10.9 s to say so, measured 16 Dec), a bad link, a post tikwm cannot see. Asking
+    again only repeats it. Any other refusal (its 1 request a second limit among them; that text was not
+    re-measured here, the pacing rule forbids provoking it) is NOT final and keeps the old retry."""
+    if not isinstance(d, dict) or d.get("code") == 0:
+        return False
+    return "parsing is failed" in str(d.get("msg") or "").lower()
+
+
+TT_PAGE_HEDGE_S = float(os.environ.get("CRATE_TT_PAGE_HEDGE_S") or 5.0)
+
+
+def _tt_tikwm_hedged(full, iid):
+    """tt_tikwm, with TikTok's own page asked alongside once tikwm has taken TT_PAGE_HEDGE_S (live tikwm
+    reads that worked took about 2.4-4.2 s, 9-16 Dec; a deleted post takes it 10.9 s to refuse). -> (info or
+    None, page dict or None). A page that already holds the answer (a status, or the sound) ends the wait."""
+    ex = ThreadPoolExecutor(max_workers=2)
+    try:
+        ft = ex.submit(_contextvars.copy_context().run, tt_tikwm, full)
+        try:
+            return ft.result(timeout=TT_PAGE_HEDGE_S), None
+        except concurrent.futures.TimeoutError:
+            pass
+        except Exception:
+            return None, None
+        _t = time.time()
+        fp = ex.submit(_contextvars.copy_context().run, tt_page, iid)
+        done, _ = _cf_wait([ft, fp], return_when=concurrent.futures.FIRST_COMPLETED)
+        if ft not in done:
+            try:
+                pg = fp.result()
+            except Exception:
+                pg = None
+            # a verdict that may only be about this server's IP (region) still waits for tikwm
+            if pg is not None and (pg.get("playUrl") or (
+                    pg["status"] != 0 and _tt_status_kind(pg["status"], pg.get("msg"))[1] != "region")):
+                tlog("tt_hedge", time.time() - _t, won="page", status=pg["status"])
+                return None, pg
+        try:
+            info = ft.result(timeout=30)
+        except Exception:
+            info = None
+        if info and info.get("playUrl"):
+            tlog("tt_hedge", time.time() - _t, won="tikwm")
+            return info, None
+        try:
+            pg = fp.result(timeout=15)
+        except Exception:
+            pg = None
+        tlog("tt_hedge", time.time() - _t, won="none", page=pg is not None)
+        return info, pg
+    finally:
+        ex.shutdown(wait=False)
+
+
+def _tikwm_video_only(full_url):
+    """THIS lookup's tikwm answer (the single-flight memo, 90 s) when it was code 0 with a video but no
+    sound asset (kelthraxx). -> (video_url, duration, size) or None."""
+    with _TIKWM_LOCK:
+        hit = _TIKWM_MEMO.get(full_url)
+    if not hit or (time.time() - hit[0]) >= _TIKWM_TTL or not isinstance(hit[1], dict):
+        return None
+    d = hit[1]
+    if d.get("code") != 0 or not isinstance(d.get("data"), dict):
+        return None
+    data = d["data"]
+    if data.get("music"):
+        return None
+    vu = data.get("play") or data.get("hdplay")
+    if not vu:
+        return None
+    try:
+        return vu, float(data.get("duration") or 0) or None, int(data.get("size") or 0) or None
+    except (TypeError, ValueError):
+        return vu, None, None
+
+
+def _tt_cover(full_url):
+    """The post's cover image from THIS lookup's tikwm answer. TikTok's oEmbed stopped sending
+    thumbnail_url, title and author (every post checked 16 Dec: only embed_product_id, type, size), so
+    every TikTok result card went out with no thumb. Same kind of signed CDN link oEmbed used to give."""
+    with _TIKWM_LOCK:
+        hit = _TIKWM_MEMO.get(full_url)
+    if not hit or (time.time() - hit[0]) >= _TIKWM_TTL or not isinstance(hit[1], dict):
+        return None
+    data = hit[1].get("data") if hit[1].get("code") == 0 else None
+    if not isinstance(data, dict):
+        return None
+    for k in ("cover", "origin_cover"):
+        v = data.get(k)
+        if isinstance(v, str) and v.startswith("https://"):
+            return v
+    return None
+
+
+def _tt_landed_off_video(url, full):
+    """True when TikTok itself redirected the link to a tiktok.com page with no video or photo id (an
+    expired or bad short link lands on the home page: vt.tiktok.com/ZSzzzzzzz/ -> 302 www.tiktok.com/?_r=1,
+    measured; a shared profile or sound link lands on that page). A link that never resolved (a network
+    error) is NOT this: then `full` is still the link itself."""
+    if not full or full.split("?")[0] == (url or "").split("?")[0] or _tt_id(full):
+        return False
+    try:
+        host = (urllib.parse.urlsplit(full).hostname or "").lower()
+    except ValueError:
+        return False
+    return host == "tiktok.com" or host.endswith(".tiktok.com")
+
+
+def _tt_phone_reader():
+    if TT_PHONE_LOOKUP is None:
+        return None
+    try:
+        return TT_PHONE_LOOKUP()
+    except Exception:
+        return None
+
+
+def _tt_zero_rest(url, full, iid, page=None):
+    """CRATE_TT_ZERO: what runs after embed/v2 and tikwm gave no sound. -> (full, info or None), or raises
+    TikTokUnreadable. `info` with video_only=True means: no sound asset anywhere, take the video's audio."""
+    _t0 = time.time()
+    if not iid:
+        if _tt_landed_off_video(url, full):
+            tlog("tt_route", time.time() - _t0, route="none", why="no_video_id",
+                 landed=(urllib.parse.urlsplit(full).path or "/")[:40])
+            raise TikTokUnreadable(_TT_TEXT["link"], "gone", confirmed=True)
+        tlog("tt_route", time.time() - _t0, route="none", why="unresolved")
+        return full, None
+    vo = _tikwm_video_only(full)
+    if vo:
+        # tikwm read the post fine and it has no sound asset: the audio is the video's, nothing else to ask
+        tlog("tt_route", time.time() - _t0, route="tikwm_video", why="no_sound_asset")
+        return full, {"video_only": True, "video_url": vo[0], "duration": vo[1], "size": vo[2],
+                      "playUrl": None, "sound_title": None, "sound_author": None, "is_original": False,
+                      "desc": "", "creator": None, "via": "tikwm_video"}
+    # The order: an answer already in hand first (the hedged page read, then a phone read that already
+    # landed), then TikTok's own page, then the phone with a wait. The page's answer is the server's own
+    # read (cacheable); a phone read is client input (phone_fetched: no shared cache).
+    phone_video = None
+    ph = _tt_phone_reader()
+
+    def _phone(wait):
+        _pt = time.time()
+        try:
+            pinfo, pwhy = ph(iid, wait)
+        except Exception as _e:
+            pinfo, pwhy = None, "bad:%s" % type(_e).__name__
+        if pwhy != "timeout" or wait > 0:
+            tlog("tt_phone", time.time() - _pt, ok=bool(pinfo), why=pwhy, wait=wait,
+                 music=bool((pinfo or {}).get("playUrl")), video=bool((pinfo or {}).get("video_url")))
+        return pinfo, pwhy
+
+    in_hand = page is not None and (page["status"] != 0 or page.get("playUrl"))
+    asked = False
+    if ph is not None and not in_hand:
+        pinfo, pwhy = _phone(0)                    # landed already? (the page asked tikwm at t0)
+        asked = pwhy != "timeout"
+        if pinfo and pinfo.get("playUrl"):
+            tlog("tt_route", time.time() - _t0, route="phone", why=None)
+            return full, pinfo
+        if pinfo and pinfo.get("video_url"):
+            phone_video = pinfo
+    pg = page if page is not None else tt_page(iid)
+    # a page verdict that may be about THIS server's IP (a 10204 that does not say "exist": yt-dlp reads
+    # it as an IP block) still waits for the phone, whose tikwm read comes from somewhere else
+    settled = pg is not None and (bool(pg.get("playUrl")) or (
+        pg["status"] != 0 and _tt_status_kind(pg["status"], pg.get("msg"))[1] != "region"))
+    if ph is not None and not asked and not settled:
+        pinfo, pwhy = _phone(TT_PHONE_WAIT_S)
+        if pinfo and pinfo.get("playUrl"):
+            tlog("tt_route", time.time() - _t0, route="phone", why=None)
+            return full, pinfo
+        if pinfo and pinfo.get("video_url"):
+            phone_video = pinfo
+    if pg is not None and pg["status"] != 0:
+        kind, tkey = _tt_status_kind(pg["status"], pg.get("msg"))
+        tlog("tt_route", time.time() - _t0, route="none", why="status", status=pg["status"],
+             msg=pg.get("msg"), kind=kind)
+        raise TikTokUnreadable(_TT_TEXT[tkey], kind, confirmed=True, status=pg["status"])
+    if pg is not None and pg.get("playUrl"):
+        _remember_music_id({"id": pg.get("music_id")}, full, url)
+        tlog("tt_route", time.time() - _t0, route="page", why=None, images=pg.get("images"))
+        return full, {"playUrl": pg["playUrl"], "sound_title": pg.get("sound_title"),
+                      "sound_author": pg.get("sound_author"), "is_original": pg.get("is_original"),
+                      "music_id": pg.get("music_id"), "desc": pg.get("desc") or "",
+                      "creator": pg.get("creator"), "cover": pg.get("cover"), "via": "page"}
+    if phone_video is not None:
+        tlog("tt_route", time.time() - _t0, route="phone_video", why="no_sound_asset")
+        return full, dict(phone_video, video_only=True, playUrl=None)
+    if pg is not None and pg.get("video_url"):
+        tlog("tt_route", time.time() - _t0, route="page_video", why="no_sound_asset")
+        return full, {"video_only": True, "video_url": pg["video_url"], "cookie": pg.get("cookie") or "",
+                      "playUrl": None, "sound_title": pg.get("sound_title"),
+                      "sound_author": pg.get("sound_author"), "is_original": False,
+                      "desc": pg.get("desc") or "", "creator": pg.get("creator"), "cover": pg.get("cover"),
+                      "via": "page_video"}
+    tlog("tt_route", time.time() - _t0, route="none", why="page_unreadable" if pg is None else "no_media")
+    return full, None
+
+
+def _tt_video_download(info, path, timeout=60):
+    """The video-only source into `path`: tikwm's / the phone's CDN mp4 as is, the page's playAddr with that
+    page's cookies (403 without them, measured). Size-capped. Raises on failure."""
+    vu = info.get("video_url")
+    if not vu or not str(vu).startswith("https://"):
+        raise RuntimeError("tiktok video link missing")
+    hdr = {"User-Agent": _TT_PAGE_UA, "Referer": "https://www.tiktok.com/"}
+    if info.get("cookie"):
+        hdr["Cookie"] = info["cookie"]
+    budget_call("tiktok")
+    n = 0
+    with urllib.request.urlopen(urllib.request.Request(vu, headers=hdr), timeout=timeout) as r, \
+            open(path, "wb") as f:
+        while True:
+            b = r.read(256 * 1024)
+            if not b:
+                break
+            n += len(b)
+            if n > TT_VIDEO_MAX:
+                raise RuntimeError("tiktok video over the size cap")
+            f.write(b)
+    if n < 20_000:
+        raise RuntimeError("tiktok video empty")
+    return n
+
+
+def _tt_video_to_wav(info, tmp, t0):
+    """The video-only source decoded whole to tmp/a.wav (mono 44.1 kHz, as an Instagram reel). -> path."""
+    vmp4 = os.path.join(tmp, "vo.mp4")
+    audio = os.path.join(tmp, "a.wav")
+    n = _tt_video_download(info, vmp4, timeout=60)
+    try:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", vmp4,
+                        "-ac", "1", "-ar", "44100", audio], check=True, capture_output=True, timeout=60)
+    finally:
+        try:
+            os.remove(vmp4)
+        except OSError:
+            pass
+    if not os.path.exists(audio) or os.path.getsize(audio) < 4000:
+        raise RuntimeError("tiktok_rate_limited")
+    tlog("tt_video_audio", time.time() - t0, bytes=n, via=info.get("via"))
+    return audio
+
+
+def _tt_video_fallback(full, info):
+    """A video-only source for a post whose sound would not download: the video link this lookup already
+    has (the phone's or the page's, else tikwm's memo). None when there is none."""
+    if info.get("video_url"):
+        return dict(info, video_only=True, playUrl=None)
+    with _TIKWM_LOCK:
+        hit = _TIKWM_MEMO.get(full)
+    data = (hit[1] or {}).get("data") if (hit and (time.time() - hit[0]) < _TIKWM_TTL
+                                         and isinstance(hit[1], dict) and hit[1].get("code") == 0) else None
+    vu = (data or {}).get("play") or (data or {}).get("hdplay") if isinstance(data, dict) else None
+    if not vu:
+        return None
+    return dict(info, video_only=True, playUrl=None, video_url=vu, cookie="", via="tikwm_video_fallback")
+
+
 def tiktok_fetch(url, _full=None):
     """(full_url, info-or-None). Chain (all tested to survive an IP soft-wall in
     order): embed/v2 -> tikwm -> item-detail API -> HTML scrape.
     `_full` lets a caller that already resolved the short link skip the second
-    resolve (get_source resolves first so the video-audio fetch can start early)."""
+    resolve (get_source resolves first so the video-audio fetch can start early).
+    CRATE_TT_ZERO (default on): after tikwm, _tt_zero_rest instead of item-detail + the cffi page."""
     full = _full or resolve(url)
     iid = _tt_id(full)
     if iid:
@@ -3584,8 +3970,12 @@ def tiktok_fetch(url, _full=None):
                 return full, info
         except Exception:
             pass
+    _pg = None
     try:
-        info = tt_tikwm(full)
+        if TT_ZERO and iid and TT_PAGE_HEDGE_S > 0:
+            info, _pg = _tt_tikwm_hedged(full, iid)
+        else:
+            info = tt_tikwm(full)
         # tt_tikwm keyed the sound id on the RESOLVED url; the caller that later asks for
         # it (viral_sound_comments, via server.py) passes the url the USER gave, which for
         # a vt.tiktok.com share link is a different string. Alias them here, where both
@@ -3598,6 +3988,9 @@ def tiktok_fetch(url, _full=None):
             return full, info
     except Exception:
         pass
+    if TT_ZERO:
+        # item/detail answers 200 with an empty body and the cffi page a WAF shell (both measured 16 Dec)
+        return _tt_zero_rest(url, full, iid, page=_pg)
     if iid:
         api = "https://www.tiktok.com/api/item/detail/?itemId=%s&aid=1988" % iid
         for i in range(3):
@@ -4366,7 +4759,8 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
         _fo = _ex.submit(tiktok_oembed, full)
         full, info = tiktok_fetch(url, _full=full)
         _gt1 = time.time()
-        if FN_OEMBED_NOWAIT and info and info.get("playUrl"):
+        _vonly = bool(TT_ZERO and info and not info.get("playUrl") and info.get("video_only"))
+        if FN_OEMBED_NOWAIT and info and (info.get("playUrl") or _vonly):
             # FAST-NAME 3: the mp3 does not wait on oEmbed; it is joined right after the
             # download below, with what is left of the same 20 s. Only the failure path
             # (no playUrl) needs it before, and that path still reads it first.
@@ -4378,13 +4772,15 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
             except Exception:
                 oe = {}
             tlog("tt_fetch", _gt1 - _gt0, oembed=round(time.time() - _gt1, 3))
-        if not info or not info.get("playUrl"):
+        if not info or not (info.get("playUrl") or _vonly):
             # A DELETED OR PRIVATE VIDEO lands here too, and "TikTok is busy, try again"
             # sent people round that loop forever (the regression clip "cookie" was deleted
             # and read as rate_limited on every run, 2026-09-24). oEmbed answers 400 with no
             # author for those, and the page itself says "video is unavailable". Only this
             # failure path pays for the one page read.
-            if not (oe or {}).get("handle") and _tt_unavailable(full):
+            # CRATE_TT_ZERO: tiktok_fetch already read the page (tt_page) and raised its verdict, so a
+            # second read here says nothing new (and oEmbed no longer sends a handle for live posts).
+            if not TT_ZERO and not (oe or {}).get("handle") and _tt_unavailable(full):
                 raise RuntimeError("tiktok video is unavailable (deleted or private)")
             # couldn't get the audio (TikTok throttling this IP). Still hand back the
             # credit from oEmbed so the caller can answer if it names a real track.
@@ -4393,7 +4789,13 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
             raise e
         audio = os.path.join(tmp, "a.mp3")
         _ga0 = time.time()
-        try:
+        if _vonly:
+            # NO SOUND ASSET (CRATE_TT_ZERO): the post plays audio the sound page no longer serves
+            # (kelthraxx: tikwm music "", the page's music.playUrl ""). The video IS the clip's audio,
+            # so it is the answer-bearing audio, decoded whole like an Instagram reel.
+            audio = _tt_video_to_wav(info, tmp, _ga0)
+        else:
+          try:
             if FN_EMBED_RETRY and HAVE_CFFI:
                 # FAST-NAME 2: a warm pooled Session (no stream=True, see _FN_SESS)
                 _s = _fn_sess_get()
@@ -4404,12 +4806,24 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
                     _sb = False
                 finally:
                     _fn_sess_put(_s, broken=_sb)
+                if TT_ZERO and (_r.status_code not in (200, 206) or len(_r.content) < 10_000):
+                    # a refusal page is not an mp3 (it used to be written as one)
+                    raise RuntimeError("sound download %s" % _r.status_code)
                 open(audio, "wb").write(_r.content)
             else:
                 open(audio, "wb").write(_cffi_get(info["playUrl"], timeout=90,
                                                   referer="https://www.tiktok.com/").content)
-        except Exception:
-            open(audio, "wb").write(fetch(info["playUrl"], binary=True, timeout=90))
+          except Exception:
+            try:
+                open(audio, "wb").write(fetch(info["playUrl"], binary=True, timeout=90))
+            except Exception as _de:
+                # CRATE_TT_ZERO: the sound would not download; the video carries the same audio
+                _vfb = _tt_video_fallback(full, info) if TT_ZERO else None
+                if _vfb is None:
+                    raise
+                tlog("tt_sound_dl_failed", time.time() - _ga0, err=type(_de).__name__)
+                info, _vonly = _vfb, True
+                audio = _tt_video_to_wav(info, tmp, _ga0)
         _ga1 = time.time()
         if _gate is not None:
             _gate["t"] = _ga1
@@ -4439,7 +4853,15 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
         # settle_source() runs the identical block, just later.
         vid_audio = None
         _xcheck = None
-        if defer_crosscheck and SPEED_DEFER_XCHECK:
+        if _vonly:
+            # the answer audio IS the video's: nothing to cross-check. Stop the mp4 leg (gate) or drop
+            # whatever it writes (v.mp4 / v.wav) the moment it ends.
+            if _gate is not None:
+                _gate["cancel"] = True
+                _gate["ev"].set()
+            _xc_drop_late(_fv, tmp)
+            tlog("tt_audio", _ga1 - _ga0, vid_wait=0.0, video_only=True)
+        elif defer_crosscheck and SPEED_DEFER_XCHECK:
             _xcheck = (_fv, _ga1)
             tlog("tt_audio", _ga1 - _ga0, vid_wait=0.0, deferred=True)
         else:
@@ -4478,7 +4900,17 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
            # CORRECTIONS 2026-09-29: the resolved video id, so corrections.json can match
            # a clip whichever of its links was scanned. Read by server.py only.
            "video_id": _tt_id(full or "") or _tt_id(url or ""),
-           "thumb": oe.get("thumb"), "tmp": tmp}
+           "thumb": oe.get("thumb") or ((_tt_cover(full) or info.get("cover")) if TT_ZERO else None),
+           "tmp": tmp}
+    if _vonly:
+        # CRATE_TT_ZERO: no sound asset, the audio is the video's. Nothing names the sound, so it is
+        # unknown (server._edit_worthy hunts, as for Instagram's withheld music)
+        out["video_audio"] = True
+        out["credit_withheld"] = not out.get("credit_title")
+    if info.get("phone"):
+        # the sound came from the scanning phone's read (client input): server.py keeps this scan's
+        # answer out of every shared cache, as for an Instagram phone fetch
+        out["phone_fetched"] = True
 
     # ---------------- WHO MADE THE SOUND (the creator check, zero requests) ----------
     # `handle` above is whichever identity the winning fetch leg happened to hand back:

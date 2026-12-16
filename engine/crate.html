@@ -2864,6 +2864,7 @@ function call(path,url,opt){
   if(opt&&opt.alive&&!opt.alive()) return downResult();   // ROUND 3: the scan was stopped (cancelled, or cut) meanwhile: no /base
   var kit=(opt&&opt.kit)?kitStart():'';
   var pf=(path==='/base'&&opt&&opt.kit)?pfStart(url):'';   // PHONE FETCH: the phone reads an Instagram reel
+  if(!pf&&path==='/base'&&opt&&opt.kit) pf=ttStart(url);   // ZERO TT: or a TikTok (tikwm from the phone)
   var sq=((opt&&opt.scan)?'&scan='+encodeURIComponent(opt.scan):'')+((opt&&opt.qr)?'&qr='+opt.qr:'');   // FIX 4: qr = quiet retry number, for the engine's busy log
   // CALL-RETRY: the same URL (same kit id) on every retry, so a /base that did reach the
   // engine is joined, not started again, and its phone probes keep their session
@@ -2965,6 +2966,33 @@ function pfStart(url){
   }catch(e){post({v:1,ok:false,code:code,why:'page'});}
   return id;}
 /* END PHONE FETCH */
+/* ZERO TT (engine/phone_fetch.py, CRATE_TT_PHONE; 16 Dec 2026). The phone reads a TikTok itself, with no app
+   update: tikwm's API answers any page (Access-Control-Allow-Origin: *) and counts its free limit per caller,
+   so this page asks it from the phone's own connection, in every app build and on the web. Only when the
+   engine says so (/health phone_fetch.tt). Like an Instagram read: /base goes out at once with ?pf=<id>, the
+   answer follows on POST /phonefetch, and the engine uses it only when its own tikwm read gave no sound.
+   The answer is cut down to the fields the engine checks. A retry of the same scan keeps its id, and a
+   read that failed is read again. */
+var TTQ=null;
+function ttOK(){var pf=engineInfo&&engineInfo.phone_fetch; return !!(pf&&pf.on&&pf.tt>=1&&window.fetch);}
+function ttStart(url){
+  if(!ttOK()||!/^https?:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(String(url||''))) return '';
+  var again=TTQ&&TTQ.url===url&&Date.now()-TTQ.t<120e3;
+  if(again&&!TTQ.bad) return TTQ.id;
+  var q=again?TTQ:{url:url,id:rid('p'),t:Date.now()}; q.bad=false; TTQ=q;
+  var id=q.id, ac=window.AbortController?new AbortController():null, tm=ac?setTimeout(function(){try{ac.abort();}catch(e){}},6000):0;
+  var post=function(a){if(!(a&&a.ok)) q.bad=true;
+    fetch(ENGINE+'/phonefetch?pf='+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)}).catch(function(){});};
+  fetch('https://www.tikwm.com/api/?url='+encodeURIComponent(url)+'&hd=1',{credentials:'omit',referrerPolicy:'no-referrer',signal:ac?ac.signal:undefined})
+    .then(function(r){return r.json();})
+    .then(function(j){clearTimeout(tm); var d=(j&&j.data)||{}, mi=d.music_info||{}, au=d.author||{};
+      post({v:1,platform:'tiktok',ok:!!(j&&j.code===0),why:(j&&j.code===0)?'':'tikwm',
+        j:{code:j?j.code:null,msg:String((j&&j.msg)||'').slice(0,80),data:{id:d.id,music:d.music,play:d.play,hdplay:d.hdplay,
+          duration:d.duration,title:String(d.title||'').slice(0,300),author:{unique_id:au.unique_id},
+          music_info:{id:mi.id,title:mi.title,author:mi.author}}}});})
+    .catch(function(e){clearTimeout(tm); post({v:1,platform:'tiktok',ok:false,why:'page',error:String(e&&e.message||e).slice(0,120)});});
+  return id;}
+/* END ZERO TT */
 /* PUSH: "we'll notify you when the exact edit is found" (engine/push.py, CRATE_PUSH; Roham + Konnor
    Sun 13 Dec 2026). Only in an app build that sets ADDIFY_NATIVE.push, and only when /health says
    push.on with this platform's sender set. The hunt stream carries ?pn=<id>. After push.after_s of
