@@ -82,7 +82,9 @@ DONE_P = {"pct": 100, "label": "Done"}   # /progress for a clip whose hunt never
 LOOK = r"""()=>{var r=document.getElementById('result'), b=document.getElementById('vcretry');
   return {ttl:document.getElementById('matchttl').textContent, note:((r.querySelector('.vcheck')||{}).innerText||''),
     notes:r.querySelectorAll('.vcheck').length, btn:b?b.textContent:'', track:!!r.querySelector('.htrack'),
-    song:(r.querySelector('.rtitle')||{}).textContent||'', dial:typeof hgS!=='undefined'&&!!hgS&&!hgS.fin};}"""
+    song:(r.querySelector('.rtitle')||{}).textContent||'', dial:typeof hgS!=='undefined'&&!!hgS&&!hgS.fin,
+    rz:(typeof RZ!=='undefined')?RZ.vnote:"Couldn't check versions.", rzb:(typeof RZ!=='undefined')?RZ.vbtn:'Try again'};}"""
+# ZERO ERRORS 2026-12-16: the note and its button carry Roham's words (RZ.vnote / RZ.vbtn), read off the page
 LS = r"""(keys)=>{var o={}; keys.forEach(function(k){var v=localStorage.getItem(k); try{o[k]=v===null?null:JSON.parse(v);}catch(e){o[k]=v;}}); return o;}"""
 
 
@@ -247,8 +249,8 @@ async def main(html, yml, only):
                     await close(ctx); return out
                 s, m = await asyncio.gather(stalled(), moving())
                 ok = (s["at20s"]["track"] and not s["at20s"]["notes"] and s["secs"] is not None and 30 <= s["secs"] <= 46
-                      and s["end"]["ttl"] in ("Match found", "Song identified") and plain(s["end"]["note"]).startswith(NOCHECK)
-                      and s["end"]["notes"] == 1 and s["end"]["btn"] == "Try again" and not s["end"]["track"] and s["end"]["song"]
+                      and s["end"]["ttl"] in ("Match found", "Song identified") and plain(s["end"]["note"]).startswith(plain(s["end"]["rz"]))
+                      and s["end"]["notes"] == 1 and s["end"]["btn"] == s["end"]["rzb"] and not s["end"]["track"] and s["end"]["song"]
                       and not m["note_at"] and m["end"]["track"] and not m["end"]["notes"] and m["secs"] >= 57
                       and not s["errs"] and not m["errs"])
                 check("C2", "A version check that never moves ends on \"Couldn't check versions.\" with Try again at %s s (SCAN_STILL after "

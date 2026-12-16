@@ -35,6 +35,11 @@ Scenarios (fresh browser context each; the scan starts the way a share starts on
 usage:  /usr/bin/python3 test_busy_retry.py [--page crate.html] [--only Q1,Q2] [--expect-old]
 --expect-old runs Q1 and Q8 against a page WITHOUT the fix and passes when the busy card shows
 after one ask (the old behavior reproduced). exit 0 = all pass.
+
+ZERO ERRORS (Wednesday 16 December 2026): the busy card is gone. What used to end on it lands on the rescue card
+(Listen + Search, and Scan the link again on a link scan) after the page's own quiet asks (ZERO_SECS). This suite
+checks the busy layer UNDER those asks, so INIT pins ZERO_SECS to 0 before the page runs: the rescue card shows
+exactly when the busy card did, and "card" below means the rescue card. The quiet asks are test_zero_ui_page.py.
 """
 import argparse, asyncio, json, os, sys, time
 
@@ -62,6 +67,7 @@ FOUND_L = dict(FOUND, listen=True, platform="mic")
 
 INIT = r"""
 try{localStorage.setItem('addify-onboarded','1');}catch(e){}
+try{Object.defineProperty(window,'ZERO_SECS',{value:0,writable:false,configurable:false});}catch(e){}   // ZERO ERRORS: see the docstring
 (function(){
   function seen(){try{return JSON.parse(sessionStorage.getItem('t-cards')||'[]');}catch(e){return [];}}
   function note(s){var a=seen(); if(a[a.length-1]!==s){a.push(s); sessionStorage.setItem('t-cards',JSON.stringify(a));}}
@@ -69,7 +75,8 @@ try{localStorage.setItem('addify-onboarded','1');}catch(e){}
   document.addEventListener('DOMContentLoaded',function(){
     var r=document.getElementById('result'), t=document.getElementById('matchttl');
     var look=function(){var b=r&&r.querySelector('.note b');
-      if(b) note('card:'+b.textContent+'|title:'+(t?t.textContent:'')+'|body:'+((r.querySelector('.note')||{}).innerText||'').replace(/\s+/g,' ').slice(0,160));
+      if(b) note('card:'+b.textContent+'|rz:'+(r.querySelector('.bigq.rz')?1:0)+'|again:'+(r.querySelector('#retrybtn')?1:0)+
+        '|listen:'+(r.querySelector('#golisten')?1:0)+'|title:'+(t?t.textContent:'')+'|body:'+((r.querySelector('.note')||{}).innerText||'').replace(/\s+/g,' ').slice(0,160));
       var h=r&&r.querySelector('h2'); if(h&&h.textContent) note('song:'+h.textContent.trim().slice(0,60));};
     if(r) new MutationObserver(look).observe(r,{childList:true,subtree:true,characterData:true});
     new MutationObserver(function(){var n=document.getElementById('scannote');
@@ -172,8 +179,8 @@ async def wait_for(page, pred, secs):
     return await cards(page)
 
 
-def busy_cards(c):
-    return [x for x in c if x.startswith("card:Addify is busy")]
+def busy_cards(c):   # ZERO ERRORS: the rescue card stands where the busy card stood
+    return [x for x in c if x.startswith("card:") and "|rz:1" in x]
 
 
 def song(c):
@@ -254,15 +261,13 @@ async def amain(a):
                         "state_at_card": st}
             r = await run_case(pw, html, "Q2 busy every time", {"/base": [busy("shazam")]}, steps=steps)
             bc = busy_cards(r["cards"])
-            ok = (len(bc) >= 1 and r.get("asks_at_card") == 3
-                  and "Too many song lookups in the last minute." in bc[0]
-                  and "It clears up in about a minute." in bc[0]
+            ok = (len(bc) >= 1 and r.get("asks_at_card") == 3 and "|again:1" in bc[0]   # Listen shows only where the mic exists (not on http://busy.test)
                   and r.get("asks_after_try_again", 0) >= 4)
             res.append((r, ok))
         if want("Q3") and not a.expect_old:
             r = await run_case(pw, html, "Q3 per-user scan limit (unchanged)", {"/base": [busy("limit", 120)]})
-            ok = (any(x.startswith("card:Scan limit reached") for x in r["cards"])
-                  and r["hits"].get("/base") == 1 and not busy_cards(r["cards"]))
+            ok = (any("|rz:1" in x and "|listen:0" in x and "new scans in a short time" in x for x in r["cards"])
+                  and r["hits"].get("/base") == 1)   # ZERO ERRORS: the rescue card, Search only (the limit covers /listen too)
             res.append((r, ok))
         if want("Q4") and not a.expect_old:
             r1 = await run_case(pw, html, "Q4a free scans: busy x3", {"/base": [busy("shazam")]}, store=True)
@@ -285,8 +290,7 @@ async def amain(a):
                                steps=steps5)
             st = r["state"]
             ok = (bool(busy_cards(r["cards"])) and st["st"] == "locked" and not st["busy"]
-                  and not st["gob"] and not st["scan_shown"]
-                  and "Lots of scans at once right now." in busy_cards(r["cards"])[0])
+                  and not st["gob"] and not st["scan_shown"])
             res.append((r, ok))
         if want("Q9") and not a.expect_old:
             async def steps9(page, eng, ctx):
@@ -362,17 +366,15 @@ async def amain(a):
             res.append((r, ok))
         if want("Q13") and not a.expect_old:
             async def steps13(page, eng, ctx):
-                await wait_for(page, lambda c: bool(busy_cards(c)), 30)
+                c = await wait_for(page, lambda c: bool(busy_cards(c)), 30)
                 n_card = eng.hits.get("/listen", 0)
                 st = await state(page)
-                await page.click("#retrybtn")
-                await page.wait_for_timeout(1500)
-                return {"listen_at_card": n_card, "listen_after_try_again": eng.hits.get("/listen", 0),
-                        "state_at_card": st, "state_after_try_again": (await state(page))["st"]}
-            r = await run_case(pw, html, "Q13 listen: busy every time, Try again resends",
+                return {"listen_at_card": n_card, "state_at_card": st, "card": (busy_cards(c) or [""])[0]}
+            # ZERO ERRORS: the same recording is sent again by the page itself (test_zero_ui_page Z14); the listen rescue
+            # card records anew (Listen) or searches, so it has no Try again
+            r = await run_case(pw, html, "Q13 listen: busy every time, the listen rescue card",
                                {"/listen": [busy("shazam", 2)]}, steps=steps13, listen=True)
-            ok = (r.get("listen_at_card") == 3 and r.get("listen_after_try_again", 0) >= 4
-                  and r.get("state_after_try_again") != "idle")
+            ok = (r.get("listen_at_card") == 3 and "|again:0" in r.get("card", "") and "recording" in r.get("card", ""))
             res.append((r, ok))
         for qn, sw_from in (("Q14", 2), ("Q15", None)):
             if not want(qn) or a.expect_old:

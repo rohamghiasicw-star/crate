@@ -3,6 +3,9 @@ promise-ledger mock engine. No network, no live server: every outside request is
 
   P1  a 4xx with JSON from /base is a link problem (no Try again, no retry loop, not counted); a 5xx, an empty
       or non-JSON body stays "Couldn't reach Addify" with Try again; a 200 with no result still draws a card
+      ZERO ERRORS 2026-12-16: both are the rescue card now (Listen + Search). The link problem keeps the copy-again
+      line and has no Scan the link again; the 5xx kinds have Scan the link again. P1 sets ZERO_SECS=0 so the 5xx
+      kinds show it at once (the quiet asks before it are test_zero_ui_page.py).
   P2  trending rows: the plus is its own button (nothing interactive nested), 44 pt, "Add <song> to Finds", and it
       adds the song to Finds; the row still opens the song
   P3  contrast from rendered pixels, both themes: SCANNING, "Tap x to cancel", the "audio" badge, "plays"
@@ -137,42 +140,47 @@ async def main(html, only):
                     "7000000000000000065": (200, J, {"error": "pass ?url=<a tiktok or instagram link>"}),
                     "7000000000000000066": (200, J, {}),
                     "7000000000000000067": (429, J, {"error": "slow down"})})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")
+                RZC = "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText"
                 t0 = time.time()
                 await go(pg, CLIP % 60)
-                t = await until(pg, "(s)=>{var t=document.getElementById('result').innerText; return t.indexOf(s)>=0&&t;}", 20, BAD_TITLE)
+                t = await until(pg, RZC, 20)
                 hd = await pg.evaluate("()=>(document.getElementById('matchttl')||{}).textContent||''")
-                check("P1a", "A 400 {error} from /base shows 'That link didn't work' and the copy-again line, with no Try again and no 'Couldn't reach Addify'",
-                      bool(t) and BAD_LINE in t and "Try again" not in t and NOT_REACH not in t and "Back to home" in t, {"text": t, "header": hd})
-                check("P1b", "Its header says 'Link not readable'", hd == "Link not readable", hd)
+                rz = await pg.evaluate("()=>({again:!!document.getElementById('retrybtn'), listen:!!document.getElementById('golisten'), search:!!document.getElementById('gosearch'), title:RZ.title})")
+                check("P1a", "A 400 {error} from /base shows the rescue card (was 'That link didn't work') with the copy-again line, Listen and Search, no Scan the link again and no 'Couldn't reach Addify'",
+                      bool(t) and BAD_LINE in t and not rz["again"] and rz["listen"] and rz["search"] and NOT_REACH not in t and BAD_TITLE not in t, {"text": t, "header": hd, "rz": rz})
+                check("P1b", "Its header is the rescue title (was 'Link not readable')", hd == rz["title"], hd)
                 await pg.wait_for_timeout(2500)
                 n1 = bases(pg, t0)
                 note = await pg.evaluate(NOTE); used = await pg.evaluate(USED)
                 check("P1c", "The 400 was asked once (no quiet retry), the scan did not count, and the toast says why",
                       len(n1) == 1 and used in (None, "0") and "didn't count" in note and "No song found" not in note, {"bases": n1, "used": used, "note": note})
                 t1 = time.time()
-                await pg.evaluate("()=>document.getElementById('relinkbtn').click()"); await pg.wait_for_timeout(1500)
-                st = await pg.evaluate("()=>({state:document.getElementById('app').getAttribute('data-state'), focus:(document.activeElement||{}).id||'', box:document.getElementById('url').value})")
-                check("P1d", "'Back to home' lands on Home with the link box focused and empty, and asks /base nothing more",
-                      st["state"] == "idle" and st["focus"] == "url" and st["box"] == "" and not bases(pg, t1), {"st": st, "bases": bases(pg, t1)})
+                await pg.evaluate("()=>document.getElementById('back').click()"); await pg.wait_for_timeout(1500)
+                st = await pg.evaluate("()=>({state:document.getElementById('app').getAttribute('data-state'), box:document.getElementById('url').value})")
+                check("P1d", "The header's back chevron lands on Home with the link box empty (the rescue card has no 'Back to home' button), and asks /base nothing more",
+                      st["state"] == "idle" and st["box"] == "" and not bases(pg, t1), {"st": st, "bases": bases(pg, t1)})
                 await pg.evaluate("()=>{document.getElementById('url').blur(); goHome();}"); await pg.wait_for_timeout(300)
                 await go(pg, CLIP % 61)
-                t = await until(pg, "(s)=>{var t=document.getElementById('result').innerText; return t.indexOf(s)>=0&&t;}", 20, BAD_TITLE)
-                check("P1e", "A 403 with JSON is the same link-problem card", bool(t) and "Try again" not in t, t)
+                t = await until(pg, RZC, 20)
+                ag = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
+                check("P1e", "A 403 with JSON is the same link-problem rescue card", bool(t) and BAD_LINE in t and not ag, t)
                 await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(300)
                 for n, tag, what in ((62, "f", "A 500 with JSON"), (63, "g", "A 400 with an HTML body"), (64, "h", "A 404 with an empty body"),
                                      (67, "i", "A 429 with JSON (not now, not a bad link)")):
                     ts = time.time()
                     await go(pg, CLIP % n)
-                    t = await until(pg, "(s)=>{var t=document.getElementById('result').innerText; return t.indexOf(s)>=0&&t;}", 25, NOT_REACH)
-                    ok = bool(t) and "Try again" in t and BAD_TITLE not in t
+                    t = await until(pg, RZC, 25)
+                    ag = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
+                    ok = bool(t) and ag and BAD_LINE not in t and BAD_TITLE not in t
                     if ok and n == 62:
                         tr = time.time(); await pg.evaluate("()=>document.getElementById('retrybtn').click()"); await pg.wait_for_timeout(1500)
                         ok = len(bases(pg, tr)) >= 1
-                    check("P1" + tag, "%s stays 'Couldn't reach Addify' with Try again%s" % (what, " (and Try again asks again)" if n == 62 else ""), ok, t)
+                    check("P1" + tag, "%s ends on the rescue card with Scan the link again (was 'Couldn't reach Addify' with Try again)%s" % (what, " (and Scan the link again asks again)" if n == 62 else ""), ok, t)
                     await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(300)
-                for n, tag, want_txt in ((65, "j", "read that link"), (66, "k", "Couldn't get that clip")):
+                for n, tag, want_txt in ((65, "j", "the rescue card (a link problem)"), (66, "k", "the rescue card (no answer)")):
                     await go(pg, CLIP % n)
-                    t = await until(pg, "(s)=>{var t=document.getElementById('result').innerText; return t.indexOf(s)>=0&&t;}", 20, want_txt)
+                    t = await until(pg, RZC, 20)
                     h = await pg.evaluate("()=>document.getElementById('result').innerHTML.length")
                     check("P1" + tag, "GP-2 guard: a 200 with %s and no result field still draws a card (%r)" % ("an error" if n == 65 else "an empty object", want_txt), bool(t) and h > 0, t)
                     await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(300)

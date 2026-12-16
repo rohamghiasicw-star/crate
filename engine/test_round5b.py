@@ -93,8 +93,13 @@ FINAL = "()=>document.getElementById('app').getAttribute('data-state')==='locked
 TXT = "()=>(document.getElementById('result')||{}).innerText||''"
 ERR = "()=>{var e=document.getElementById('err'); return (!e||e.hidden)?'':e.textContent;}"
 DIAL = r"""()=>({v:Math.round(pgNow*10)/10, st:(document.querySelector('#dial .wv-st .on')||{}).textContent||'',
-  state:document.getElementById('app').getAttribute('data-state'), card:((document.getElementById('result')||{}).innerText||'').slice(0,160)})"""
+  state:document.getElementById('app').getAttribute('data-state'), card:((document.getElementById('result')||{}).innerText||'').slice(0,160),
+  rz:!!document.querySelector('#result .bigq.rz')})"""
+# ZERO ERRORS 2026-12-16: "Addify didn't answer just now" / "This scan took too long" / "You're offline" are gone. B1 and the
+# B5 stall cases set ZERO_SECS=0, so the rescue card (rz) shows exactly where those cards did; offline now holds on the
+# scan screen until the network is back. The quiet asks themselves are test_zero_ui_page.py.
 STALL = "Addify didn't answer just now"
+ENDED = lambda s: bool(s.get("rz"))
 def clip(n):
     return LG.CLIP % n
 def notclip(kind):
@@ -180,6 +185,7 @@ async def main(html, yml, only):
                     c = clip(40 + i); body = dict(ans, url=c)
                     ctx, pg = await page(routes={"/base?": answer(body), "/find?": answer(body),
                                                  "/edits": answer({"result": "none", "candidates": []})})
+                    await pg.evaluate("()=>{ZERO_SECS=0;}")
                     await go(pg, c)
                     states = []; t = time.time()
                     while time.time() - t < 20:   # every state the scan passes through, until it settles off the scan screen
@@ -313,15 +319,16 @@ async def main(html, yml, only):
                 async def static_case():
                     c = clip(62)
                     ctx, pg = await page(routes={"/base?": hold})
+                    await pg.evaluate("()=>{ZERO_SECS=0;}")
                     await go(pg, c)
-                    sm = await track(pg, 50, lambda s: STALL in plain(s["card"]))
-                    end = [s for s in sm if STALL in plain(s["card"])]
+                    sm = await track(pg, 50, ENDED)
+                    end = [s for s in sm if ENDED(s)]
                     base = await pg.evaluate("()=>window.__w.base"); rb = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
                     a3, a12, a26 = at(sm, 3), at(sm, 12), at(sm, 26)
                     ok = (bool(end) and 27 <= end[0]["t"] <= 40 and rb and base and base[-1]["how"] == "AbortError"
                           and a3.get("v", 0) > 0 and a12.get("v") == a26.get("v") and plain(a26.get("st")) == "Waiting for Addify…"
-                          and "This scan took too long" in end[0]["card"] and not pg.errs)
-                    check("B5-stall", "/progress answers the same thing and /base never answers: the dial holds ('Waiting for Addify'), and near 30 s the /base ask stops and the card says \"Addify didn't answer just now.\" with Try again",
+                          and not pg.errs)
+                    check("B5-stall", "/progress answers the same thing and /base never answers: the dial holds ('Waiting for Addify'), and near 30 s the /base ask stops (quiet asks off: the rescue card with Scan the link again, was \"Addify didn't answer just now.\")",
                           ok, {"end_at": end[0]["t"] if end else None, "base": base, "retry": rb, "3s": a3, "12s": a12, "26s": a26, "errs": pg.errs})
                     await close(ctx)
                 async def moving_cases():
@@ -329,12 +336,13 @@ async def main(html, yml, only):
                     (x1, p1), (x2, p2) = await asyncio.gather(
                         page(routes={"/base?": answer(dict(FOUND, url=c1), 45), "/progress": moving()}),
                         page(routes={"/base?": hold, "/progress": moving()}))
+                    await p1.evaluate("()=>{ZERO_SECS=0;}"); await p2.evaluate("()=>{ZERO_SECS=0;}")
                     await go(p1, c1); await go(p2, c2)
                     r1, r2 = await asyncio.gather(
                         track(p1, 70, lambda s: s["state"] == "locked" and "Card Song" in s["card"]),
-                        track(p2, 140, lambda s: STALL in plain(s["card"])))
-                    land = [s for s in r1 if "Card Song" in s["card"]]; cut1 = [s for s in r1 if STALL in plain(s["card"])]
-                    end2 = [s for s in r2 if STALL in plain(s["card"])]
+                        track(p2, 140, ENDED))
+                    land = [s for s in r1 if "Card Song" in s["card"]]; cut1 = [s for s in r1 if ENDED(s)]
+                    end2 = [s for s in r2 if ENDED(s)]
                     ok = (bool(land) and land[0]["t"] >= 43 and not cut1 and at(r1, 40).get("v", 0) > at(r1, 20).get("v", 0)
                           and bool(end2) and 115 <= end2[0]["t"] <= 130 and not p1.errs and not p2.errs)
                     check("B5-moving", "A scan whose /progress keeps moving is never cut: /base at 45 s lands the song; one that keeps moving and never answers ends at 120 s, not before",
@@ -343,10 +351,11 @@ async def main(html, yml, only):
                     await close(x1); await close(x2)
                 async def listen_case():
                     ctx, pg = await page(routes={"/listen": hold})
+                    await pg.evaluate("()=>{ZERO_SECS=0;}")
                     await pg.evaluate("()=>{sendListen(new Blob([new Uint8Array(9000)],{type:'audio/webm'}));}")
-                    sm = await track(pg, 140, lambda s: STALL in plain(s["card"]))
-                    end = [s for s in sm if STALL in plain(s["card"])]
-                    check("B5-listen", "A listen scan the engine answered once but never finishes ends at 120 s on \"Addify didn't answer just now.\" with Try again",
+                    sm = await track(pg, 140, ENDED)
+                    end = [s for s in sm if ENDED(s)]
+                    check("B5-listen", "A listen scan the engine answered once but never finishes ends its ask at 120 s (quiet asks off: the listen rescue card, was \"Addify didn't answer just now.\")",
                           bool(end) and 115 <= end[0]["t"] <= 130 and not pg.errs, {"end_at": end[0]["t"] if end else None, "last": sm[-1] if sm else None, "errs": pg.errs})
                     await close(ctx)
                 async def offline_case():
@@ -360,12 +369,12 @@ async def main(html, yml, only):
                     ctx, pg = await page(routes={"/health": maybe, "/base": maybe, "/progress": maybe, "/edits": maybe, "/vkey": maybe})
                     st["off"] = True; await ctx.set_offline(True)
                     await go(pg, clip(65))
-                    sm = await track(pg, 30, lambda s: "You're offline" in plain(s["card"]) or "Couldn't reach Addify" in plain(s["card"]))
-                    card = [s for s in sm if s["state"] == "locked"]
+                    sm = await track(pg, 30, lambda s: s["state"] != "scanning")
+                    card = [s for s in sm if s["state"] != "scanning"]
                     scan = [s for s in sm if s["state"] == "scanning"]
-                    ok = (bool(card) and scan and max(s["v"] for s in scan) <= 1 and any(plain(s["st"]).startswith("Waiting for") for s in scan if s["t"] >= 2.5)
-                          and not pg.errs)
-                    check("B5-offline", "Offline at the tap: the dial stays at 0 and says it is waiting (never 'Matching the fingerprint'), then the offline card",
+                    ok = (not card and scan and max(s["v"] for s in scan) <= 1 and any(plain(s["st"]).startswith("Waiting for") for s in scan if s["t"] >= 2.5)
+                          and plain(scan[-1]["st"]).startswith("Waiting for a connection") and not pg.errs)
+                    check("B5-offline", "Offline at the tap: the dial stays at 0 and says it is waiting (never 'Matching the fingerprint'), and the scan holds on 'Waiting for a connection' for 30 s (ZERO ERRORS: no offline card, it runs when the network is back)",
                           ok, {"samples": sm[:12], "errs": pg.errs})
                     await ctx.set_offline(False); await close(ctx)
                 await asyncio.gather(static_case(), moving_cases(), listen_case(), offline_case())
@@ -410,20 +419,22 @@ async def main(html, yml, only):
                     try: await route.fulfill(status=500, content_type="text/plain", body="Internal Server Error")
                     except Exception: pass
                 ctx, pg = await page(routes={"/edits": e500})
+                await pg.evaluate("()=>{ZERO_HUNT_SECS=0;}")   # ZERO ERRORS 2026-12-16: no quiet asks again, so the note shows when it did
                 await go(pg, c)
                 fin = await until(pg, FINAL, 25); await pg.wait_for_timeout(4500)
                 look = await pg.evaluate(r"""()=>{var r=document.getElementById('result'), b=document.getElementById('vcretry');
                   return {ttl:document.getElementById('matchttl').textContent, note:((r.querySelector('.vcheck')||{}).innerText||''),
-                    btn:b?b.textContent:'', btnH:b?b.getBoundingClientRect().height:0, song:(r.querySelector('.rtitle')||{}).textContent||''};}""")
+                    btn:b?b.textContent:'', btnH:b?b.getBoundingClientRect().height:0, song:(r.querySelector('.rtitle')||{}).textContent||'',
+                    rz:RZ.vnote, rzb:RZ.vbtn};}""")
                 t0 = time.time()
                 await pg.evaluate("()=>{var b=document.getElementById('vcretry'); if(b) b.click();}")
                 again = await until(pg, "()=>document.getElementById('app').getAttribute('data-state')==='scanning'", 5)
                 await pg.wait_for_timeout(1500)
                 pw = await pg.evaluate("()=>{var p=document.getElementById('paywall'); return !!p&&!p.hidden;}")
-                ok = (bool(fin) and look["ttl"] in ("Match found", "Song identified") and plain(look["note"]).startswith("Couldn't check versions.")
-                      and look["btn"] == "Try again" and look["btnH"] >= 44 and look["song"] and bool(again)
+                ok = (bool(fin) and look["ttl"] in ("Match found", "Song identified") and plain(look["note"]).startswith(plain(look["rz"]))
+                      and look["btn"] == look["rzb"] and look["btnH"] >= 44 and look["song"] and bool(again)
                       and len(asks(pg, "/base", t0)) >= 1 and not pw and not pg.errs)
-                check("B7", "/edits answers 500 before the budget: the card keeps its title (not 'Try again soon'), says \"Couldn't check versions.\" with a 44 pt Try again, which scans the link again with no paywall",
+                check("B7", "/edits answers 500 before the budget: the card keeps its title (not 'Try again soon'), says RZ.vnote (was \"Couldn't check versions.\") with a 44 pt RZ.vbtn, which scans the link again with no paywall",
                       ok, {"look": look, "rescan": bool(again), "base_asks": len(asks(pg, "/base", t0)), "paywall": pw, "errs": pg.errs})
                 await close(ctx)
         except Exception as e:

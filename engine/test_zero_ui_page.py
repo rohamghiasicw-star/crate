@@ -133,6 +133,16 @@ async def main(html, shots, only, real=None):
             fn.st = st
             return fn
 
+        def slowfirst(secs, inner):                 # the first answer comes late, so the dial is up when the asks start
+            st = {"n": 0}
+            async def fn(route):
+                st["n"] += 1
+                if st["n"] == 1:
+                    await asyncio.sleep(secs)
+                return await inner(route)
+            fn.st = inner.st
+            return fn
+
         RESCUE = "()=>!!document.querySelector('#result .bigq.rz')&&document.getElementById('app').getAttribute('data-state')==='locked'&&!busy"
         CARD = r"""()=>{var r=document.getElementById('result'), q=function(s){return !!r.querySelector(s);};
           return {state:document.getElementById('app').getAttribute('data-state'), title:(document.getElementById('matchttl')||{}).textContent||'',
@@ -169,9 +179,9 @@ async def main(html, shots, only, real=None):
 
         # ---------------- Z2-Z5: failures that never clear end on the rescue card ----------------
         cases = [
-            ("Z2", "error", CLIP % 2, seq((200, {"result": "error", "error": "upstream timed out"})), "z2-error-rescue.png"),
-            ("Z3", "busy (Shazam)", CLIP % 3, seq((200, {"result": "rate_limited", "busy": "shazam", "retry_after": 1,
-                                                         "error": "Addify is busy right now. Try again in a minute."})), "z3-rate-limited-busy-rescue.png"),
+            ("Z2", "error", CLIP % 2, slowfirst(4, seq((200, {"result": "error", "error": "upstream timed out"}))), "z2-error-rescue.png"),
+            ("Z3", "busy (Shazam)", CLIP % 3, slowfirst(4, seq((200, {"result": "rate_limited", "busy": "shazam", "retry_after": 1,
+                                                         "error": "Addify is busy right now. Try again in a minute."}))), "z3-rate-limited-busy-rescue.png"),
             ("Z4", "TikTok busy", CLIP % 4, seq((200, {"result": "rate_limited", "error": "tiktok rate limited"})), "z4-rate-limited-tiktok-rescue.png"),
             ("Z5", "engine down", CLIP % 5, seq((500, "<html>oops</html>"), "abort"), "z5-engine-down-rescue.png"),
         ]
@@ -184,12 +194,21 @@ async def main(html, shots, only, real=None):
                 t0 = time.time()
                 await go(pg, link)
                 hold = await until(pg, HOLD("Still on it|keeping your place|Waiting for Addify"), 12)
-                ok = await until(pg, RESCUE, 45)
+                await pg.wait_for_timeout(600)                   # the number's last eased step (300 ms) lands first
+                pct, ok = [], None
+                while time.time() - t0 < 45:                     # the dial number from the hold to the rescue card
+                    v = await pg.evaluate("()=>({rz:!!document.querySelector('#result .bigq.rz')&&!busy, p:(document.getElementById('dpct')||{}).textContent||''})")
+                    if v["rz"]: ok = True; break
+                    if v["p"].strip().isdigit(): pct.append(int(v["p"]))
+                    await pg.wait_for_timeout(200)
                 secs = round(time.time() - t0, 1)
                 c = await pg.evaluate(CARD)
                 await pg.screenshot(path=os.path.join(shots, shot))
-                check(cid + "a", what + ": held on the scan screen first, asked /base again (%d asks)" % route.st["n"],
-                      bool(hold) and route.st["n"] >= 3, {"hold": hold, "n": route.st["n"]})
+                check(cid + "a", what + ": held on the scan screen first, asked /base again (%d asks), the dial never climbs while it asks again (%s)"
+                      % (route.st["n"], "%s to %s" % (pct[0], pct[-1]) if pct else "no samples"),
+                      bool(hold) and route.st["n"] >= 3 and pct and all(b <= a for a, b in zip(pct, pct[1:]))
+                      and (real or cid not in ("Z2", "Z3") or pct[0] > 0), {"hold": hold, "n": route.st["n"], "pct": pct[:40]})
+                # (a real engine's /progress for a mocked clip never moves, so its dial holds at 0 from the start)
                 check(cid + "b", what + ": ends on the rescue card in %.1f s (Listen, Search, Scan the link again), no error words" % secs,
                       ok and c["listen"] and c["search"] and c["again"] and c["title"] == "One more way" and clean(c) and not c["busy"], c)
             finally:
@@ -204,7 +223,7 @@ async def main(html, shots, only, real=None):
             ("Z8", "engine field unreadable:gone", IGR % 8, {"result": "error", "unreadable": "gone", "error": "whatever the engine says"},
              200, "deleted or made private", "z8-unreadable-field-rescue.png"),
             ("Z9", "a 4xx link refusal (bad_link)", CLIP % 9, {"error": "pass ?url=<a tiktok or instagram link>"},
-             400, "private or region locked", "z9-bad-link-rescue.png"),
+             400, "Copy the link again", "z9-bad-link-rescue.png"),
         ]
         for cid, what, link, body, code, line, shot in cases:
             n = int(cid[1:])

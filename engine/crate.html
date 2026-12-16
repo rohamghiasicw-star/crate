@@ -3580,8 +3580,9 @@ function pgTick(){
   var now=pgClock(), v, why=pgWaitWhy();
   if(why!==pgWaitK){ pgWaitK=why; pgWaitAt=Date.now(); }
   pgWaitSay();
-  if(pgS&&!pgLock){ if(pgFrozen||why) pgS.t=now; else { v=dvStep(pgS,now); if(v>pgNow){ pgNow=v; pgPaint(); } } }
-  else if(!pgS&&!pgLock&&!pgFrozen&&!why&&pgNow<pgCap-0.4){ pgNow+=Math.max(0.25,(pgCap-pgNow)*0.09); pgPaint(); }  // listen mode: setProg's cap creep
+  // ZERO ERRORS 2026-12-16: the dial also holds through the quiet asks again (ZERO_HOLD), not only between them
+  if(pgS&&!pgLock){ if(pgFrozen||why||ZERO_HOLD) pgS.t=now; else { v=dvStep(pgS,now); if(v>pgNow){ pgNow=v; pgPaint(); } } }
+  else if(!pgS&&!pgLock&&!pgFrozen&&!ZERO_HOLD&&!why&&pgNow<pgCap-0.4){ pgNow+=Math.max(0.25,(pgCap-pgNow)*0.09); pgPaint(); }  // listen mode: setProg's cap creep
   // ROUND 5B (BAD-NETWORK-R4-6): the tracker's dial holds too while its /progress poll gets no answer at all
   // ROUND 5E (BAD-NETWORK-A-R5-01): and while the hunt itself is not moving (hgStill)
   if(hgS&&!hgS.fin){ if((progT!==null&&huntPollU&&Date.now()-NET_HEARD>PG_QUIET)||hgStill()) hgS.t=now;
@@ -4910,6 +4911,7 @@ function rzWhy(d){var u=String((d&&d.unreadable)||'');
 function rescueCard(d){
   var k=zeroKind(d)||'retry', lis=!curURL&&(!!LISTEN_BLOB||!!(d&&d.listen)), mic=micOK()&&k!=='limit', w=rzWhy(d), sub;
   if(lis) sub=esc(RZ.subListen);
+  else if(k==='unread'&&d&&d.bad_link&&!d.unreadable) sub='Copy the link again from TikTok or Instagram and paste it here.';   // the engine turned the link down (a 4xx)
   else if(k==='unread') sub=w==='age'?'This account hides its posts from some viewers. The mic can still hear it.'
     :w==='gone'?'This video was deleted or made private. If it still plays for you, the mic can hear it.'
     :w==='photo'?'Instagram only shares the song on photo posts with signed-in viewers. Play it out loud and the mic can hear it.'
@@ -7968,7 +7970,7 @@ function busyAgain(d,n,t0){
   var left=BUSY_QUIET_SECS-(Date.now()-t0)/1000; if(left<BUSY_QUIET_MIN) return -1;
   return Math.min(left,BUSY_QUIET_MAX,Math.max(BUSY_QUIET_MIN,+d.retry_after||20));}
 /* the busy card says how long the page waited (it only says "in the last minute" when that is true) */
-function busyDone(d,t0){return busyQuiet(d)?Object.assign({},d,{waited:(Date.now()-t0)/1000}):d;}
+function busyDone(d,t0){return busyQuiet(d)?Object.assign({},d,{waited:(Date.now()-t0)/1000}):d;}   // ZERO ERRORS: t0 = the first busy answer
 /* ROUND 3 (NETWORK-1): A SCAN NEVER WAITS ON A SILENT NETWORK. A slow /health is still "unknown", not "down" (BN-2),
    and /base keeps no timeout of its own (a real scan can take over a minute). But when nothing from the engine has
    answered (/health, any /progress poll, /base itself) LIVE_BOUND ms after the tap, the scan stops its ask and shows
@@ -8050,8 +8052,9 @@ function baseCall(u,tok){var n=0, t0=Date.now(), tap=SCAN_TAP||t0, last=null, cu
         if(late) d=prev;          // past the deadline the answer is the last busy one, whichever promise settled first
         if(tok!==scanTok||KIT_MOVED||cut) return d;
         if(d&&d.result&&d.result!=='engine_down'&&d.result!=='moved') engineHeard();
+        if(busyQuiet(d)&&!ask.fb) ask.fb=Date.now();   // ZERO ERRORS: the first busy answer starts the quiet window
         var w=busyAgain(d,n,t0);
-        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,t0); }
+        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,ask.fb||t0); }
         pgFreeze(true);           // REVIEWER RUNS 2 (CHAOS-1): the dial holds still; ROUND 3: through the next ask too
         last=d; n++; return netSleep(w*1000).then(function(){if(tok!==scanTok||cut) return d; return ask();});});}
     ask().then(end,function(){end(downResult());});});}
@@ -8104,13 +8107,21 @@ function zeroBase(u,tok){var first=true;
       first=false; return baseCall(u,tok);},
     function(){return tok===scanTok&&!leftScan&&!KIT_MOVED;});}
 /* listen mode: the same recording is sent again. Between its asks LISTEN_STOP stays set, so Back still ends the scan
-   and frees the page (goHome) */
+   and frees the page (goHome). A recording has no /progress stage, so a send that went out into a dead network is
+   only ended by SCAN_MAX once the network answers again; an ask after the first is stopped after ZERO_LISTEN_ASK ms
+   instead (a /listen answers in seconds) and sent once more. */
+var ZERO_LISTEN_ASK=45000;
 function zeroListen(blob,tok){var first=true, held=function(){};
   var alive=function(){return tok===scanTok&&!leftScan;};
   return zeroLoop(function(){
-      if(!first) LISTEN_T0=Date.now(); first=false;
+      var again=!first, late=false, tm=0;
+      if(again) LISTEN_T0=Date.now(); first=false;
       if(LISTEN_STOP===held) LISTEN_STOP=null;
-      return listenCall(blob,tok).then(function(d){ if(alive()&&!LISTEN_STOP) LISTEN_STOP=held; return d; });},
+      var p=listenCall(blob,tok);
+      if(again){ var stop=LISTEN_STOP; tm=setTimeout(function(){ if(LISTEN_STOP===stop&&stop){ late=true; stop(); } },ZERO_LISTEN_ASK); }
+      return p.then(function(d){ clearTimeout(tm);
+        if(late&&alive()) d=stallResult();       // stopped by the bound above: asked again, never an end
+        if(alive()&&!LISTEN_STOP) LISTEN_STOP=held; return d; });},
     alive).then(function(d){ if(LISTEN_STOP===held) LISTEN_STOP=null; return d; });}
 /* the version check asks again quietly too. A hunt that came back with no answer (its stream and the /edits fallback
    failed, the engine was down, restarting or busy) is asked again through /edits with this scan's id (the engine
@@ -9259,8 +9270,9 @@ function listenCall(blob,tok){var n=0, t0=Date.now(), last=null, cut=false, stop
         if(cut) return d;         // ROUND 4: the bound already ended this scan
         if(tok===scanTok&&d&&d.result&&d.result!=='engine_down') engineHeard();   // ROUND 4: the engine answered
         if(tok!==scanTok||leftScan) return d;
+        if(busyQuiet(d)&&!ask.fb) ask.fb=Date.now();   // ZERO ERRORS: the first busy answer starts the quiet window
         var w=busyAgain(d,n,t0);
-        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,t0); }
+        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,ask.fb||t0); }
         pgFreeze(true);           // REVIEWER RUNS 2 (CHAOS-1); ROUND 3: held through the next ask too
         last=d; n++; return netSleep(w*1000).then(function(){if(!(tok===scanTok&&!leftScan)||cut) return d; return ask();});});}
     ask().then(end,function(){end(downResult());});});}

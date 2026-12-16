@@ -37,6 +37,8 @@ promise-ledger mock engine. No network, no live server: every outside request is
 
 Usage: python engine/test_round5c.py [--file engine/crate.html] [--yml .github/workflows/page-tests.yml] [--only 1,28]
        PW_BROWSER=chromium to use Chromium instead of WebKit (WebKit is the iOS engine).
+  ZERO ERRORS 2026-12-16: C6 (busy) and C28 (dead engine, silent network) set ZERO_SECS=0, so the rescue card shows
+  exactly where the busy and "didn't answer" cards did; the quiet asks after them are test_zero_ui_page.py.
 """
 import argparse, asyncio, base64, hashlib, json, os, re, struct, sys, time
 from urllib.parse import quote
@@ -421,9 +423,12 @@ async def main(html, yml, only):
                 await pg.reload(wait_until="load"); await pg.wait_for_timeout(900)
                 res["paywall"] = {"pw": pw, "un": await pg.evaluate(UN), "errs": pg.errs}; await close(ctx)
                 busy = {"result": "rate_limited", "busy": "shazam", "retry_after": 1, "quiet": False}
-                ctx, pg = await page(init=seed(u1, 2), routes={"/base?": answer(busy)}); await retry(pg)
+                ctx, pg = await page(init=seed(u1, 2), routes={"/base?": answer(busy)})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")   # ZERO ERRORS 2026-12-16: the rescue card where the busy card was
+                await retry(pg)
                 await until(pg, "()=>!busy&&document.getElementById('app').getAttribute('data-state')==='locked'", 20); await pg.wait_for_timeout(500)
-                res["busy"] = {"un": await pg.evaluate(UN), "card": (await pg.evaluate("()=>document.getElementById('result').innerText"))[:120], "errs": pg.errs}
+                res["busy"] = {"un": await pg.evaluate(UN), "card": (await pg.evaluate("()=>document.getElementById('result').innerText"))[:120],
+                               "rescue": await pg.evaluate("()=>!!document.querySelector('#result .bigq.rz')"), "errs": pg.errs}
                 await close(ctx)
                 ctx, pg = await page(init=seed(u1, 2), routes={"/base?": hold}); await retry(pg); await pg.wait_for_timeout(1200)
                 await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(500)
@@ -436,7 +441,7 @@ async def main(html, yml, only):
                 ctx, pg = await page(init=seed(u5, 2)); await retry(pg)
                 await until(pg, "()=>!busy&&document.getElementById('app').getAttribute('data-state')==='locked'", 20); await pg.wait_for_timeout(500)
                 res["nomatch"] = {"un": await pg.evaluate(UN), "errs": pg.errs}; await close(ctx)
-                ok = (res["paywall"]["pw"] and res["paywall"]["un"] == [u1] and res["busy"]["un"] == [u1] and "busy" in res["busy"]["card"].lower()
+                ok = (res["paywall"]["pw"] and res["paywall"]["un"] == [u1] and res["busy"]["un"] == [u1] and res["busy"]["rescue"]
                       and res["back"]["un"] == [u1] and res["found"]["un"] == [] and res["found"]["finds"] >= 1 and res["nomatch"]["un"] == [u5]
                       and not any(v["errs"] for v in res.values()))
                 check("C6", "Retry keeps the 'Not matched yet' row on the paywall, a busy engine and Back; found and in Finds removes it; "
@@ -686,19 +691,19 @@ async def main(html, yml, only):
                         try: await route.fulfill(status=200, content_type="application/json", body=json.dumps({"pct": 20, "label": "Reading the clip"}))
                         except Exception: pass
                     ctx, pg = await page(init=CLOCK + scans(1), routes={"/base?": hold, "/progress": prog})
-                    await pg.evaluate("()=>{SCAN_STILL=8000;}")
+                    await pg.evaluate("()=>{SCAN_STILL=8000; ZERO_SECS=0;}")   # ZERO ERRORS: the rescue card at the cut
                     await go(pg, clip(56)); await pg.wait_for_timeout(3000)
                     st["dead"] = True
                     await away(pg, 60, "events"); t_back = time.time()
-                    end = await until(pg, "()=>/didn.t answer just now/.test(document.getElementById('result').innerText)", 25)
+                    end = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')", 25)
                     out["dead"] = {"ended": bool(end), "at": round(time.time() - t_back, 1), "errs": pg.errs}
                     await close(ctx)
                     # nothing answered at all before the hide: 'Couldn't reach Addify' LIVE_BOUND after the return
                     ctx, pg = await page(init=CLOCK + scans(1), routes={"/base?": hold, "/progress": hold, "/health": hold})
-                    await pg.evaluate("()=>{LIVE_BOUND=6000;}")
+                    await pg.evaluate("()=>{LIVE_BOUND=6000; ZERO_SECS=0;}")
                     await go(pg, clip(57)); await pg.wait_for_timeout(4500)
                     await away(pg, 60, "events"); t_back = time.time()
-                    end = await until(pg, "()=>/reach Addify|didn.t answer/i.test(document.getElementById('result').innerText)", 25)
+                    end = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')", 25)
                     out["silent-net"] = {"ended": bool(end), "at": round(time.time() - t_back, 1),
                                          "card": (await pg.evaluate("()=>document.getElementById('result').innerText"))[:100], "errs": pg.errs}
                     await close(ctx)
