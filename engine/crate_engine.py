@@ -634,6 +634,21 @@ EXTRA_LANE_DL = 6               # appended downloads for the posted-rival / mash
 POSTED_EXACT = _speed_flag("CRATE_POSTED_EXACT", True)   # gated 2026-09-30: docfix/posted/POSTED.md, #30 x2 + reg x2 + 13 posted-rival clips ON vs OFF
 POSTED_EXACT_MIN = 3
 POSTED_EXACT_SKEW = 0.01
+# CRATE_POSTED_HOLD (xfix 2026-12-16, reel DfXu3B2skGM). The as-posted read named Tom Odell "When I
+# Close My Eyes" on 6 windows (0-42 s) at |timeskew| <= 0.0004, one continuous place in the track
+# (track offset minus window offset 124.65 s on all six), and the clip verifies against the official
+# upload at that place: core 1.000, raw fp 0.969, speed 1.000. The vote still crowned "Melo de Maverick
+# (Reggae Remix)", heard only on window 0 at the 1.12/1.15 counter-speeds, because the vote counts
+# RATES on that one window and the posted read had one rate there. The card said "slowed ~0.90x" on a
+# clip that plays the original as posted. Now: when POSTED_HOLD_N or more as-posted windows agree
+# exactly (_posted_agree, the same test as POSTED_EXACT) and the rival was heard on fewer separate
+# windows, no comment named the rival, and the posted read is not junk, the as-posted song keeps the
+# name. Live 2026-12-09..16: posted_rival rows with exact n >= 5 = this reel only (n 3 on three others).
+POSTED_HOLD = _speed_flag("CRATE_POSTED_HOLD", True)
+try:
+    POSTED_HOLD_N = max(3, int(os.environ.get("CRATE_POSTED_HOLD_N") or 5))
+except ValueError:
+    POSTED_HOLD_N = 5
 TEMPO_KEPT = _speed_flag("CRATE_TEMPO_KEPT", True)   # gated 2026-09-30: docfix/posted/POSTED.md, #17 x2 + reg x2 + no_match 44/45 ON vs OFF
 # CRATE_YT_WALL (K30 dontlike, 2026-09-30; live 16:43-17:10, default OFF again: see the flag line). YouTube bot-walls this Mac:
 # live /tmp/tlog.jsonl holds 643 failed YouTube candidate downloads against 5 good ones, the last
@@ -4775,6 +4790,41 @@ def _posted_agree(posted_hit, raw):
         return None
 
 
+def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
+    """CRATE_POSTED_HOLD (see the flag). `raw` = every as-posted window's hit carrying the posted
+    key, `rival_hits` = the hits the vote keyed to the rival, `scan_raw` = every window's 1.0x
+    hit (a rival heard as posted on other windows counts those too). -> a dict for the tlog
+    when the posted read keeps the name, else None. Pure: no probes, no network."""
+    if not (POSTED_HOLD and posted_hit and rival_hits) or _junk_id(posted_hit):
+        return None
+    ag = _posted_agree(posted_hit, raw)
+    if not ag or ag["n"] < POSTED_HOLD_N:
+        return None
+    pk = _vk(posted_hit.get("title"))
+    rk = _vk(rival_hits[0].get("title"))
+    if not pk or not rk or pk == rk:
+        return None
+    if _TEMPO_WORDS.search(_ascii_fold("%s %s" % (posted_hit.get("title"),
+                                                   rival_hits[0].get("title")))):
+        return None                       # a tempo word = the re-upload case ("LV Sandals" vs
+                                          # "Softcore (Sped Up)"): the counter-speed song names it
+    if hw and _hint_support(rk, hw)[0] > _hint_support(pk, hw)[0]:
+        return None                       # a comment named the rival: the crowd decided it
+    offs = set()
+    for h in list(rival_hits) + [x for x in (scan_raw or [])
+                                 if x and _vk(x.get("title"), [rk]) == rk]:
+        o = h.get("offset", h.get("at"))
+        if o is not None:
+            try:
+                offs.add(round(float(o), 2))
+            except (TypeError, ValueError):
+                pass
+    if len(offs) >= ag["n"]:
+        return None                       # the rival holds as many windows: the vote decides
+    return {"n": ag["n"], "m0": ag["m0"], "rival_windows": len(offs),
+            "rival_rates": len({round(float(h.get("rate", 1.0)), 3) for h in rival_hits})}
+
+
 def _norm_name(s):
     return re.sub(r"[^a-z0-9]", "", _ascii_fold(s or "").lower())
 
@@ -5959,6 +6009,16 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             # this code appearing to handle that exact case. Compare rivals explicitly.
             rivals = [k for k in groups if k != posted]
             best = max(rivals, key=_key) if rivals else posted
+            if best != posted and _key(best) >= key_posted:
+                # CRATE_POSTED_HOLD: an exact multi-window as-posted read keeps the name
+                try:
+                    _hold = _posted_hold(hits[0], _posted_raw, groups.get(best), hw, res)
+                except Exception:
+                    _hold = None             # never fatal: the vote runs as before
+                if _hold:
+                    tlog("posted_hold", 0.0, posted=(hits[0].get("title") or "")[:80],
+                         rival=((groups.get(best) or [{}])[0].get("title") or "")[:80], **_hold)
+                    best = posted
             if best != posted and _key(best) > key_posted:
                 win = dict(_consensus_id(groups[best], hints) or groups[best][0])
                 win["at"] = off0
