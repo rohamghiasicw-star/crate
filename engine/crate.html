@@ -9573,6 +9573,7 @@ function pinNote(plat){try{if(localStorage.getItem('addify-pin-shown')) return; 
   if(plat==='tiktok') ONB_TAB='tt'; else if(plat==='instagram') ONB_TAB='ig';
   if(pinHomeFree()) pinShow();}catch(e){}}
 function pinHomeFree(){if(document.getElementById('app').getAttribute('data-state')!=='idle'||onbOpen()) return false;
+  if(urlEl&&(urlEl.value||document.activeElement===urlEl)) return false;   // never over someone typing or pasting the next link
   var ids=['paywall','player','ipl']; for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]); if(el&&!el.hidden) return false;}
   return !(PW_DUE&&outOfScans());}
 /* ANDROID 2026-12-12: the pin steps (Share, More, Edit, drag Addify to the front) are the iOS share sheet's; Android's

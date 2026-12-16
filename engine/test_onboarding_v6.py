@@ -186,6 +186,11 @@ async def main():
             await pg.wait_for_timeout(600)
             s = await st(pg); await pg.screenshot(path=OUT + "/8-pin-after-early-back.png")
             check("F5", "Back while the edit hunt still runs: the pin card opens on Home when the hunt ends (it waited for a second scan)", hunting and (not early["open"]) and s["open"] and s["mode"] == "pin" and s["state"] == "idle", [hunting, early, s])
+            await pg.click("#ob-pinok"); await pg.wait_for_timeout(500)
+            await pg.evaluate("()=>{localStorage.removeItem('addify-pin-shown'); var u=document.getElementById('url'); u.focus(); u.value='https://www.tiktok.com/@a/video/1'; pinNote('tiktok');}")
+            await pg.wait_for_timeout(900); typing = await st(pg)
+            await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(900); later = await st(pg)
+            check("F5b", "The pin card never pops over someone typing a link on Home; it waits for the next time Home is reached", (not typing["open"]) and later["open"] and later["mode"] == "pin", [typing, later])
             check("E3", "No page errors in the early-Back walk", not pg.errs, pg.errs)
             await ctx.close()
 
