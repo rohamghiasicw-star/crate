@@ -12305,6 +12305,7 @@ class _HeadSink(object):
 
 class H(BaseHTTPRequestHandler):
     def _send(self, code, obj):
+        self._sent_obj = obj if isinstance(obj, dict) else None   # ZERO ERRORS: what the limiter settles on
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -12967,13 +12968,16 @@ class H(BaseHTTPRequestHandler):
             _ph = (P.bind((q.get("kit") or [""])[0]) if (u.path in ("/base", "/find") or (
                 P.HUNT and u.path in ("/edits", "/edits/stream"))) else None)
             _tok = FS.PHONE.set(_ph) if _ph is not None else None
+            self._sent_obj = None           # ZERO ERRORS: a kept-alive connection's last answer is not this one
             try:
                 return self._scan_gated(u.path, link, q, _ph)
             finally:
                 if _ph is not None:
                     FS.PHONE.reset(_tok)
                     P.release(_ph)          # waiting polls get 410 and the page stops asking
-                RL.settle(_tk, None)        # APPLYALL 2026-09-29: no-op unless the limiter admitted it
+                # APPLYALL 2026-09-29: no-op unless the limiter admitted it. ZERO ERRORS 2026-12-16: settled on the
+                # answer this request sent (it was None, so the gated path never refunded a join, a busy or an error)
+                RL.settle(_tk, getattr(self, "_sent_obj", None))
         # /edits/stream is /edits with the answers pushed out as they verify. /edits
         # itself is untouched and stays the fallback for any client that can't stream.
         if u.path == "/edits/stream":
@@ -13022,6 +13026,7 @@ class H(BaseHTTPRequestHandler):
 
     def _send_busy(self, path, key, why, body=None):
         body = body if body is not None else _busy_result(key, why)   # one busy row per answer
+        self._sent_obj = body if isinstance(body, dict) else None       # ZERO ERRORS: the limiter refunds a busy
         if path == "/edits/stream":
             # the page resolves a stream on its `done` event and renders what it carries
             try:

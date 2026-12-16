@@ -227,13 +227,18 @@ async def main(html, yml, only):
             sects:[].map.call(r.querySelectorAll('.sect'),function(x){return x.textContent;}),
             orig:/The original release/.test(r.innerText), closest:/The closest version we found/i.test(r.innerText),
             dial:typeof hgS!=='undefined'&&!!hgS&&!hgS.fin,
-            state:document.getElementById('app').getAttribute('data-state')};}"""
+            state:document.getElementById('app').getAttribute('data-state'),
+            rz:(typeof RZ!=='undefined')?RZ.vnote:"Couldn't check versions.", rzb:(typeof RZ!=='undefined')?RZ.vbtn:'Try again'};}"""
+        # ZERO ERRORS 2026-12-16: the note and its button carry Roham's words (RZ.vnote / RZ.vbtn), and E29 sets
+        # ZERO_HUNT_SECS=0 so the note shows when it did (the quiet asks again are test_zero_ui_page.py Z15)
+        Z0 = "()=>{ZERO_HUNT_SECS=0;}"
         def note_ok(z):
-            return (z["ttl"] in ("Match found", "Song identified") and plain(z["note"]).startswith(NOCHECK) and z["notes"] == 1
-                    and z["btn"] == "Try again" and z["btnH"] >= 44 and z["song"] and not z["track"] and not z["orig"] and not z["closest"]
+            return (z["ttl"] in ("Match found", "Song identified") and plain(z["note"]).startswith(plain(z["rz"])) and z["notes"] == 1
+                    and z["btn"] == z["rzb"] and z["btnH"] >= 44 and z["song"] and not z["track"] and not z["orig"] and not z["closest"]
                     and not z["dial"])   # the tracker's dial goes with the tracker
         async def e29_fail(tag, c, routes, wait, what, rescan_ok=True):
             ctx, pg = await page(routes=routes)
+            await pg.evaluate(Z0)
             await go(pg, c); t0 = time.time()
             await until(pg, FINAL, 25)
             z = await until(pg, "()=>!!document.querySelector('#result .vcheck')", wait)
@@ -282,6 +287,7 @@ async def main(html, yml, only):
                 return await route.continue_()
             pg_box = []
             ctx, pg = await page(routes={"/base?": base, "/edits": edits})
+            await pg.evaluate(Z0)
             pg_box.append(pg)
             await go(pg, c); t0 = time.time()
             await until(pg, FINAL, 25)
@@ -298,6 +304,7 @@ async def main(html, yml, only):
         async def e29_hang():
             c = clip(83)
             ctx, pg = await page(routes={"/base?": answer(hunting(c)), "/progress": answer(DONE_P), "/edits": hold})
+            await pg.evaluate(Z0)
             await go(pg, c); t0 = time.time()
             await until(pg, FINAL, 25)
             await pg.wait_for_timeout(20000); mid = await pg.evaluate(LOOK29)   # ROUND 6C: the bound is SCAN_STILL after the last move

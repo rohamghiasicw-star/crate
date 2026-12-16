@@ -258,8 +258,9 @@ async def main(html, yml, only):
                 faded = await pg.evaluate(NOTE)                                  # (a) after its fade (3.5 s on, a second to go)
                 await pg.evaluate("()=>document.getElementById('back').click()"); await pg.wait_for_timeout(500)
                 down["on"] = True
-                await go(pg, CLIP % 7)                                           # (b) the network is down
-                card = await until(pg, HAS, 30, NOT_REACH)
+                await pg.evaluate("()=>{ZERO_SECS=4; ZERO_STEPS=[1];}")         # ZERO ERRORS 2026-12-16: a short quiet window
+                await go(pg, CLIP % 7)                                           # (b) the network is down: the rescue card
+                card = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 40)
                 on_err = await pg.evaluate(NOTE)
                 down["on"] = False
                 await pg.evaluate("()=>document.getElementById('back').click()"); await pg.wait_for_timeout(500)
@@ -274,7 +275,7 @@ async def main(html, yml, only):
                 again = await pg.evaluate(NOTE)
                 await close(ctx)
                 ok = bool(t_on) and not stale(faded) and bool(card) and not stale(on_err) and "No song found" not in again.get("text", "")
-                check("C12", "The hidden 'scans left' status: empty after its toast fades, empty on a 'Couldn't reach Addify' card after a "
+                check("C12", "The hidden 'scans left' status: empty after its toast fades, empty on the rescue card (was 'Couldn't reach Addify') after a "
                              "no-match, and never 'No song found' over a found card",
                       ok, {"toast": t_on, "after_fade": faded, "net_card": bool(card), "on_net_card": on_err, "found_again": again})
         except Exception as e:

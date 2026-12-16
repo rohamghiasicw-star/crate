@@ -35,6 +35,10 @@ usage:
 --expect-old runs every scenario against the page WITHOUT the fix and passes when scenario A FAILS
 there (the rescan goes to /base), which proves the fix is what makes A pass.
 exit 0 = all pass (or, with --expect-old, A failed as expected); 1 = not; 2 = harness error.
+
+ZERO ERRORS (Wednesday 16 December 2026): a failed or busy version check is asked again quietly for ZERO_HUNT_SECS
+(60 s) before it settles. E checks what the phone keeps once it settles, so INIT pins ZERO_HUNT_SECS to 0 (it settles
+when it did); the asks again are test_zero_ui_page.py Z15.
 """
 import argparse, asyncio, hashlib, json, math, os, subprocess, sys, time
 from urllib.parse import urlparse, parse_qs
@@ -123,6 +127,7 @@ def plan_hunt(final, hold=1.5, stream="done"):
 
 INIT = r"""
 try{localStorage.setItem('addify-onboarded','1');}catch(e){}
+try{Object.defineProperty(window,'ZERO_HUNT_SECS',{value:0,writable:false,configurable:false});}catch(e){}   // ZERO ERRORS: see the docstring
 window.ADDIFY_NATIVE=window.ADDIFY_NATIVE||{platform:'ios',version:'softreplay',share:true};
 window.webkit=window.webkit||{messageHandlers:{addify:{postMessage:function(){}}}};
 """

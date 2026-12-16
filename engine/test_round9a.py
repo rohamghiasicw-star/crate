@@ -21,6 +21,8 @@ every outside request is stubbed.
   N1  BAD-NETWORK-R9-01  "1 scan queued" is gone. The online cards ("Couldn't reach Addify", "This scan took too long")
                      say "We kept your scan" with no chip; the offline card's chip says "Runs when you’re back online",
                      and the network coming back while it is up runs the scan by itself
+                     ZERO ERRORS 2026-12-16: the online cards are the rescue card (Scan the link again, no chip), and
+                     offline holds on the scan screen with no card and runs when the network is back
   RY  page-tests.yml runs this suite on WebKit and Chromium
 
 Usage: python engine/test_round9a.py [--file engine/crate.html] [--yml .github/workflows/page-tests.yml] [--only 1,3]
@@ -411,9 +413,12 @@ async def main(html, yml, only):
                 # the online "Couldn't reach Addify" card: the engine answers 500 to the scan, the phone is online
                 async def e500(route):
                     return await route.fulfill(status=500, content_type="text/html", body="<html>500</html>")
+                # ZERO ERRORS 2026-12-16: the online cards are the rescue card (ZERO_SECS=0: it shows where the old card did),
+                # and offline holds on the scan screen ("Waiting for a connection") and runs when the network is back
                 ctx, pg = await page(routes={"/base": e500, "/find": e500})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")
                 await go(pg, clip(41))
-                card = await until(pg, HAS, 70, "Couldn't reach Addify")
+                card = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy", 70)
                 res["reach"] = {"text": await pg.evaluate(TXT), "card": bool(card), "errs": pg.errs}
                 # the stalled card and both online cards drawn again by the page itself, with the scan kept (curURL)
                 res["stalled"] = {"text": await pg.evaluate("()=>{renderResult({result:'engine_down',stalled:true},false); return document.getElementById('result').innerText;}")}
@@ -429,8 +434,9 @@ async def main(html, yml, only):
                 ctx, pg = await page(routes=rts)
                 await pg.ctx.set_offline(True)
                 await go(pg, clip(42))
-                card = await until(pg, HAS, 40, "You're offline")
-                res["offline"] = {"text": await pg.evaluate(TXT), "card": bool(card)}
+                held = await until(pg, "()=>{var s=document.querySelector('#dial .wv-st .on'); return document.getElementById('app').getAttribute('data-state')==='scanning'&&!!s&&/connection/.test(s.textContent);}", 40)
+                await pg.wait_for_timeout(3000)
+                res["offline"] = {"text": await pg.evaluate(TXT), "held": bool(held), "state": await pg.evaluate("()=>document.getElementById('app').getAttribute('data-state')")}
                 st["down"] = False
                 await pg.ctx.set_offline(False); await pg.wait_for_timeout(300)
                 auto = await until(pg, FINAL, 6)
@@ -442,15 +448,13 @@ async def main(html, yml, only):
                 await close(ctx)
                 KEPT = "We kept your scan."
                 RUNS = "Runs when you’re back online"
-                online_ok = lambda t: KEPT in t and "Tap Try again." in t and "queued" not in t and RUNS not in t
+                online_ok = lambda t: "Scan the link again" in t and "queued" not in t and RUNS not in t and "Couldn't reach" not in t and "took too long" not in t
                 ok = (res["reach"]["card"] and online_ok(res["reach"]["text"]) and not res["reach"]["errs"]
-                      and "This scan took too long" in res["stalled"]["text"] and online_ok(res["stalled"]["text"])
-                      and "Couldn't reach Addify" in res["reach2"]["text"] and online_ok(res["reach2"]["text"])
-                      and res["offline"]["card"] and RUNS in res["offline"]["text"] and "queued" not in res["offline"]["text"]
-                      and KEPT in res["offline"]["text"] and res["offline"]["ran"] and res["offline"]["title"] == "Blow | Remix"
-                      and not res["offline"]["errs"])
-                check("N1", "No '1 scan queued': 'Couldn't reach Addify' and 'This scan took too long' say 'We kept your scan. Tap Try again.' "
-                            "with no chip; the offline card's chip says 'Runs when you’re back online', and the network coming back runs it", ok, res)
+                      and online_ok(res["stalled"]["text"]) and online_ok(res["reach2"]["text"])
+                      and res["offline"]["held"] and res["offline"]["state"] == "scanning" and "queued" not in res["offline"]["text"]
+                      and res["offline"]["ran"] and res["offline"]["title"] == "Blow | Remix" and not res["offline"]["errs"])
+                check("N1", "No '1 scan queued': the online failures (a 500, a stalled scan, no answer) end on the rescue card with Scan the link again and "
+                            "no chip; offline holds on the scan screen with no card, and the network coming back runs it (ZERO ERRORS)", ok, res)
         except Exception as e:
             check("N1", "section finished", False, "%s: %s" % (type(e).__name__, str(e)[:300]))
 

@@ -238,10 +238,12 @@ async def main(html, only):
                 await ctx.close()
                 async def dead_health(route): await route.abort("failed")
                 ctx, pg = await page(routes={"/health": dead_health})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")   # ZERO ERRORS: the rescue card where 'Couldn't reach Addify' was
                 n0 = time.time(); await go(pg, CLIP % 2)
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return t.indexOf(\"Couldn't reach Addify\")>=0&&t;}", 25)
-                check("R2-2b", "A /health that fails outright still ends on 'Couldn't reach Addify' with Try again, no /base",
-                      bool(t) and "Try again" in t and not scans(pg, n0), {"text": t, "asks": scans(pg, n0)})
+                t = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 25)
+                ag = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
+                check("R2-2b", "A /health that fails outright still ends (the rescue card with Scan the link again, was 'Couldn't reach Addify'), no /base",
+                      bool(t) and ag and not scans(pg, n0), {"text": t, "asks": scans(pg, n0)})
                 check("R2-2c", "No page errors in the health checks", not pg.errs, pg.errs); await ctx.close()
 
         except Exception as e:
@@ -315,30 +317,32 @@ async def main(html, only):
                     "7000000000000000052": {"result": "error", "error": "HTTPSConnectionPool(host='www.tikwm.com', port=443): Read timed out. (read timeout=15)"},
                     "7000000000000000053": {"result": "error", "error": "tiktok video is unavailable (deleted or private)"}})
                 NOTE = "()=>(document.getElementById('scannote')||{}).textContent||''"
+                AG = "()=>!!document.getElementById('retrybtn')"
+                await pg.evaluate("()=>{ZERO_SECS=0;}")   # ZERO ERRORS 2026-12-16: the rescue card where each old card was
                 await go(pg, CLIP % 50)
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return t.indexOf(\"Couldn't reach Addify\")>=0&&t;}", 20)
-                check("R2-4a", "A 500 with JSON and no result field is 'Couldn't reach Addify' with Try again",
-                      bool(t) and "Try again" in t and "read that link" not in (t or ""), t)
+                t = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 20)
+                check("R2-4a", "A 500 with JSON and no result field ends on the rescue card with Scan the link again (was 'Couldn't reach Addify')",
+                      bool(t) and await pg.evaluate(AG) and "read that link" not in (t or ""), t)
                 await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(400)
                 # polish 3 (item 1): a 4xx with JSON is the engine turning the link down, so it is a link problem with no
                 # Try again (asking again got the same 400). It was "Couldn't reach Addify" here; test_polish3 P1 has the rest.
                 await go(pg, CLIP % 51)
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return t.indexOf(\"That link didn't work\")>=0&&t;}", 20)
-                check("R2-4b", "A 400 with JSON and no result field is 'That link didn't work', no Try again (polish 3)",
-                      bool(t) and "Try again" not in t and NOT_REACH not in (t or ""), t)
+                t = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 20)
+                check("R2-4b", "A 400 with JSON and no result field is a link problem: the rescue card with the copy-again line, no Scan the link again (polish 3)",
+                      bool(t) and "Copy the link again" in t and not await pg.evaluate(AG) and NOT_REACH not in (t or ""), t)
                 await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(400)
                 await go(pg, CLIP % 52)
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return t.indexOf('fetch that clip')>=0&&t;}", 15)
+                t = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 15)
                 note = await pg.evaluate(NOTE); body = await pg.evaluate("()=>document.body.innerText")
-                check("R2-4c", "An upstream timeout says 'Addify couldn't fetch that clip just now.' with Try again, never the raw error",
-                      bool(t) and "Try again" in t and "HTTPSConnectionPool" not in body and "tikwm" not in body, {"text": t, "note": note})
+                check("R2-4c", "An upstream timeout ends on the rescue card with Scan the link again (was 'Addify couldn't fetch that clip just now.'), never the raw error",
+                      bool(t) and await pg.evaluate(AG) and "HTTPSConnectionPool" not in body and "tikwm" not in body, {"text": t, "note": note})
                 check("R2-4d", "Its toast does not say 'No song found'", "No song found" not in note and "didn't count" in note, note)
                 await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(400)
                 await go(pg, CLIP % 53)
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return t.indexOf(\"Couldn't read that link\")>=0&&t;}", 15)
+                t = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 15)
                 note = await pg.evaluate(NOTE)
-                check("R2-4e", "A deleted video stays 'Couldn't read that link', and its toast gives that reason, not 'No song found'",
-                      bool(t) and "Couldn't read that link, so it didn't count" in note, {"text": t, "note": note})
+                check("R2-4e", "A deleted video ends on the rescue card with its reason line, and its toast says the scan didn't count, not 'No song found' (was 'Couldn't read that link, so it didn't count')",
+                      bool(t) and "deleted or made private" in t and "That scan didn't count" in note and "No song found" not in note, {"text": t, "note": note})
                 check("R2-4f", "No page errors in the error cards", not pg.errs, pg.errs); await ctx.close()
 
         except Exception as e:
@@ -348,11 +352,13 @@ async def main(html, only):
             if want(5):
                 ctx, pg = await page()
                 t = await pg.evaluate("()=>{curURL='%s'; renderResult({result:'engine_down',offline:true},false); return document.getElementById('result').innerText;}" % (CLIP % 2))
-                check("R2-5a", "The offline card says 'Tap Try again when you're back online', not that it runs by itself",
-                      "Tap Try again when you" in t and "the second you" not in t, t)
+                rb = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
+                check("R2-5a", "An offline answer that reaches the card (ZERO ERRORS: the rescue card) keeps the scan and runs it when the network is back (its Scan the link again is what the 'online' listener taps)",
+                      "We kept your scan" in t and "back online" in t and rb and "the second you" not in t, t)
                 await pg.evaluate("()=>{curURL=''; goHome();}")
                 await ctx.set_offline(True); await go(pg, CLIP % 2)
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return /offline|reach Addify/.test(t)&&t;}", 30)
+                # ZERO ERRORS: offline holds on the scan screen ("Waiting for a connection"), no card
+                t = await until(pg, "()=>{var s=document.querySelector('#dial .wv-st .on'); return document.getElementById('app').getAttribute('data-state')==='scanning'&&s&&/connection/.test(s.textContent)&&s.textContent;}", 30)
                 await pg.evaluate("()=>goHome()"); n0 = time.time(); await ctx.set_offline(False); await pg.wait_for_timeout(4000)
                 q = await pg.evaluate("()=>localStorage.getItem('addify-queue')")
                 check("R2-5b", "After Back, the network coming back starts nothing and nothing stays queued", bool(t) and not scans(pg, n0) and q in (None, "[]"), {"card": t, "asks": scans(pg, n0), "queue": q})
@@ -378,6 +384,7 @@ async def main(html, only):
                 for tag, fn, want_txt in (("a", s_abort, "Couldn’t reach Addify. Check your connection and try again."),
                                           ("b", s_502once, "Whatcha Say"), ("c", s_500, "Addify didn’t answer just now. Try again.")):
                     ctx, pg = await page(routes={"/search": fn})
+                    if tag != "b": await pg.evaluate("()=>{S_QUIET=0;}")   # ZERO ERRORS: Search asks again for 30 s first (test_zero_ui_page Z16)
                     await pg.click("#tb-search"); await pg.wait_for_timeout(300)
                     await pg.fill("#sq", "mmm whatcha say"); await pg.press("#sq", "Enter")
                     t = await until(pg, "(w)=>{var t=document.getElementById('sbody').innerText; return t.indexOf(w)>=0&&t;}", 12, want_txt)
@@ -546,19 +553,21 @@ async def main(html, only):
             if want(15):
                 busyb = {"result": "rate_limited", "busy": "shazam", "quiet": True, "retry_after": 20, "url": CLIP % 55}
                 ctx, pg = await page(overrides={"7000000000000000055": busyb})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")   # ZERO ERRORS 2026-12-16: the rescue card where the busy card was
                 await go(pg, CLIP % 55); await pg.wait_for_timeout(5000)
                 DL = "()=>({v:Math.round(pgNow*10)/10, st:(document.querySelector('#dial .wv-st .on')||{}).textContent||'', cancel:(function(){var c=document.getElementById('cancel'); var r=c.getBoundingClientRect(); return r.width>0&&r.height>0;})()})"
                 d1 = await pg.evaluate(DL); await pg.wait_for_timeout(6000); d2 = await pg.evaluate(DL)
                 check("R2-15a", "During a quiet busy wait the dial holds still, says 'Addify is busy, keeping your place', Cancel on screen",
                       d1["v"] == d2["v"] and d1["st"] == "Addify is busy, keeping your place" and d1["cancel"], {"t5": d1, "t11": d2})
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return t.indexOf('Addify is busy')>=0&&t;}", 45)
+                t = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 45)
                 el = time.time()
                 asks = len([x for x in pg.seen if x[2].startswith("/base")])
-                check("R2-15b", "The busy card with Try again comes after about 40 s of quiet asks, not 6 minutes",
-                      bool(t) and "Try again" in t and asks >= 2, {"text": t, "asks": asks})
+                ag = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
+                check("R2-15b", "The rescue card (was the busy card) with Scan the link again comes after about 40 s of quiet busy asks (ZERO_SECS 0 here), not 6 minutes",
+                      bool(t) and ag and asks >= 2, {"text": t, "asks": asks})
                 lm = await pg.evaluate("()=>{renderResult({result:'rate_limited',busy:'shazam',waited:75},false); return document.getElementById('result').innerText;}")
-                check("R2-15c", "After a wait longer than a minute the card does not say 'in the last minute'",
-                      "in the last minute" not in lm and "Too many song lookups right now." in lm, lm)
+                check("R2-15c", "After a wait longer than a minute the card does not say 'in the last minute' (the rescue card names no wait at all)",
+                      "in the last minute" not in lm and "Too many song lookups" not in lm and "Scan the link again" in lm, lm)
                 check("R2-15d", "No page errors in the busy wait", not pg.errs, pg.errs); await ctx.close()
 
         except Exception as e:

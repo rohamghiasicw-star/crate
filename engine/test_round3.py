@@ -1,11 +1,16 @@
 """Round 3 page fixes (Thursday 12 November 2026), checked in a headless browser against the page file
 and the promise-ledger mock engine. No network, no live server: every outside request is stubbed.
 
-  R1  a link that is the clip of a saved find is a free reopen by every path that runs it (Finds then Try again,
-      the "Couldn't reach Addify" Try again, the stale-shell resume, an engine move, a share, the app's bridge)
-  R2  a silent network ends on "Couldn't reach Addify" in under 40 s; an engine that answers /progress is never cut
-  R3  listen mode: the offline and "Couldn't reach Addify" Try again sends the recording again (and so does the
-      network coming back)
+  R1  a link that is the clip of a saved find is a free reopen by every path that runs it (Finds then the rescue card's
+      Scan the link again, after a busy, an error or no answer, the stale-shell resume, an engine move, a share, the bridge)
+  R2  a silent network ends its ask in under 40 s (the rescue card when the quiet asks are off); an engine that answers
+      /progress is never cut
+  ZERO ERRORS 2026-12-16: the error cards these checks waited for ("Addify is busy", "Couldn't get that clip", "Couldn't
+  reach Addify") are the rescue card now, reached after the page's quiet asks (ZERO_SECS). R1, R2a and R4 test the layer
+  under those asks, so they set ZERO_SECS=0: the rescue card shows exactly when the old card did. The quiet asks
+  themselves are test_zero_ui_page.py.
+  R3  listen mode: the recording is kept and sent again (ZERO ERRORS: quietly, no card; offline it holds on "Waiting for
+      a connection" and the network coming back sends it)
   R4  a server slow to say busy: the dial holds from the first busy answer to the card, and the card is up by ~40 s
       (link scans and listen mode)
   R5  the count toast is not squeezed into a narrow pill
@@ -155,6 +160,7 @@ async def main(html, pages_dir, yml, only):
         FINAL = "()=>document.getElementById('app').getAttribute('data-state')==='locked'&&!!document.querySelector('#result .rtitle')&&!busy"
         TXT = "()=>document.getElementById('result').innerText"
         HAS = "(s)=>{var t=document.getElementById('result').innerText; return t.indexOf(s)>=0&&t;}"
+        RZC = "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText"   # ZERO ERRORS: the rescue card
         USED = "()=>localStorage.getItem('addify-scans-life')"
         PAYW = "()=>{var p=document.getElementById('paywall'); return !!p&&!p.hidden;}"
         SH = r"""()=>{var g=document.getElementById('pwgo'), m=document.getElementById('pwm');
@@ -201,9 +207,10 @@ async def main(html, pages_dir, yml, only):
                                               ("finds_error_try_again", ["err", "ok"], "Couldn't get that clip")):
                     st = {"n": 0, "modes": modes}
                     ctx, pg = await page(init=SEED, routes=r1_routes(st))
+                    await pg.evaluate("()=>{ZERO_SECS=0;}")
                     await pg.evaluate("()=>nav('library')"); await pg.wait_for_timeout(400)
                     await pg.evaluate("()=>{var r=document.querySelector('#libbody .frow[data-i]'); if(r) r.click();}")
-                    card = await until(pg, HAS, 20, want_card); n_card = st["n"]
+                    card = await until(pg, RZC, 20); n_card = st["n"]
                     await pg.evaluate("()=>{var b=document.getElementById('retrybtn'); if(b) b.click();}")
                     await until(pg, FINAL, 15); await pg.wait_for_timeout(500)
                     out[tag] = {"card": bool(card), "paywall": await pg.evaluate("()=>window.__pw||0"), "used": await pg.evaluate(USED),
@@ -212,8 +219,9 @@ async def main(html, pages_dir, yml, only):
                 # (b) "Couldn't reach Addify", Try again
                 st = {"n": 0, "modes": ["abort", "abort", "abort", "abort", "ok"]}
                 ctx, pg = await page(init=SEED, routes=r1_routes(st))
+                await pg.evaluate("()=>{ZERO_SECS=0;}")
                 await pg.evaluate("(u)=>run(u)", FIND)
-                card = await until(pg, HAS, 25, NOT_REACH)
+                card = await until(pg, RZC, 25)
                 st["modes"] = ["ok"]; st["n"] = 0
                 await pg.evaluate("()=>{var b=document.getElementById('retrybtn'); if(b) b.click();}")
                 await until(pg, FINAL, 15); await pg.wait_for_timeout(500)
@@ -254,10 +262,11 @@ async def main(html, pages_dir, yml, only):
                         await asyncio.sleep(90); await route.abort("timedout")
                     except Exception: pass
                 ctx, pg = await page(routes={"/health": hang, "/base": hang, "/progress": hang, "/edits": hang})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")
                 t0 = time.time(); await go(pg, CLIP % 73)
-                t = await until(pg, HAS, 45, NOT_REACH); dt = time.time() - t0
+                t = await until(pg, RZC, 45); dt = time.time() - t0
                 rb = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
-                check("R2a", "Every engine request held with no answer: 'Couldn't reach Addify' with Try again in under 40 s (it sat at 99%% for minutes)",
+                check("R2a", "Every engine request held with no answer: the ask ends and (quiet asks off) the rescue card with Scan the link again in under 40 s (it sat at 99%% for minutes)",
                       bool(t) and rb and dt < 40, {"secs": round(dt, 1), "text": (t or "")[:160], "state": await pg.evaluate("()=>document.getElementById('app').getAttribute('data-state')")})
                 check("R2b", "No page errors on the silent network", not pg.errs, pg.errs)
                 await close(ctx)
@@ -297,29 +306,30 @@ async def main(html, pages_dir, yml, only):
                     st["n"] += 1
                     if st["down"]: return await route.abort("failed")
                     return await route.fulfill(status=200, content_type="application/json", body=json.dumps(FOUND_L))
+                # ZERO ERRORS 2026-12-16: no "Couldn't reach Addify" card. The page keeps the recording and sends it again
+                # quietly on the scan screen; once the engine answers, the song lands with no tap
                 ctx, pg = await page(routes={"/listen": listen})
                 await pg.evaluate(BLOB)
-                card = await until(pg, HAS, 20, NOT_REACH); n0 = st["n"]
-                # ROUND 9 (BAD-NETWORK-R9-01): the online card says it kept the scan, with no queue chip (nothing runs by itself)
-                q = await pg.evaluate("()=>{var t=document.getElementById('result').innerText; return t.indexOf('We kept your scan')>=0&&t.indexOf('queued')<0&&t.indexOf('Runs when')<0;}")
+                await until(pg, "()=>false", 10); n0 = st["n"]
+                held = await pg.evaluate("()=>({state:document.getElementById('app').getAttribute('data-state'), card:!!document.querySelector('#result .note'), t:document.getElementById('result').innerText})")
                 st["down"] = False
-                await pg.evaluate("()=>document.getElementById('retrybtn').click()")
-                song = await until(pg, HAS, 15, "Listen Song")
-                check("R3a", "Listen mode, 'Couldn't reach Addify': the card keeps the scan, and Try again sends the recording again and lands the song",
-                      bool(card) and q and st["n"] == n0 + 1 and bool(song), {"card": (card or "")[:120], "queued": q, "listen_asks": [n0, st["n"]], "song": bool(song)})
+                song = await until(pg, HAS, 30, "Listen Song")
+                check("R3a", "Listen mode, the engine unreachable: no card, the same recording is sent again quietly, and once it answers the song lands with no tap",
+                      n0 >= 2 and held["state"] == "scanning" and not held["card"] and NOT_REACH not in held["t"] and bool(song) and st["n"] > n0,
+                      {"held": held, "listen_asks": [n0, st["n"]], "song": bool(song)})
                 await close(ctx)
                 st = {"down": True, "n": 0}   # offline: Chromium still hands routed requests to the route, so it fails them too
                 ctx, pg = await page(routes={"/listen": listen})
                 await pg.ctx.set_offline(True)
                 await pg.evaluate(BLOB)
-                card = await until(pg, HAS, 30, "You're offline"); n0 = st["n"]
+                card = await until(pg, "()=>{var s=document.querySelector('#dial .wv-st .on'); return document.getElementById('app').getAttribute('data-state')==='scanning'&&!!s&&/connection/.test(s.textContent)&&s.textContent;}", 30); n0 = st["n"]
                 st["down"] = False
                 await pg.ctx.set_offline(False); await pg.wait_for_timeout(300)
                 auto = await until(pg, HAS, 4, "Listen Song")
                 if not auto:   # the network coming back: some engines fire no 'online' event for set_offline
                     await pg.evaluate("()=>window.dispatchEvent(new Event('online'))")
                     auto = await until(pg, HAS, 10, "Listen Song")
-                check("R3b", "Listen mode offline: 'You're offline', then the network coming back sends the same recording and lands the song",
+                check("R3b", "Listen mode offline: the scan holds on 'Waiting for a connection' (was the 'You're offline' card), then the network coming back sends the same recording and lands the song",
                       bool(card) and bool(auto) and st["n"] >= n0 + 1, {"card": (card or "")[:120], "listen_asks": [n0, st["n"]], "song": bool(auto)})
                 check("R3c", "No page errors in listen mode", not pg.errs, pg.errs)
                 await close(ctx)
@@ -335,12 +345,13 @@ async def main(html, pages_dir, yml, only):
                         try: await route.fulfill(status=200, content_type="application/json", body=json.dumps(dict(BUSYQ, url=CLIP % 78)))
                         except Exception: pass
                     ctx, pg = await page(routes={"/base?url=": slow_busy} if mode == "link" else {"/listen": slow_busy})
+                    await pg.evaluate("()=>{ZERO_SECS=0;}")
                     t0 = time.time()
                     if mode == "link": await go(pg, CLIP % 78)
                     else: await pg.evaluate(BLOB)
                     samples, card_at = [], None
                     while time.time() - t0 < 62:
-                        s = await pg.evaluate("()=>({f:pgFrozen, card:document.getElementById('result').innerText.indexOf('Addify is busy')>=0,"
+                        s = await pg.evaluate("()=>({f:pgFrozen||!!ZERO_HOLD, card:!!document.querySelector('#result .bigq.rz'),"
                                               "st:(document.querySelector('#dial .wv-st .on')||{}).textContent||'', app:document.getElementById('app').getAttribute('data-state'),"
                                               "txt:document.getElementById('result').innerText.slice(0,50)})")
                         s["t"] = round(time.time() - t0, 1); samples.append(s)
@@ -348,7 +359,7 @@ async def main(html, pages_dir, yml, only):
                         await pg.wait_for_timeout(500)
                     held = [x for x in samples if x["t"] >= 18.5 and not x["card"]]
                     asked = len(asks(pg, "/base" if mode == "link" else "/listen", t0))
-                    check("R4-" + mode, "%s: /base answers busy only after 17 s each time; the busy card is up by about 40 s and the dial holds from the first busy answer" % mode.capitalize(),
+                    check("R4-" + mode, "%s: /base answers busy only after 17 s each time; the rescue card (was the busy card) is up by about 40 s and the dial holds from the first busy answer" % mode.capitalize(),
                           card_at is not None and card_at <= 46 and held and all(x["f"] for x in held),
                           {"card_at": card_at, "asks": [round(x[0] - t0, 1) for x in pg.seen if x[2].startswith("/base" if mode == "link" else "/listen") and x[0] >= t0],
                            "not_frozen_at": [x["t"] for x in held if not x["f"]][:12], "samples": len(samples), "last": samples[-1] if samples else None, "errs": pg.errs})

@@ -822,6 +822,10 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
   font-size:22px;font-weight:750}
 .bigq.warn{background:color-mix(in oklab,#FF8A4C 18%,transparent);color:#FF8A4C}
 .bigq.lock{background:var(--raise2)}
+/* ZERO ERRORS 2026-12-16: the rescue card wears the brand wave, not a warning sign */
+.bigq.rz{background:var(--raise2);color:var(--accent2)}
+.rzagain{display:block;margin:12px auto 0;min-height:44px;padding:0 16px;font:inherit;font-size:13px;font-weight:650;
+  color:var(--muted);background:none;border:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .guessrow{display:flex;align-items:center;gap:11px;width:100%;background:var(--raise);
   border-radius:13px;padding:11px 12px;margin-top:12px;text-align:left}
 .guessrow .sq{width:36px;height:36px;border-radius:9px;flex:none;display:grid;place-items:center;color:#fff}
@@ -3582,8 +3586,9 @@ function pgTick(){
   var now=pgClock(), v, why=pgWaitWhy();
   if(why!==pgWaitK){ pgWaitK=why; pgWaitAt=Date.now(); }
   pgWaitSay();
-  if(pgS&&!pgLock){ if(pgFrozen||why) pgS.t=now; else { v=dvStep(pgS,now); if(v>pgNow){ pgNow=v; pgPaint(); } } }
-  else if(!pgS&&!pgLock&&!pgFrozen&&!why&&pgNow<pgCap-0.4){ pgNow+=Math.max(0.25,(pgCap-pgNow)*0.09); pgPaint(); }  // listen mode: setProg's cap creep
+  // ZERO ERRORS 2026-12-16: the dial also holds through the quiet asks again (ZERO_HOLD), not only between them
+  if(pgS&&!pgLock){ if(pgFrozen||why||ZERO_HOLD) pgS.t=now; else { v=dvStep(pgS,now); if(v>pgNow){ pgNow=v; pgPaint(); } } }
+  else if(!pgS&&!pgLock&&!pgFrozen&&!ZERO_HOLD&&!why&&pgNow<pgCap-0.4){ pgNow+=Math.max(0.25,(pgCap-pgNow)*0.09); pgPaint(); }  // listen mode: setProg's cap creep
   // ROUND 5B (BAD-NETWORK-R4-6): the tracker's dial holds too while its /progress poll gets no answer at all
   // ROUND 5E (BAD-NETWORK-A-R5-01): and while the hunt itself is not moving (hgStill)
   if(hgS&&!hgS.fin){ if((progT!==null&&huntPollU&&Date.now()-NET_HEARD>PG_QUIET)||hgStill()) hgS.t=now;
@@ -3617,7 +3622,7 @@ function huntFailNote(u){
   if(r.querySelector('.vcheck')){ huntLineOff(); return; }   // ROUND 5E: one note, however many ways the check failed
   var at=r.querySelector('.htrack, .latehunt'), n=document.createElement('div');
   n.className='vcheck'; n.setAttribute('role','status');
-  n.innerHTML='<span>Couldn’t check versions.</span><button type="button" id="vcretry">Try again</button>';
+  n.innerHTML='<span>'+esc(RZ.vnote)+'</span><button type="button" id="vcretry">'+esc(RZ.vbtn)+'</button>';   // ZERO ERRORS: Roham's words (RZ)
   if(at&&at.parentNode) at.parentNode.insertBefore(n,at);
   else {var h=r.querySelector('.hero'); if(h&&h.parentNode) h.parentNode.insertBefore(n,h.nextSibling); else r.appendChild(n);}
   huntLineOff();
@@ -3705,8 +3710,10 @@ var WV_ST=['Listening…','Matching the fingerprint…','Finding the closest ver
 /* ROUND 7 (LAWYER-R7-03): "Listening…" only for a Listen recording (WV_MIC, set by sendListen). A link or share scan uses
    no microphone: its dial opens on the words the scan screen already says for links. */
 var WV_MIC=false;
-function wvSt(i){ return i===0&&!WV_MIC?'Reading the clip…':WV_ST[i]; }
-function wvStage(v){ return pgFrozen?3:pgWaitShown==='net'?5:pgWaitShown?4:v>=70?2:v>=34?1:0; }
+function wvSt(i){ return i===6?RZ.hold:i===0&&!WV_MIC?'Reading the clip…':WV_ST[i]; }
+/* ZERO ERRORS 2026-12-16: 6 is the quiet ask again (ZERO_HOLD), from the first failed answer until an answer or the rescue
+   card ('ask'), or 5 while it waits for the network ('net'); either wins over the busy line */
+function wvStage(v){ return ZERO_HOLD==='net'?5:ZERO_HOLD?6:pgFrozen?3:pgWaitShown==='net'?5:pgWaitShown?4:v>=70?2:v>=34?1:0; }
 function wvHTML(v){
   var t=rlText(v), f=Math.max(0,Math.min(1,v/100));
   return '<div class="wv-stage" aria-hidden="true"><i class="wv-g wv-g0" style="opacity:'+(.18*(1-f)).toFixed(3)+'"></i>'+
@@ -3905,7 +3912,7 @@ function setProg(pct, cap, label){
   pgS=null; pgNow=Math.max(pgNow,pct); pgCap=cap;
   pgPaint(); pgTickOn();
 }
-function pgReset(){pgFrozen=false; clearInterval(pgTimer); pgTimer=null; if(pgFin) clearInterval(pgFin); if(hgFin) clearInterval(hgFin);
+function pgReset(){pgFrozen=false; ZERO_HOLD=''; clearInterval(pgTimer); pgTimer=null; if(pgFin) clearInterval(pgFin); if(hgFin) clearInterval(hgFin);
   pgS=null; pgStg=''; pgLabel='';
   SCAN_NET=false; SCAN_ADV=0; SCAN_SIG=''; LISTEN_T0=0; pgWaitK=''; pgWaitAt=0; pgWaitShown='';   // ROUND 5B
   // Retire the finishing runs BY TOKEN, not just by clearing their timers: a pending backstop
@@ -4862,7 +4869,6 @@ function prow(label,song,artist,kind){var q=encodeURIComponent((artist?artist+' 
    always leave one obvious way forward. */
 /* REVIEWER RUNS 2 (BN-3): which link problem an engine error names ('' when it names none, so the failure was
    ours: an upstream timeout, an exception). Only these get "Couldn't read that link". */
-var IG_AUTO_RETRIED={}, IG_AUTO_RETRY_S=20;
 function errLinkKind(e){e=String(e||'');
   if(/age restricted/i.test(e)) return 'age';
   if(/video is unavailable/i.test(e)) return 'gone';
@@ -4870,8 +4876,79 @@ function errLinkKind(e){e=String(e||'');
   if(/private|region|link not readable|not an? (tiktok|instagram)|pass \?url=/i.test(e)) return 'private';
   return '';}
 function errCard(icon,head,sub,extra){
-  return '<div class="card"><div class="note"><div class="bigq '+(icon==='lock'?'lock':'warn')+'">'+
-    (icon==='lock'?IC.lock:icon==='sat'?IC.sat:'?')+'</div><b role="heading" aria-level="2">'+esc(head)+'</b><span>'+sub+'</span>'+(extra||'')+'</div></div>';}
+  return '<div class="card"><div class="note"><div class="bigq '+(icon==='lock'?'lock':icon==='rz'?'rz':'warn')+'">'+
+    (icon==='lock'?IC.lock:icon==='sat'?IC.sat:icon==='rz'?waveGlyph(30):'?')+'</div><b role="heading" aria-level="2">'+esc(head)+'</b><span>'+sub+'</span>'+(extra||'')+'</div></div>';}
+/* ZERO ERRORS (Roham, Wed 16 Dec 2026: "there needs to be 0 errors. Whatever it takes." / "a single error cooks the
+   user"). A scan never ends on an error card. A busy engine, a Shazam or Instagram hiccup, a restart or a lost answer
+   is asked again quietly on the scan screen (zeroBase, zeroListen, zeroHunt, ZERO_SECS); what still has no song after
+   that, and a link nobody can read (private, deleted, age-gated, an Instagram photo post), lands on the RESCUE CARD,
+   which gets the song another way: Listen (play it out loud, the mic hears it) and Search by lyric. A rescue card has
+   no song, so it never spends a free scan (finish: no base_song, no useScan).
+   RZ is every new line of copy, in one place. Roham picks the words: each line here is the first of the options
+   listed in the zero-ui report, a placeholder until he chooses. */
+var RZ={
+  hold:'Still on it…',                                  // the scan screen's status line while it asks again quietly
+  title:'One more way',                                 // the header over the rescue card
+  head:'Let’s get it another way',                      // the rescue card's heading
+  sub:'That reel didn’t come through this time. Play it out loud and Addify will listen for the song.',
+  subListen:'That recording didn’t come through. Play it again a little closer to the speaker, or search a line you remember.',
+  listen:'Play it and let Addify listen',               // the Listen button
+  search:'Search a lyric instead',                      // the Search button
+  again:'Scan the link again',                          // the link scan once more (a busy or lost answer only)
+  vnote:'Versions didn’t load this time.',              // the song is named, the version check never answered
+  vbtn:'Check again'};
+/* which rescue the answer needs: '' (an answer, no rescue), 'unread' (a link nobody can read: never asked again),
+   'offline', 'limit' (the engine's per-user scan limit) or 'retry' (busy, down, restarting, a lost or empty answer).
+   CONTRACT with the engine (branch zero-ig, server.py _err_res): an error result may carry
+   unreadable:{platform, kind:'age'|'gone'|'private'|'photo'|'busy', fallback:'listen'|'retry'}. fallback 'listen' is a
+   definite answer: the rescue card at once, with that kind's reason line. fallback 'retry' (kind busy) is asked again
+   quietly, as is any error that names no link problem; retry_after:N on any answer sets the wait. A bare string
+   (unreadable:'photo') reads as fallback 'listen'. With no field the page reads the error text (errLinkKind), so an
+   engine without zero-ig works the same. */
+function zeroUnread(d){var u=d&&d.unreadable; if(!u) return null;
+  return typeof u==='object'?{kind:String(u.kind||''), retry:u.fallback==='retry'||u.kind==='busy'}:{kind:String(u), retry:false};}
+function zeroKind(d){var r=d&&d.result, u=zeroUnread(d);
+  if(r==='moved'||r==='aborted') return '';
+  if(d&&(d.base_song||d.base_uncertain)) return '';
+  if(r==='no_match'||r==='uncertain') return '';
+  if(u) return u.retry?(r==='engine_down'&&d.offline?'offline':'retry'):'unread';
+  if(d&&(d.bad_link||d.retry===false)) return 'unread';
+  if(r==='error'&&errLinkKind(d.error)) return 'unread';
+  if(r==='engine_down'&&d.offline) return 'offline';
+  if(r==='rate_limited'&&d.busy==='limit') return 'limit';
+  return 'retry';}
+/* the reason line for a link nobody can read (the server's `unreadable`, else the error text) */
+function rzWhy(d){var x=zeroUnread(d), u=x?x.kind:'';
+  return u==='photo'||u==='gone'||u==='age'?u:u?'private':(errLinkKind(d&&d.error)||'private');}
+function rescueCard(d){
+  var k=zeroKind(d)||'retry', lis=!curURL&&(!!LISTEN_BLOB||!!(d&&d.listen)), mic=micOK()&&k!=='limit', w=rzWhy(d), sub;
+  if(lis) sub=esc(RZ.subListen);
+  else if(k==='unread'&&d&&d.bad_link&&!zeroUnread(d)) sub='Copy the link again from TikTok or Instagram and paste it here.';   // the engine turned the link down (a 4xx)
+  else if(k==='unread') sub=w==='age'?'This account hides its posts from some viewers. The mic can still hear it.'
+    :w==='gone'?'This video was deleted or made private. If it still plays for you, the mic can hear it.'
+    :w==='photo'?'Instagram only shares the song on photo posts with signed-in viewers. Play it out loud and the mic can hear it.'
+    :'It may be private or region locked. The mic can hear anything.';
+  else if(k==='limit') sub='You started a lot of new scans in a short time.<br>Try again in about '+Math.max(1,Math.round((+d.retry_after||60)/60))+' min.';
+  else if(k==='offline') sub='No stress. We kept your scan.';
+  else sub=esc(RZ.sub);
+  var plat=/instagram\.com|instagr\.am/i.test(curURL||'')?'Instagram':(/tiktok\.com/i.test(curURL||'')?'TikTok':'');
+  var again=(k==='retry'||k==='offline'||k==='limit')&&!!curURL;   // a link scan only: Listen records anew
+  return errCard('rz',RZ.head,sub,
+    (mic?'<button class="cta mic" id="golisten" type="button">'+IC.mic+esc(RZ.listen)+'</button>':'')+
+    '<button class="navbtn" id="gosearch" type="button" style="width:100%;margin-top:'+(mic?10:14)+'px">'+esc(RZ.search)+'</button>'+
+    (plat&&!lis?'<a class="navbtn" href="'+esc(curURL)+'" target="_blank" rel="noopener" style="width:100%;margin-top:10px">'+IC.lchev+'<span>Back to '+plat+'</span></a>':'')+
+    ((k==='offline'&&(curURL||LISTEN_BLOB))?'<div class="guessrow" style="justify-content:center"><span style="font-size:11.5px;color:var(--muted);display:inline-flex;align-items:center;gap:5px">'+IC.clock+'Runs when you’re back online</span></div>':'')+
+    (again?'<button class="rzagain" id="retrybtn" type="button">'+esc(RZ.again)+'</button>':''));}
+/* the rescue card's buttons. Listen and Search leave this card for Home first, as the miss card's Describe it does */
+function rescueWire(d){
+  var gl=document.getElementById('golisten');
+  if(gl) gl.onclick=function(){onbEv('rz_listen'); goHome(); startListen();};
+  var gs=document.getElementById('gosearch');
+  if(gs) gs.onclick=function(){var q=String((d&&d.search_q)||'').trim(); onbEv('rz_search');
+    goHome(); nav('search'); var i=document.getElementById('sq');
+    if(i){ if(q){i.value=q; sRun(q,'auto');} else try{i.focus();}catch(e){} }};
+  var rb=document.getElementById('retrybtn');
+  if(rb) rb.onclick=function(){engineUp=null; var u=curURL, lb=(!u&&LISTEN_BLOB)?LISTEN_BLOB:null; onbEv('rz_again'); goHome(); if(u) run(u); else if(lb) sendListen(lb);};}
 /* Keep the row ids we created so "Delete account" can actually erase them server-side.
    Feedback you cannot point at is feedback you cannot withdraw. */
 /* ROUND 5B (BAD-NETWORK-R4-4): FEEDBACK IS NEVER LOST IN SILENCE. It used to end in .catch(function(){}) while the card
@@ -5670,10 +5747,9 @@ function searchQ(d,mv){var a=(d.base_artist?d.base_artist+' ':'')+(d.base_song||
    result without a song, so a "TikTok is busy" card (own1, a TikTok rate limit, not a miss)
    sat under a header saying the song was not found. Only a real miss says "No match". */
 function endTitle(d){var r=d&&d.result;
-  if(d&&d.bad_link) return 'Link not readable';   // POLISH 3: the engine turned the link down (a 4xx)
   if(d&&!d.base_song&&['rate_limited','engine_down','error','no_match','uncertain'].indexOf(r)<0) r='error';   // an answer with no result
-  return r==='rate_limited'?'Try again soon':r==='engine_down'?(d.offline?'Offline':'Try again soon'):
-         r==='error'?(errLinkKind(d.error)?'Link not readable':'Try again soon'):'No match';}
+  // ZERO ERRORS 2026-12-16: "Try again soon", "Offline" and "Link not readable" went with their cards; the rescue card has one title
+  return (r==='rate_limited'||r==='engine_down'||r==='error'||(d&&d.bad_link))?RZ.title:'No match';}
 function setEndTitle(d){var t=document.getElementById('matchttl'); if(t) t.textContent=endTitle(d);}
 function renderResult(d,partial){
   if(!partial) d=pageCrown(d);   // RF2: a pre-A2 payload gets its highest honest figure on top
@@ -5691,95 +5767,15 @@ function renderResult(d,partial){
   // so the page reads the same one; an older payload falls back to the label.
   CLIP_PITCHED=(typeof d.fig_pitched==='boolean')?d.fig_pitched:
                /slow|sped|speed|nightcore|daycore/i.test(famSpeed(d));
-  // APPLYALL 2026-09-29 (security build, engine ADDIFY_RATE_LIMIT): the engine's own scan
-  // limit says so (busy:"limit" + retry_after). It is not TikTok being busy, so it does not
-  // borrow that card's words.
-  if(d.result==='rate_limited'&&d.busy==='limit'){setEndTitle(d);
-    var _rm=Math.max(1,Math.round((+d.retry_after||60)/60));
-    result.innerHTML=errCard('sat','Scan limit reached','You started a lot of new scans in a short time.<br>Try again in about '+_rm+' min.'); return;}
-  // server-kit: the one-server engine's own scan gate or Shazam pacing answered busy (d.busy:
-  // "queue", "shazam", "starved", "draining"). It is not TikTok, so it gets its own words. Only the
-  // server sends d.busy (the limit case above is the engine's per-user scan limit).
-  // FIX 4 (issue #11): this card only shows once the page's quiet retries (baseCall) are spent.
-  // It says what happened and that it passes; Try again runs the same link again.
-  if(d.result==='rate_limited'&&d.busy){setEndTitle(d);
-    var _bw=d.busy==='shazam'?((+d.waited||0)>60?'Too many song lookups right now.':'Too many song lookups in the last minute.'):
-            d.busy==='draining'?'Addify is restarting for an update.':'Lots of scans at once right now.';
-    result.innerHTML=errCard('sat','Addify is busy',_bw+'<br>It clears up in about a minute.','<button class="cta" id="retrybtn">Try again</button>');
-    var _rbb=document.getElementById('retrybtn');
-    // FIX 4 round 2: a listen scan has no link; Try again sends its recording again
-    if(_rbb) _rbb.onclick=function(){var u=curURL, lb=(!u&&LISTEN_BLOB)?LISTEN_BLOB:null; goHome(); if(u) run(u); else if(lb) sendListen(lb);};
-    return;}
-  // APPLYALL 2026-09-29 (build 3): plain words, and a Try again button (the card was a dead end)
-  if(d.result==='rate_limited'){setEndTitle(d); result.innerHTML=errCard('sat','TikTok is busy','TikTok is limiting requests right now.<br>Wait a moment and try again.','<button class="cta" id="retrybtn">Try again</button>');
-    var _rtb=document.getElementById('retrybtn');
-    if(_rtb) _rtb.onclick=function(){var u=curURL; goHome(); if(u) run(u);};
-    return;}
-  if(d.result==='engine_down'){ setEndTitle(d);
-    // CALL-RETRY: the page only reaches this card after the quiet retries in netJSON, and it
-    // only says "offline" when the phone says so (navigator.onLine). A server that did not
-    // answer while the phone is online gets its own words, not "You're offline" (Konnor: "it
-    // says you're not on Wi-Fi, but we are"). Button and queue are unchanged.
-    // ROUND 3 (NETWORK-2): "We kept your scan" holds in listen mode too: the recording is kept (LISTEN_BLOB, set
-    // before a listen scan asks anything) and Try again, or the network coming back, sends it again.
-    // ROUND 5B: a scan the engine answered but never finished (d.stalled, see SCAN_STILL) did reach Addify
-    result.innerHTML=errCard('sat',d.offline?"You're offline":d.stalled?'This scan took too long':"Couldn't reach Addify",
-      d.offline?'No stress. We kept your scan.<br>Tap Try again when you’re back online.'
-               :'Addify didn’t answer just now. We kept your scan.<br>Tap Try again.',
-      // ROUND 9 (BAD-NETWORK-R9-01): the chip says only what is true. Nothing runs by itself while the phone is online
-      // (a 5xx, a stalled scan), so those cards have none; offline, the 'online' listener taps Try again while this card
-      // is up, so the chip says when it runs (was "1 scan queued" on all three, and nothing was queued)
-      ((d.offline&&(curURL||LISTEN_BLOB))?'<div class="guessrow" style="justify-content:center"><span style="font-size:11.5px;color:var(--muted);display:inline-flex;align-items:center;gap:5px">'+IC.clock+'Runs when you’re back online'+
-        '</span></div>':'')+'<button class="cta" id="retrybtn">Try again</button>');
-    var rb=document.getElementById('retrybtn');
-    if(rb) rb.onclick=function(){engineUp=null; var u=curURL, lb=(!u&&LISTEN_BLOB)?LISTEN_BLOB:null; goHome(); if(u) run(u); else if(lb) sendListen(lb);};
-    return;}
-  if(d.result==='error'){ setEndTitle(d);
-    // POLISH 3: the engine turned this link down (a 4xx with JSON). Asking again gets the same answer, so the
-    // way forward is a fresh copy of the link: Home with the box focused, never a Try again loop.
-    if(d.bad_link){
-      result.innerHTML=errCard('lock',"That link didn't work",'Copy the link again from TikTok or Instagram and paste it here.',
-        '<button class="cta" id="relinkbtn" type="button">Back to home</button>');
-      var _rl=document.getElementById('relinkbtn');
-      if(_rl) _rl.onclick=function(){goHome(); try{urlEl.focus();}catch(e){}};
-      return;}
-    var _lk=errLinkKind(d.error);
-    /* IG AUTO RETRY (2026-12-13): "instagram did not answer" is Instagram throttling for a minute or two, and people
-       hammered Try again into it (one reel failed 7 times in 2.5 min). Once per link: a visible 20 s countdown with the
-       button held, then one more scan on its own. Back or a new scan stops it. A second miss shows the plain card. */
-    if(!_lk&&curURL&&/instagram did not answer/i.test(String(d.error||''))&&!IG_AUTO_RETRIED[curURL]){
-      IG_AUTO_RETRIED[curURL]=1;
-      var _au=curURL, _an=IG_AUTO_RETRY_S;
-      result.innerHTML=errCard('sat',"Instagram didn't answer",'Instagram is busy right now.<br>Trying again in <span id="igcd">'+_an+'</span> s.',
-        '<button class="cta" id="retrybtn" disabled>Try again</button>');
-      var _at=setInterval(function(){
-        var el=document.getElementById('igcd');
-        if(!el||leftScan||curURL!==_au){clearInterval(_at); return;}
-        _an--; el.textContent=String(Math.max(0,_an));
-        if(_an<=0){clearInterval(_at); goHome(); run(_au);}
-      },1000);
-      return;}
-    if(!_lk){
-      // REVIEWER RUNS 2 (BN-3): no link problem named, so the failure was on our side (an upstream fetch that
-      // timed out, an exception, Instagram not answering). Say that, offer Try again, never print the error.
-      result.innerHTML=errCard('sat',"Couldn't get that clip",'Addify couldn’t fetch that clip just now.<br>Tap Try again.',
-        '<button class="cta" id="retrybtn">Try again</button>');
-      var _rtf=document.getElementById('retrybtn');
-      if(_rtf) _rtf.onclick=function(){var u=curURL, lb=(!u&&LISTEN_BLOB)?LISTEN_BLOB:null; goHome(); if(u) run(u); else if(lb) sendListen(lb);};
-      return;}
-    /* most often a private or unreadable link - a dead end converted into the listen-mode teach */
-    var agegate=_lk==='age', gone=_lk==='gone', photo=_lk==='photo';
-    result.innerHTML=errCard('lock',"Couldn't read that link",
-      agegate?'This account hides its posts from some viewers. The mic can still hear it.'
-      :gone?'This video was deleted or made private. If it still plays for you, the mic can hear it.'
-      :photo?'Instagram only shares the song on photo posts with signed-in viewers. Play it out loud and the mic can hear it.'
-             :'It may be private or region locked. The mic can hear anything.',
-      (micOK()?'<button class="cta mic" id="golisten">'+IC.mic+'Use listen mode instead</button>'+
-        '<div class="trainnote">Play the reel out loud and we’ll catch it</div>'
-       :'<div class="trainnote">Try again in a moment.</div>'));
-    var gl=document.getElementById('golisten');
-    if(gl) gl.onclick=function(){goHome(); startListen();};
-    return;}
+  /* ZERO ERRORS 2026-12-16 (see RZ): every answer with no song that used to end on an error card ("Scan limit reached",
+     "Addify is busy", "TikTok is busy", "You're offline", "Couldn't reach Addify", "This scan took too long", "That link
+     didn't work", the Instagram countdown, "Couldn't get that clip", "Couldn't read that link") reaches this card only
+     after the quiet asks on the scan screen (zeroBase, zeroListen) ran out, or at once for a link nobody can read. It
+     gets the song another way: Listen and Search by lyric. Its reason line keeps the words those cards had where they
+     still hold (the private, deleted, age-gated and photo-post lines, the scan limit's wait, the offline "We kept your
+     scan"). Try again's id (retrybtn) stays, so the network coming back still runs an offline scan by itself. */
+  if(zeroKind(d)&&(d.result==='rate_limited'||d.result==='engine_down'||d.result==='error')){ setEndTitle(d);
+    result.innerHTML=rescueCard(d); rescueWire(d); onbEv('rz_'+zeroKind(d)); return;}
   if(d.result==='uncertain'||d.base_uncertain||d.result==='no_match'){
     /* the crown jewel (brief): the worst moment builds the edit database. When the engine
        has a base guess, one tap turns a failure into training data via /feedback. */
@@ -6960,10 +6956,8 @@ function clipNote(m){var st=document.getElementById('app').getAttribute('data-st
 window.addifyNotAClip=function(u){try{var p=parseLink(String(u||'')); return !p.host&&clipNote(notClipMsg(p));}catch(e){return false;}};
 /* REVIEWER RUNS 2 (GP-7): why a scan with no song did not count. A link we could not read is not "no song found". */
 function scanMiss(d){var r=d&&d.result;
-  if(d&&d.bad_link) return 'unread';   // POLISH 3: a link the engine turned down
-  if(r==='rate_limited') return 'busy';
   if(r==='no_match'||r==='uncertain'||(d&&d.base_uncertain)) return true;
-  return errLinkKind(d&&d.error)?'unread':'busy';}
+  return 'busy';}   // ZERO ERRORS 2026-12-16: a rescue card's toast says the scan didn't count, never "Couldn't read that link"
 function refundScan(u,d){if(!PAYWALL_ON||PRO||!u) return; var keys=scanKeys(u,d), c=countedURLs();
   var left=c.filter(function(e){return !(e&&[e].concat(scanKeys(e)).some(function(k){return keys.indexOf(k)>=0;}));});
   if(left.length===c.length) return; lsSet(scanKey()+'-urls',left);
@@ -7626,7 +7620,7 @@ function unRow(x,i,arr){
 var S_EX=[['"mmm whatcha say"','lyric','quote','A line you remember'],
           ['slowed, female vocal, night drive','vibe','spark','How it sounds or where it played'],
           ['edits by @fastmusic954','creator','at','Who posts the edits']];
-var sState={q:'',mode:'auto',busy:false,res:null,err:''}, sSeq=0;
+var sState={q:'',mode:'auto',busy:false,res:null,err:''}, sSeq=0, S_QUIET=30000, S_STEPS=[1.2,3,6];   // ZERO ERRORS: sRun's quiet asks
 function sRecent(){return lsGet('addify-recent-searches','[]');}
 function sRemember(q){var a=sRecent().filter(function(x){return x.toLowerCase()!==q.toLowerCase();});
   a.unshift(q); lsSet('addify-recent-searches',a.slice(0,8));}
@@ -7723,21 +7717,29 @@ function sRun(q,mode){
     return;}
   var seq=++sSeq; if(!/^(addify-owner-|ao-[a-z0-9]{8}$)/i.test(q)) sRemember(q);
   sState={q:q,mode:mode||'auto',busy:true,res:null,err:''}; renderSearch();
-  var ctl=('AbortController' in window)?new AbortController():null;
-  var to=setTimeout(function(){if(ctl) ctl.abort();},14000);
   // REVIEWER RUNS 2 (BN-5): plain words, never "the engine", and one quiet retry on a gateway answer (Caddy sends
   // a 502 for about half a second while the engine restarts). A failure on our side never shows the server's text.
-  var NOANS='Addify didn’t answer just now. Try again.';
-  var ask=function(again){
+  // ZERO ERRORS 2026-12-16: Search is the rescue card's way out, so it asks again quietly for up to S_QUIET ms (each
+  // ask stopped after 14 s) on any failure that is not about the words typed: a 5xx, a 429 (after its retry_after),
+  // a network failure, a timeout, or the engine's own "did not answer in time" / "failed on our side". "Looking…"
+  // stays up meanwhile; only after that does "Search did not answer" show.
+  var NOANS='Addify didn’t answer just now. Try again.', NONET='Couldn’t reach Addify. Check your connection and try again.';
+  var t0s=Date.now(), nq=0;
+  var ask=function(){
+    var ctl=('AbortController' in window)?new AbortController():null, to=setTimeout(function(){if(ctl) ctl.abort();},14000);
     return fetch(ENGINE+'/search?q='+encodeURIComponent(q)+'&mode='+encodeURIComponent(sState.mode),ctl?{signal:ctl.signal}:{})
       .then(function(r){
-        if(!again&&(r.status===502||r.status===503||r.status===504))
-          return netSleep(1200).then(function(){return seq===sSeq?ask(true):null;});
-        if(r.status>=500) return {ok:false,error:NOANS};
-        return r.json().catch(function(){return {ok:false,error:NOANS};});});};
-  ask(false)
+        if(r.status>=500||r.status===429)
+          return r.json().catch(function(){return null;}).then(function(j){return {ok:false,error:NOANS,again:true,retry_after:j&&j.retry_after};});
+        return r.json().catch(function(){return {ok:false,error:NOANS,again:true};});},
+        function(e){return {ok:false,error:(e&&e.name==='AbortError')?NOANS:NONET,again:true};})
+      .then(function(d){clearTimeout(to); if(seq!==sSeq) return null;
+        var soft=!!(d&&!d.ok&&!d.owner&&(d.again||/did not answer|failed on our side/i.test(String(d.error||''))));
+        if(soft&&Date.now()-t0s<S_QUIET){var w=+d.retry_after>0?Math.min(8,+d.retry_after):S_STEPS[Math.min(nq,S_STEPS.length-1)]; nq++;
+          return netSleep(w*1000).then(function(){return seq===sSeq?ask():null;});}
+        return d;});};
+  ask()
     .then(function(d){ if(seq!==sSeq||d===null) return;          // a newer search won
-      clearTimeout(to);
       if(!d||!d.ok){sState.busy=false; sState.own=!!(d&&d.owner); sState.err=(d&&d.error)||'Try again in a moment.'; renderSearch(); return;}
       /* One row per song. The engine can return the same track from YouTube and from
          SoundCloud; as two rows it reads like two different guesses. First one wins,
@@ -7746,10 +7748,8 @@ function sRun(q,mode){
       (d.results||[]).forEach(function(x){var k=((x.title||'')+'|'+(x.artist||'')).toLowerCase();
         if(!seen[k]){seen[k]=1; uniq.push(x);}});
       sState.busy=false; sState.res=uniq.slice(0,6); sState.rmode=d.mode||''; renderSearch();})
-    .catch(function(e){ if(seq!==sSeq) return; clearTimeout(to);
-      sState.busy=false;
-      sState.err=(e&&e.name==='AbortError')?NOANS:'Couldn’t reach Addify. Check your connection and try again.';
-      renderSearch();});}
+    .catch(function(e){ if(seq!==sSeq) return;
+      sState.busy=false; sState.err=NOANS; renderSearch();});}
 (function(){
   var f=document.getElementById('sform'), inp=document.getElementById('sq');
   document.querySelector('#sform .sico').innerHTML=IC.search;
@@ -7983,7 +7983,7 @@ function busyAgain(d,n,t0){
   var left=BUSY_QUIET_SECS-(Date.now()-t0)/1000; if(left<BUSY_QUIET_MIN) return -1;
   return Math.min(left,BUSY_QUIET_MAX,Math.max(BUSY_QUIET_MIN,+d.retry_after||20));}
 /* the busy card says how long the page waited (it only says "in the last minute" when that is true) */
-function busyDone(d,t0){return busyQuiet(d)?Object.assign({},d,{waited:(Date.now()-t0)/1000}):d;}
+function busyDone(d,t0){return busyQuiet(d)?Object.assign({},d,{waited:(Date.now()-t0)/1000}):d;}   // ZERO ERRORS: t0 = the first busy answer
 /* ROUND 3 (NETWORK-1): A SCAN NEVER WAITS ON A SILENT NETWORK. A slow /health is still "unknown", not "down" (BN-2),
    and /base keeps no timeout of its own (a real scan can take over a minute). But when nothing from the engine has
    answered (/health, any /progress poll, /base itself) LIVE_BOUND ms after the tap, the scan stops its ask and shows
@@ -8065,11 +8065,97 @@ function baseCall(u,tok){var n=0, t0=Date.now(), tap=SCAN_TAP||t0, last=null, cu
         if(late) d=prev;          // past the deadline the answer is the last busy one, whichever promise settled first
         if(tok!==scanTok||KIT_MOVED||cut) return d;
         if(d&&d.result&&d.result!=='engine_down'&&d.result!=='moved') engineHeard();
+        if(busyQuiet(d)&&!ask.fb) ask.fb=Date.now();   // ZERO ERRORS: the first busy answer starts the quiet window
         var w=busyAgain(d,n,t0);
-        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,t0); }
+        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,ask.fb||t0); }
         pgFreeze(true);           // REVIEWER RUNS 2 (CHAOS-1): the dial holds still; ROUND 3: through the next ask too
         last=d; n++; return netSleep(w*1000).then(function(){if(tok!==scanTok||cut) return d; return ask();});});}
     ask().then(end,function(){end(downResult());});});}
+/* ZERO ERRORS 2026-12-16 (see RZ): THE SCAN ASKS AGAIN QUIETLY BEFORE IT EVER GIVES UP. baseCall still runs its own
+   busy asks (BUSY_QUIET_*) first. Then an answer still busy, an engine down or restarting, a lost or stalled /base, an
+   Instagram or TikTok that did not answer, or any error that names no link problem is asked again on the scan screen:
+   the dial holds and its status line says RZ.hold, the wait is ZERO_STEPS seconds (or the answer's own retry_after,
+   2-20 s), until ZERO_SECS after the first failed answer. Each ask is a new /base for the same clip (the engine joins
+   one in flight and answers a finished one from its cache) with its own liveness bounds (SCAN_TAP moves to the ask).
+   With no network it waits for the network on the scan screen ("Waiting for a connection…") for as long as the user
+   stays, asking the moment the phone is back online and every ZERO_NET_POLL s in case its flag is wrong; the window
+   starts again once the network is back. The engine's per-user scan limit is waited out only when its retry_after
+   fits the window. A link nobody can read is never asked again. Back, Cancel or a new scan stops it (alive). What
+   still has no song after that lands on the rescue card (renderResult). */
+var ZERO_SECS=90, ZERO_STEPS=[3,6,10,15,20], ZERO_NET_POLL=15, ZERO_HUNT_SECS=60, ZERO_HOLD='';
+function zeroSay(k){if(ZERO_HOLD===k) return; ZERO_HOLD=k;
+  try{var dl=document.getElementById('dial'), bx=dl&&dl.querySelector('.wv-st');
+    if(bx){bx._wvi=null; wvStatus(dl,wvAt(wvS,pgClock()));}}catch(e){}}
+/* seconds to wait before the next quiet ask (after `n` of them, `left` s before the window closes), or -1: rescue now */
+function zeroWait(d,k,n,left){var ra=+(d&&d.retry_after)||0, w;
+  if(left<2) return -1;
+  if(k==='limit'){ if(!ra||ra>left) return -1; w=ra; }
+  else w=ra>0?Math.max(2,Math.min(20,ra)):ZERO_STEPS[Math.min(n,ZERO_STEPS.length-1)];
+  return Math.min(w,left);}
+/* waits ms (or until the network is back, when net); false when the scan was left meanwhile */
+function zeroSleep(ms,alive,net){return new Promise(function(ok){var done=false, t=0, iv=0;
+  function fin(v){if(done) return; done=true; clearTimeout(t); clearInterval(iv); window.removeEventListener('online',on); ok(v);}
+  function on(){setTimeout(function(){fin(alive());},400);}
+  if(net) window.addEventListener('online',on);
+  t=setTimeout(function(){fin(alive());},ms);
+  iv=setInterval(function(){if(!alive()) fin(false);},250);});}
+function zeroLoop(ask,alive){var t0=0, n=0;
+  function go(){return ask().then(function(d){
+    if(!alive()) return d;
+    var k=zeroKind(d);
+    if(!k||k==='unread'){ zeroSay(''); return d; }
+    if(!t0) t0=Date.now()-Math.max(0,+(d&&d.waited)||0)*1000;   // baseCall's own busy asks count toward the window
+    pgFreeze(true);
+    if(k==='offline'){ zeroSay('net');
+      return zeroSleep(ZERO_NET_POLL*1000,alive,true).then(function(ok){
+        if(!ok) return d; if(!netOffline()) t0=Date.now(); pgFreeze(false); return go();}); }
+    var w=zeroWait(d,k,n,ZERO_SECS-(Date.now()-t0)/1000);
+    if(w<0){ zeroSay(''); pgFreeze(false); return d; }
+    n++; zeroSay('ask');
+    return zeroSleep(w*1000,alive,false).then(function(ok){ if(!ok) return d; pgFreeze(false); return go(); });});}
+  return go();}
+function zeroBase(u,tok){var first=true;
+  return zeroLoop(function(){
+      if(!first){ SCAN_TAP=Date.now(); scanAdv(); SCAN_NET=true; }   // a new ask: its own liveness bounds
+      first=false; return baseCall(u,tok);},
+    function(){return tok===scanTok&&!leftScan&&!KIT_MOVED;});}
+/* listen mode: the same recording is sent again. Between its asks LISTEN_STOP stays set, so Back still ends the scan
+   and frees the page (goHome). A recording has no /progress stage, so a send that went out into a dead network is
+   only ended by SCAN_MAX once the network answers again; an ask after the first is stopped after ZERO_LISTEN_ASK ms
+   instead (a /listen answers in seconds) and sent once more. */
+var ZERO_LISTEN_ASK=45000;
+function zeroListen(blob,tok){var first=true, held=function(){};
+  var alive=function(){return tok===scanTok&&!leftScan;};
+  return zeroLoop(function(){
+      var again=!first, late=false, tm=0;
+      if(again) LISTEN_T0=Date.now(); first=false;
+      if(LISTEN_STOP===held) LISTEN_STOP=null;
+      var p=listenCall(blob,tok);
+      if(again){ var stop=LISTEN_STOP; tm=setTimeout(function(){ if(LISTEN_STOP===stop&&stop){ late=true; stop(); } },ZERO_LISTEN_ASK); }
+      return p.then(function(d){ clearTimeout(tm);
+        if(late&&alive()) d=stallResult();       // stopped by the bound above: asked again, never an end
+        if(alive()&&!LISTEN_STOP) LISTEN_STOP=held; return d; });},
+    alive).then(function(d){ if(LISTEN_STOP===held) LISTEN_STOP=null; return d; });}
+/* the version check asks again quietly too. A hunt that came back with no answer (its stream and the /edits fallback
+   failed, the engine was down, restarting or busy) is asked again through /edits with this scan's id (the engine
+   answers the hunt it already finished, joins one still running, or runs it) for up to ZERO_HUNT_SECS, and the tracker
+   counts each ask as the hunt moving (HG_ADV). Back or a new scan ends it as an aborted hunt (HUNT.abort). */
+function zeroHunt(url,onCand,tok){var t0=Date.now(), n=0, fb={scan:SCAN_ID||'', kit:huntKitOK()}, stop=false, wake=null;
+  var alive=function(){return tok===scanTok&&!leftScan&&!stop;};
+  var bad=function(f){return !!(f&&f.result!=='aborted'&&!f.base_song&&!f.base_uncertain&&
+    (!f.result||f.result==='engine_down'||f.result==='error'||f.result==='rate_limited'));};
+  function go(f){
+    if(n&&!alive()) return {result:'aborted'};   // Back or a new scan while this check asked again
+    if(!bad(f)) return f;
+    if(!alive()) return {result:'aborted'};
+    var w=zeroWait(f,'retry',n,ZERO_HUNT_SECS-(Date.now()-t0)/1000);
+    if(w<0) return f;
+    n++; HG_ADV=Date.now();
+    HUNT={url:url, pn:'', abort:function(){stop=true; if(wake) wake();}, poke:function(){}};
+    return new Promise(function(ok){wake=ok; zeroSleep(w*1000,alive,false).then(ok);})
+      .then(function(){ wake=null; if(!alive()) return {result:'aborted'};
+        HG_ADV=Date.now(); return call('/edits',url,fb).then(function(g){HG_ADV=Date.now(); return go(g);}); });}
+  return huntEdits(url,onCand).then(go);}
 /* REVIEWER RUNS 2. GP-4: the link's shape is checked before the free-scan gate, so text that is not a clip
    link gets its message and never the paywall. LA-1: at the limit, a video already counted, a find reopened
    from Finds (opt.reopen) and a video this phone holds an answer for (a replay) are free; a short link is
@@ -8198,7 +8284,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
   // it reports its own milestones now (one per candidate checked), so stopping here would
   // hand the bar back to guesswork for the part of the lookup that takes the most time.
   // finish() stops it.
-  return baseCall(p.url,tok).then(function(d){   // CALL-RETRY: no retry for a cancelled scan; FIX 4: quiet retries on busy
+  return zeroBase(p.url,tok).then(function(d){   // CALL-RETRY: no retry for a cancelled scan; FIX 4: quiet retries on busy; ZERO ERRORS: and on every failure
     if(tok!==scanTok) return;        // APPLYALL 2026-09-29 (finding 15): cancelled before it answered
     if(d&&d.result==='moved') return;  // NAMING 2026-09-30: the page is moving to the app's engine with this link
     if(KIT_MOVED&&d&&(d.result==='rate_limited'||d.result==='engine_down'||d.result==='error')){
@@ -8493,7 +8579,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
         // APPLYALL 2026-09-29: no "Still finding the exact version" line: the scan screen it
         // was written to is already gone
         var huntBudget=setTimeout(function(){ if(tok!==scanTok) return; budgetHit=true; settle(null); }, HUNT_BUDGET_MS);
-        return huntEdits(p.url,function(c,n){
+        return zeroHunt(p.url,function(c,n){   // ZERO ERRORS 2026-12-16: a failed version check is asked again quietly
           liveAdd(c);
           // No setProg here any more. This fires only on candidates that VERIFY, and the
           // engine now ticks on every candidate CHECKED, which is the honest denominator
@@ -8501,7 +8587,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
           // writing the bar is what made it jump.
           // APPLYALL 2026-09-29: the "Verified N versions" line it used to write went to the
           // scan screen, which is already gone; the rows themselves drop into the card.
-        }).then(function(full){
+        },tok).then(function(full){
           // A new scan or Back ended this hunt (see HUNT): nothing more will come for it.
           // APPLYALL 2026-09-29: Back before the 4 s budget settles now,
           // so `busy` clears at once instead of dropping new scans until the budget fires
@@ -9197,8 +9283,9 @@ function listenCall(blob,tok){var n=0, t0=Date.now(), last=null, cut=false, stop
         if(cut) return d;         // ROUND 4: the bound already ended this scan
         if(tok===scanTok&&d&&d.result&&d.result!=='engine_down') engineHeard();   // ROUND 4: the engine answered
         if(tok!==scanTok||leftScan) return d;
+        if(busyQuiet(d)&&!ask.fb) ask.fb=Date.now();   // ZERO ERRORS: the first busy answer starts the quiet window
         var w=busyAgain(d,n,t0);
-        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,t0); }
+        if(w<0){ if(!busyQuiet(d)) pgFreeze(false); return busyDone(d,ask.fb||t0); }
         pgFreeze(true);           // REVIEWER RUNS 2 (CHAOS-1); ROUND 3: held through the next ask too
         last=d; n++; return netSleep(w*1000).then(function(){if(!(tok===scanTok&&!leftScan)||cut) return d; return ask();});});}
     ask().then(end,function(){end(downResult());});});}
@@ -9217,7 +9304,7 @@ function sendListen(blob){
   headline('Finding song'); say('Building the audio fingerprint');
   pgReset(); setProg(10,58,'Matching the recording'); tipsOn(); scanAnimOn();
   LISTEN_T0=Date.now();                            // ROUND 5B: the dial waits for the engine's first answer (pgWaitWhy)
-  listenCall(blob,tok)
+  zeroListen(blob,tok)                             // ZERO ERRORS 2026-12-16: the recording is sent again quietly on every failure
     .then(function(d){
       if(tok!==scanTok||leftScan) return;   // ROUND 5 (item 2): Back, Cancel or a new scan ended it: no card, no count
       if(d&&d.wave) setWaveData(d.wave); else if(d&&d.peaks) setWaveData({amp:d.peaks,lo:[],hi:[]});
