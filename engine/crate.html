@@ -4893,25 +4893,31 @@ var RZ={
   vbtn:'Check again'};
 /* which rescue the answer needs: '' (an answer, no rescue), 'unread' (a link nobody can read: never asked again),
    'offline', 'limit' (the engine's per-user scan limit) or 'retry' (busy, down, restarting, a lost or empty answer).
-   CONTRACT for the engine (zero-ig): {result:'error', unreadable:'private'|'photo'|'gone'|'age'|'link'} is a definite
-   answer and shows the rescue card at once; {result:'error', retry_after:N} (or any error that names no link problem)
-   is asked again after N s. With neither field the page reads the error text (errLinkKind), so today's engine works. */
-function zeroKind(d){var r=d&&d.result;
+   CONTRACT with the engine (branch zero-ig, server.py _err_res): an error result may carry
+   unreadable:{platform, kind:'age'|'gone'|'private'|'photo'|'busy', fallback:'listen'|'retry'}. fallback 'listen' is a
+   definite answer: the rescue card at once, with that kind's reason line. fallback 'retry' (kind busy) is asked again
+   quietly, as is any error that names no link problem; retry_after:N on any answer sets the wait. A bare string
+   (unreadable:'photo') reads as fallback 'listen'. With no field the page reads the error text (errLinkKind), so an
+   engine without zero-ig works the same. */
+function zeroUnread(d){var u=d&&d.unreadable; if(!u) return null;
+  return typeof u==='object'?{kind:String(u.kind||''), retry:u.fallback==='retry'||u.kind==='busy'}:{kind:String(u), retry:false};}
+function zeroKind(d){var r=d&&d.result, u=zeroUnread(d);
   if(r==='moved'||r==='aborted') return '';
   if(d&&(d.base_song||d.base_uncertain)) return '';
   if(r==='no_match'||r==='uncertain') return '';
-  if(d&&(d.unreadable||d.bad_link||d.retry===false)) return 'unread';
+  if(u) return u.retry?(r==='engine_down'&&d.offline?'offline':'retry'):'unread';
+  if(d&&(d.bad_link||d.retry===false)) return 'unread';
   if(r==='error'&&errLinkKind(d.error)) return 'unread';
   if(r==='engine_down'&&d.offline) return 'offline';
   if(r==='rate_limited'&&d.busy==='limit') return 'limit';
   return 'retry';}
 /* the reason line for a link nobody can read (the server's `unreadable`, else the error text) */
-function rzWhy(d){var u=String((d&&d.unreadable)||'');
+function rzWhy(d){var x=zeroUnread(d), u=x?x.kind:'';
   return u==='photo'||u==='gone'||u==='age'?u:u?'private':(errLinkKind(d&&d.error)||'private');}
 function rescueCard(d){
   var k=zeroKind(d)||'retry', lis=!curURL&&(!!LISTEN_BLOB||!!(d&&d.listen)), mic=micOK()&&k!=='limit', w=rzWhy(d), sub;
   if(lis) sub=esc(RZ.subListen);
-  else if(k==='unread'&&d&&d.bad_link&&!d.unreadable) sub='Copy the link again from TikTok or Instagram and paste it here.';   // the engine turned the link down (a 4xx)
+  else if(k==='unread'&&d&&d.bad_link&&!zeroUnread(d)) sub='Copy the link again from TikTok or Instagram and paste it here.';   // the engine turned the link down (a 4xx)
   else if(k==='unread') sub=w==='age'?'This account hides its posts from some viewers. The mic can still hear it.'
     :w==='gone'?'This video was deleted or made private. If it still plays for you, the mic can hear it.'
     :w==='photo'?'Instagram only shares the song on photo posts with signed-in viewers. Play it out loud and the mic can hear it.'

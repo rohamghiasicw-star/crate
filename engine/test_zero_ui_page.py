@@ -11,7 +11,8 @@ engine's answers are mocked per failure kind. No network, no live server, no rea
   Z5  engine down (a 500 with no JSON, then a dropped connection): the rescue card, never "Couldn't reach Addify"
   Z6  an Instagram photo post: the rescue card at once (one /base ask), the photo-post line, Back to Instagram
   Z7  a private reel: the rescue card at once, the private line
-  Z8  the engine's `unreadable` field (contract for zero-ig): the rescue card at once with that reason
+  Z8  zero-ig's `unreadable` block {kind, fallback:listen}: the rescue card at once with that kind's reason;
+      {kind:busy, fallback:retry} is asked again quietly instead (Z8b)
   Z9  a 4xx with JSON (bad_link): the rescue card at once, never "That link didn't work"
   Z10 the engine's scan limit (retry_after longer than the window): the rescue card, Search only (no Listen)
   Z11 offline: the scan holds on "Waiting for a connection…" and runs by itself when the network is back
@@ -220,7 +221,8 @@ async def main(html, shots, only, real=None):
              200, "photo posts", "z6-photo-post-rescue.png"),
             ("Z7", "private reel", IGR % 7, {"result": "error", "error": "instagram reel is private (only the account's followers can see it)"},
              200, "private or region locked", "z7-private-reel-rescue.png"),
-            ("Z8", "engine field unreadable:gone", IGR % 8, {"result": "error", "unreadable": "gone", "error": "whatever the engine says"},
+            ("Z8", "zero-ig's unreadable block {kind:gone, fallback:listen}", IGR % 8,
+             {"result": "error", "unreadable": {"platform": "instagram", "kind": "gone", "fallback": "listen"}, "error": "whatever the engine says"},
              200, "deleted or made private", "z8-unreadable-field-rescue.png"),
             ("Z9", "a 4xx link refusal (bad_link)", CLIP % 9, {"error": "pass ?url=<a tiktok or instagram link>"},
              400, "Copy the link again", "z9-bad-link-rescue.png"),
@@ -243,6 +245,24 @@ async def main(html, shots, only, real=None):
                       % (secs, plat),
                       ok and route.st["n"] == 1 and line in c["text"] and c["listen"] and c["search"] and not c["again"]
                       and ("Back to " + plat) in c["back"] and clean(c), {"n": route.st["n"], "c": c})
+            finally:
+                await close(ctx)
+
+        # ---------------- Z8b: zero-ig's busy verdict is asked again, not a rescue ----------------
+        if want(8):
+            found = LG.nocrown(18)
+            busyig = {"result": "error", "error": "instagram did not answer (busy or rate limited), try again in a minute",
+                      "unreadable": {"platform": "instagram", "kind": "busy", "fallback": "retry"}}
+            base = seq((200, busyig), (200, LG.split(found)))
+            async def stream8(route):
+                return await route.fulfill(status=200, content_type="text/event-stream", body="event: done\ndata: " + json.dumps(found) + "\n\n")
+            ctx, pg = await page({"/base?url=": base, "/edits": stream8})
+            try:
+                await go(pg, IGR % 18)
+                ok = await until(pg, "()=>!!document.querySelector('#result .rtitle')&&document.getElementById('app').getAttribute('data-state')==='locked'", 20)
+                c = await pg.evaluate(CARD)
+                check("Z8b", "zero-ig's {kind:busy, fallback:retry} is asked again quietly and the second ask names the song (%d /base asks)" % base.st["n"],
+                      ok and base.st["n"] == 2 and not c["rz"] and clean(c), {"n": base.st["n"], "c": c})
             finally:
                 await close(ctx)
 

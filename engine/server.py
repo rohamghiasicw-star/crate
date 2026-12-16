@@ -12995,8 +12995,7 @@ class H(BaseHTTPRequestHandler):
                 res = dict(res, phone=_ph.report())
             self._send(200, res)
         except Exception as e:
-            res = {"result": "error", "error": str(e)[:200]}   # ZERO ERRORS: the limiter refunds it (RL.settle)
-            self._send(200, res)
+            self._send(200, {"result": "error", "error": str(e)[:200]})
         finally:
             RL.settle(_tk, res)          # APPLYALL 2026-09-29: no-op unless admitted
             if _ph is not None:
