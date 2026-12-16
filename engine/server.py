@@ -2592,6 +2592,21 @@ def _confirmed_hint_name(hint_texts):
     return {"title": r["cat_title"], "artist": r["cat_artist"]}
 
 
+def _err_res(e):
+    """The answer for a scan that raised: {"result": "error", "error": <text, as before>}. An Instagram
+    post no route could read (ig.Unreadable, zero-ig 16 Dec 2026) also carries
+    "unreadable": {"platform": "instagram", "kind": age | gone | private | photo | busy,
+                   "fallback": "listen" | "retry"}
+    so the page can pick its card from data instead of matching the text (the text is unchanged)."""
+    res = {"result": "error", "error": str(e)[:200]}
+    _ig = getattr(E, "ig", None)
+    _U = getattr(_ig, "Unreadable", None)
+    if _U is not None and isinstance(e, _U) and getattr(e, "kind", None):
+        res["unreadable"] = {"platform": "instagram", "kind": e.kind,
+                             "fallback": "retry" if e.kind == "busy" else "listen"}
+    return res
+
+
 def _get_source_noted(url, key):
     """E.get_source with ig.get_reel's "still trying" line wired to this scan's /progress step
     (IG PATIENCE 2026-12-13): each new line moves the page's liveness signature, so a scan that
@@ -12397,7 +12412,7 @@ class H(BaseHTTPRequestHandler):
                 _scan_result_put(link.split("?")[0], _sid, _r)   # before done: a fallback racing it finds it
                 q.put(("done", _r))
             except Exception as e:
-                _r = {"result": "error", "error": str(e)[:200]}
+                _r = _err_res(e)
                 q.put(("fail", _r))
             finally:
                 if _pn:
@@ -12998,7 +13013,7 @@ class H(BaseHTTPRequestHandler):
                 res = dict(res, phone=_ph.report())
             self._send(200, res)
         except Exception as e:
-            self._send(200, {"result": "error", "error": str(e)[:200]})
+            self._send(200, _err_res(e))
         finally:
             RL.settle(_tk, res)          # APPLYALL 2026-09-29: no-op unless admitted
             if _ph is not None:
@@ -13090,7 +13105,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 res = identify(link)
             except Exception as e:
-                res = {"result": "error", "error": str(e)[:200]}
+                res = _err_res(e)
             _clip_ledger(link, res)               # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
         finally:
             E.SCAN_TALLY.reset(ttok)
@@ -13122,7 +13137,7 @@ class H(BaseHTTPRequestHandler):
                 try:
                     res = identify_base(link)
                 except Exception as e:
-                    res = {"result": "error", "error": str(e)[:200]}
+                    res = _err_res(e)
                 out = _phone_mark(res, ph, key)   # before parking: joiners see the mark
             finally:
                 E.SCAN_TALLY.reset(ttok)
@@ -13200,7 +13215,7 @@ class H(BaseHTTPRequestHandler):
                 _clip_ledger(link, res)           # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
                 return res
             except Exception as e:
-                res = {"result": "error", "error": str(e)[:200]}
+                res = _err_res(e)
                 raise
             finally:
                 E.SCAN_TALLY.reset(ttok)
@@ -13215,7 +13230,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 res = job(None)
             except Exception as e:
-                res = {"result": "error", "error": str(e)[:200]}
+                res = _err_res(e)
         finally:
             slot()
         self._send(200, res)
@@ -13310,7 +13325,7 @@ class H(BaseHTTPRequestHandler):
                     (RL.cap_body(json.loads(body.decode())) or {}).get("id")))
             return self._send(404, {"error": "not found"})
         except Exception as e:
-            return self._send(200, {"result": "error", "error": str(e)[:200]})
+            return self._send(200, _err_res(e))
 
     def log_message(self, *a):
         pass

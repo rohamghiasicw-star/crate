@@ -77,7 +77,11 @@ class _Slot(object):
         self.pf, self.t, self.ev, self.answer, self.used = pf, time.time(), threading.Event(), None, False
 
     def put(self, answer):
-        if self.answer is None:          # the first answer stands: a retry never swaps it
+        # The first READ stands: a later answer never swaps a read that carried a video. A failed
+        # read (ok false: the phone's own network, Instagram slow on that phone) is replaced by a
+        # later good one, which is what the page's re-read on a retry of the scan sends (zero-ig,
+        # 16 Dec 2026: before, a retry inside 120 s reused the failed answer and never asked again).
+        if self.answer is None or (not _ok(self.answer) and _ok(answer)):
             self.answer = answer
         self.ev.set()
 
@@ -124,11 +128,16 @@ def bind(pf):
     return _slot(pf)
 
 
+def _ok(ans):
+    return isinstance(ans, dict) and bool(ans.get("ok"))
+
+
 def phone_for(slot):
-    """The callable ig.get_reel takes, or None."""
+    """The callable ig.get_reel takes, or None. ig.get_reel asks it once with the full wait, then
+    again with timeout 0 before each retry and before any error (a read that landed late)."""
     if slot is None:
         return None
-    return lambda code: slot.reel(code)
+    return lambda code, timeout=None: slot.reel(code, timeout)
 
 
 def http_post(q, body):

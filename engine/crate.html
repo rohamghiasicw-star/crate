@@ -2907,9 +2907,15 @@ function pfOK(){
 function pfStart(url){
   if(!pfOK()) return '';
   var code=pfCode(url); if(!code) return '';
-  if(PFQ&&PFQ.url===url&&Date.now()-PFQ.t<120e3) return PFQ.id;
-  var id=rid('p'); PFQ={url:url,id:id,t:Date.now()};
+  /* ZERO-IG (16 Dec 2026): a retry inside 120 s keeps the id. It used to keep the phone's FIRST answer too,
+     so a read that failed on the phone (its network, Instagram slow on it) was never tried again. Now a
+     failed read is read again under the same id (the engine takes a good answer over a failed one). */
+  var again=PFQ&&PFQ.url===url&&Date.now()-PFQ.t<120e3;
+  if(again&&!PFQ.bad) return PFQ.id;
+  var q=again?PFQ:{url:url,id:rid('p'),t:Date.now()}; q.bad=false; PFQ=q;
+  var id=q.id;
   var post=function(a){
+    if(!(a&&a.ok)) q.bad=true;
     fetch(ENGINE+'/phonefetch?pf='+id,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify(a)}).catch(function(){});};
   try{
