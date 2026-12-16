@@ -1811,6 +1811,7 @@ a.trk:has(+ .plb:focus-visible) .pl{outline:2px solid var(--accent);outline-offs
 .sendbtn{width:100%;margin-top:14px;padding:15px 12px;font-size:15px}
 .sendbtn svg{width:18px;height:18px}
 .sendbtn.wait{opacity:.6}
+.sendback{width:100%;margin-top:8px}
 .autonote{text-align:center;font-size:11.5px;color:var(--faint);margin-top:10px}
 .autonote button{color:var(--accent2);font-weight:600}
 .playermeta{display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -6432,19 +6433,9 @@ function renderResult(d,partial){
   // named, a name the card never showed.
   // ROUND 6 (LITERAL-R6-01): the same one-source words as the tiles (searchQ)
   var _oq={t:searchQ(d,_mv),a:''};
-  var plat=
-    '<div class="secrow">'+
-      '<button class="secbtn wide" id="otherbtn" type="button" aria-expanded="false" aria-controls="otherwrap">'+IC.ext+'<span>Find it in another app</span></button>'+
-      (function(){var on=isLiked(d.base_song,d.base_artist);
-        return '<button class="secbtn sq'+(on?' on':'')+'" id="likebtn" aria-label="'+(on?'Liked':'Like')+'" aria-pressed="'+on+'">'+(on?IC.heartfill:IC.heart)+'</button>';})()+
-    '</div>'+
-    '<div class="otherwrap" id="otherwrap" hidden><div class="sect">Find it in another app</div><div class="plat">'+
-      prow('Spotify',_oq.t,_oq.a,'spotify')+
-      prow('Apple Music',_oq.t,_oq.a,'apple')+
-      prow('SoundCloud',_oq.t,_oq.a,'soundcloud')+
-      prow('YouTube',_oq.t,_oq.a,'youtube')+
-    '</div></div>'+   // Konnor item 8: the auto-save note lives in You > Scanning now
-    addRow(d);        // ROUND 5C (RETURNING-USER-R5-06): Add to Finds, when scans are not added by themselves
+  // KONNOR 2026-12-16 ("way too much stuff here"): Find it in another app and the heart are gone; the Open in
+  // tiles above already open the song in each app. Add to Finds stays (only shown when scans are not saved by themselves).
+  var plat=addRow(d);        // ROUND 5C (RETURNING-USER-R5-06): Add to Finds, when scans are not added by themselves
   /* A one-word comment is not evidence. Konnor's own screenshot had "opinions" sitting
      under "circles by post malone" with equal weight, and another scan surfaced "fearles".
      Keep a hint only when it has at least two words and some length to it. */
@@ -6531,6 +6522,9 @@ function renderResult(d,partial){
   try{ipStop();}catch(e){}
   var sendRow=(hunting||d.demo||!shareable(d))?'':
     '<button class="navbtn go sendbtn" id="sendbtn" type="button">'+OBI.send+'<span>Send to a friend</span></button>';   // SEND TO A FRIEND (Konnor 2026-12-15)
+  // KONNOR 2026-12-16: under the vote only two things, Send to a friend and Back to Instagram (or TikTok). Find another
+  // song and Back go; the header arrow and the tab bar still lead out. Results with no Send button keep the old row.
+  if(sendRow){ sendRow+=(_vid?'<a class="navbtn sendback" id="tikbtn" href="'+esc(_vid)+'" target="_blank" rel="noopener">'+_picon+'<span>'+_plabel+'</span></a>':''); actions=''; }
   result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+(hunting?'':verdictRow(d))+sendRow+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29
   // the card was just rebuilt, so anything the hunt already verified has to be put back
   if(partial) livePaint();
