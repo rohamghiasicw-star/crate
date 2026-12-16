@@ -9627,7 +9627,32 @@ function sheetsOff(keepPaywall){
   if(onbOpen()){ if(onbMode==='replay') onbClose(); else onbDone(); }}
 /* ---------- boot ---------- */
 paintHome(); renderLib(); nav('idle'); kcPull(); freeGuardCheck();
+/* UPDATE NUDGE (Roham, Wed 16 Dec 2026: "get people to update"). The 1.0 app (user agent Addify/1.0) has no phone
+   read of Instagram reels and no phone-first Shazam, so its scans fail where 1.1 gets the song. On every open of a
+   1.0 app (not a scan arriving from the share sheet) a sheet asks once to update, with the App Store button. */
+function updNudge(){try{
+  if(!/\bAddify\/1\.0\b/.test(navigator.userAgent||'')) return;
+  if(/[?&]url=/.test(location.search)||location.pathname.indexOf('/share')===0) return;
+  if(sessionStorage.getItem('addify-upd-shown')==='1') return; sessionStorage.setItem('addify-upd-shown','1');
+  setTimeout(function(){
+    var ov=document.createElement('div'); ov.id='updsheet'; ov.className='pw';
+    ov.innerHTML='<div class="pws" role="dialog" aria-modal="true" aria-label="Update Addify" tabindex="-1">'+
+      '<div class="pwgrab" aria-hidden="true"></div>'+
+      '<div class="pwtop"><div><h2 class="pwh">Update Addify</h2></div>'+
+        '<button class="pwx" id="updx" aria-label="Close">'+IC.x+'</button></div>'+
+      '<p class="pwsub">The new version reads more reels and finds the exact edit faster. It takes a few seconds.</p>'+
+      '<div class="pwfoot"><button class="pwgo" id="updgo">Update now</button></div></div>';
+    document.body.appendChild(ov); onbEv('upd_open');
+    var close=function(){ov.remove();};
+    document.getElementById('updx').onclick=close;
+    ov.addEventListener('click',function(e){if(e.target===ov) close();});
+    document.getElementById('updgo').onclick=function(){onbEv('upd_tap');
+      window.open('https://apps.apple.com/app/id6815190677','_blank'); close();};
+  },1200);
+}catch(e){}}
 onbFlagsLoad();                                    // ONBOARDING 1214: which onboarding this phone gets
+updNudge();                                         // UPDATE NUDGE: 1.0 apps get asked to update
+
 fetchTrending();
 var _shared=sharedLink(), _sharedPage=_shared?null:sharedPage();
 var _viaSheet=!!_shared&&!/[?&]moved=1/.test(location.search);   // ONBOARDING v3: opened from the share sheet (NAMING: not a page that moved engines)
