@@ -4,9 +4,12 @@ Which onboarding the page shows. CRATE_ONB_TRYIT:
   unset / "0"  nobody gets the new flow (default; the page shows Konnor's v5 onboarding unchanged)
   "owners"     only a phone holding an owner cookie (owners.who: Roham, Konnor) gets it
   "1" / "all"  everyone gets it
-The new flow: slide 2's "Try it on a reel" (a canned replay of one real scan, no engine request, no free scan), and
-on iOS a pin step (share sheet: More, Edit, the green +, Done) as the last first-run screen. The page asks
-GET /onb/flags once at boot; an older server answers 404 and the page keeps v5. stdlib only.
+The new flow (as of ONBFIX 1216): three slides, Welcome, "Share a reel to Addify" (Konnor's Every time + First time
+only share-sheet rows, 15 Dec) and "Let's try it on a reel", which opens Instagram or TikTok so the person shares a
+real reel (that is a real scan and counts like any other; the canned replay was dropped in 46eb560). "Start scanning"
+and "Not now" land on Home; on iOS the pin card comes once, after the first real scan. The page asks GET /onb/flags
+once at boot and opens a fresh install's onboarding after the answer (at most 1.5 s); an older server answers 404 and
+the page keeps v5. stdlib only.
 """
 import os
 
