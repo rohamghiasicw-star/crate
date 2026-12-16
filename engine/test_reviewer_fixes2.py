@@ -553,19 +553,21 @@ async def main(html, only):
             if want(15):
                 busyb = {"result": "rate_limited", "busy": "shazam", "quiet": True, "retry_after": 20, "url": CLIP % 55}
                 ctx, pg = await page(overrides={"7000000000000000055": busyb})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")   # ZERO ERRORS 2026-12-16: the rescue card where the busy card was
                 await go(pg, CLIP % 55); await pg.wait_for_timeout(5000)
                 DL = "()=>({v:Math.round(pgNow*10)/10, st:(document.querySelector('#dial .wv-st .on')||{}).textContent||'', cancel:(function(){var c=document.getElementById('cancel'); var r=c.getBoundingClientRect(); return r.width>0&&r.height>0;})()})"
                 d1 = await pg.evaluate(DL); await pg.wait_for_timeout(6000); d2 = await pg.evaluate(DL)
                 check("R2-15a", "During a quiet busy wait the dial holds still, says 'Addify is busy, keeping your place', Cancel on screen",
                       d1["v"] == d2["v"] and d1["st"] == "Addify is busy, keeping your place" and d1["cancel"], {"t5": d1, "t11": d2})
-                t = await until(pg, "()=>{var t=document.getElementById('result').innerText; return t.indexOf('Addify is busy')>=0&&t;}", 45)
+                t = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')&&!busy&&document.getElementById('result').innerText", 45)
                 el = time.time()
                 asks = len([x for x in pg.seen if x[2].startswith("/base")])
-                check("R2-15b", "The busy card with Try again comes after about 40 s of quiet asks, not 6 minutes",
-                      bool(t) and "Try again" in t and asks >= 2, {"text": t, "asks": asks})
+                ag = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
+                check("R2-15b", "The rescue card (was the busy card) with Scan the link again comes after about 40 s of quiet busy asks (ZERO_SECS 0 here), not 6 minutes",
+                      bool(t) and ag and asks >= 2, {"text": t, "asks": asks})
                 lm = await pg.evaluate("()=>{renderResult({result:'rate_limited',busy:'shazam',waited:75},false); return document.getElementById('result').innerText;}")
-                check("R2-15c", "After a wait longer than a minute the card does not say 'in the last minute'",
-                      "in the last minute" not in lm and "Too many song lookups right now." in lm, lm)
+                check("R2-15c", "After a wait longer than a minute the card does not say 'in the last minute' (the rescue card names no wait at all)",
+                      "in the last minute" not in lm and "Too many song lookups" not in lm and "Scan the link again" in lm, lm)
                 check("R2-15d", "No page errors in the busy wait", not pg.errs, pg.errs); await ctx.close()
 
         except Exception as e:

@@ -9,8 +9,8 @@ and the promise-ledger mock engine. No network, no live server: every outside re
   reach Addify") are the rescue card now, reached after the page's quiet asks (ZERO_SECS). R1, R2a and R4 test the layer
   under those asks, so they set ZERO_SECS=0: the rescue card shows exactly when the old card did. The quiet asks
   themselves are test_zero_ui_page.py.
-  R3  listen mode: the offline and "Couldn't reach Addify" Try again sends the recording again (and so does the
-      network coming back)
+  R3  listen mode: the recording is kept and sent again (ZERO ERRORS: quietly, no card; offline it holds on "Waiting for
+      a connection" and the network coming back sends it)
   R4  a server slow to say busy: the dial holds from the first busy answer to the card, and the card is up by ~40 s
       (link scans and listen mode)
   R5  the count toast is not squeezed into a narrow pill
@@ -306,29 +306,30 @@ async def main(html, pages_dir, yml, only):
                     st["n"] += 1
                     if st["down"]: return await route.abort("failed")
                     return await route.fulfill(status=200, content_type="application/json", body=json.dumps(FOUND_L))
+                # ZERO ERRORS 2026-12-16: no "Couldn't reach Addify" card. The page keeps the recording and sends it again
+                # quietly on the scan screen; once the engine answers, the song lands with no tap
                 ctx, pg = await page(routes={"/listen": listen})
                 await pg.evaluate(BLOB)
-                card = await until(pg, HAS, 20, NOT_REACH); n0 = st["n"]
-                # ROUND 9 (BAD-NETWORK-R9-01): the online card says it kept the scan, with no queue chip (nothing runs by itself)
-                q = await pg.evaluate("()=>{var t=document.getElementById('result').innerText; return t.indexOf('We kept your scan')>=0&&t.indexOf('queued')<0&&t.indexOf('Runs when')<0;}")
+                await until(pg, "()=>false", 10); n0 = st["n"]
+                held = await pg.evaluate("()=>({state:document.getElementById('app').getAttribute('data-state'), card:!!document.querySelector('#result .note'), t:document.getElementById('result').innerText})")
                 st["down"] = False
-                await pg.evaluate("()=>document.getElementById('retrybtn').click()")
-                song = await until(pg, HAS, 15, "Listen Song")
-                check("R3a", "Listen mode, 'Couldn't reach Addify': the card keeps the scan, and Try again sends the recording again and lands the song",
-                      bool(card) and q and st["n"] == n0 + 1 and bool(song), {"card": (card or "")[:120], "queued": q, "listen_asks": [n0, st["n"]], "song": bool(song)})
+                song = await until(pg, HAS, 30, "Listen Song")
+                check("R3a", "Listen mode, the engine unreachable: no card, the same recording is sent again quietly, and once it answers the song lands with no tap",
+                      n0 >= 2 and held["state"] == "scanning" and not held["card"] and NOT_REACH not in held["t"] and bool(song) and st["n"] > n0,
+                      {"held": held, "listen_asks": [n0, st["n"]], "song": bool(song)})
                 await close(ctx)
                 st = {"down": True, "n": 0}   # offline: Chromium still hands routed requests to the route, so it fails them too
                 ctx, pg = await page(routes={"/listen": listen})
                 await pg.ctx.set_offline(True)
                 await pg.evaluate(BLOB)
-                card = await until(pg, HAS, 30, "You're offline"); n0 = st["n"]
+                card = await until(pg, "()=>{var s=document.querySelector('#dial .wv-st .on'); return document.getElementById('app').getAttribute('data-state')==='scanning'&&!!s&&/connection/.test(s.textContent)&&s.textContent;}", 30); n0 = st["n"]
                 st["down"] = False
                 await pg.ctx.set_offline(False); await pg.wait_for_timeout(300)
                 auto = await until(pg, HAS, 4, "Listen Song")
                 if not auto:   # the network coming back: some engines fire no 'online' event for set_offline
                     await pg.evaluate("()=>window.dispatchEvent(new Event('online'))")
                     auto = await until(pg, HAS, 10, "Listen Song")
-                check("R3b", "Listen mode offline: 'You're offline', then the network coming back sends the same recording and lands the song",
+                check("R3b", "Listen mode offline: the scan holds on 'Waiting for a connection' (was the 'You're offline' card), then the network coming back sends the same recording and lands the song",
                       bool(card) and bool(auto) and st["n"] >= n0 + 1, {"card": (card or "")[:120], "listen_asks": [n0, st["n"]], "song": bool(auto)})
                 check("R3c", "No page errors in listen mode", not pg.errs, pg.errs)
                 await close(ctx)
