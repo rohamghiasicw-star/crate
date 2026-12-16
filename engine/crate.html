@@ -7787,7 +7787,7 @@ function renderProf(){
     '<div class="sect">Scanning</div><div class="setlist">'+
       // ONBOARDING v3 2026-09-30 (Konnor): the way back to the share sheet steps, screen 2 replayed
       '<button class="setrow" id="pfhowto"><span class="st">How to add Addify</span><span class="go2">'+IC.rchev+'</span></button>'+
-      (ONB_NEW?'<button class="setrow" id="pfonbre"><span class="st">Replay onboarding</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // OWNER PREVIEW 1214
+      (OWN?'<button class="setrow" id="pfonbre"><span class="st">Replay onboarding</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // OWNER ONLY (Roham Wed 16 Dec 2026: Replay onboarding is for the two owners, never everyone): shows only on a phone where the owner code was typed
       '<div class="setrow"><span class="st">Add every match to Finds</span><button class="sw'+(autoOn()?' on':'')+'" id="pfauto" role="switch" aria-checked="'+autoOn()+'" aria-label="Add every match to Finds"></button></div>'+
       '</div>'+   // APPLYALL 2026-09-29 (build 3): the "Notifications / iOS app" placeholder row is gone
     '<div class="sect">Manage</div><div class="setlist">'+

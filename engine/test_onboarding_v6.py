@@ -130,8 +130,14 @@ async def main():
         check("F1", "No flag: 2 dots, slide 2 is v5 (Start scanning + Skip), Start scanning lands on Home, no Replay onboarding row",
               s["dots"] == 2 and s2["btns"] == ["Instagram", "TikTok", "Start scanning", "Skip"] and not s3["open"] and s3["onboarded"] == "1" and not rb, [s, s2, s3, rb])
         await ctx.close()
-        # ---- OWNER PREVIEW: You tab > Replay onboarding, on a phone that finished onboarding long ago
+        # ---- NOT AN OWNER (new flow on for everyone): the You tab never shows Replay onboarding (Roham, Wed 16 Dec 2026)
         ctx, pg = await fresh(pre="try{localStorage.setItem('addify-onboarded','1');localStorage.setItem('addify-pin-shown','1');}catch(e){}")
+        await pg.click("#tb-prof"); await pg.wait_for_timeout(700)
+        rb = await pg.evaluate("()=>!!document.getElementById('pfonbre')")
+        check("R0", "Not an owner, new flow on: no Replay onboarding row on the You tab", not rb, rb)
+        await ctx.close()
+        # ---- OWNER: You tab > Replay onboarding, on an owner phone that finished onboarding long ago
+        ctx, pg = await fresh(pre="try{localStorage.setItem('addify-onboarded','1');localStorage.setItem('addify-pin-shown','1');localStorage.setItem('addify-own','1');}catch(e){}")
         s = await pg.evaluate(ONB)
         await pg.click("#tb-prof"); await pg.wait_for_timeout(700)
         await pg.screenshot(path=OUT + "/12-owner-profile.png")
