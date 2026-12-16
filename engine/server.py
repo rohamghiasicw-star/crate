@@ -37,6 +37,7 @@ import metacfg as METACFG     # META KEYS: /cfg/meta, {} unless CRATE_META_APP_I
 import ratelimit as RL
 import vidcache as VC          # SPEED FIX 1: the video key and what a saved answer may be
 import owners as OWN          # OWNER LOCK 2026-12-11: which requests come from Roham or Konnor
+import sharelink as SL         # SEND TO A FRIEND 2026-12-15: addify.app/s/<id>, the friend's page for one find
 RL.configure(tlog=E.tlog)     # rl_seen / rl_refuse rows, only when CRATE_TIMING is set
 import find_song as _FS
 
@@ -12682,6 +12683,19 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         if name in STATIC_PAGES:
             return self._send_static_page(name)
+        if u.path.startswith("/s/"):
+            # SEND TO A FRIEND (Konnor 2026-12-15): the page a shared link opens
+            _sh = SL.get(u.path[3:].strip("/"))
+            if not _sh:
+                return self._send(404, {"error": "not found"})
+            b = SL.page(_sh).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "public, max-age=300")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if u.path == "/progress":
             # What the engine is doing on THIS clip, right now. Polled by the page while
             # it waits on /base, which is one long awaited call with no events of its own.
@@ -13222,6 +13236,21 @@ class H(BaseHTTPRequestHandler):
         if n <= 0 or n > 32 * 1024 * 1024:
             return self._send(400, {"error": "bad body size"})
         body = self.rfile.read(n)
+        if u.path == "/sharelink":
+            # SEND TO A FRIEND (Konnor 2026-12-15): one short link per shared find
+            if RL.MODE != "off":
+                _ra = RL.take(self, "write")
+                if _ra:
+                    return self._send_ra(200, {"ok": False, "error":
+                                               "Too many at once. Try again in a minute."}, _ra)
+            try:
+                _sb = json.loads(body.decode() or "{}") if n < 16384 else {}
+            except Exception:
+                _sb = {}
+            try:
+                return self._send(200, SL.create(_sb))
+            except Exception:
+                return self._send(200, {"ok": False, "error": "try again"})
         if u.path in ("/review/note", "/feedback", "/feedback/erase") and RL.MODE != "off":
             # APPLYALL 2026-09-29: stored writes get a small bucket, capped strings and
             # capped files (erase is never refused for a full file)

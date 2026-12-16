@@ -1808,6 +1808,9 @@ a.trk:has(+ .plb:focus-visible) .pl{outline:2px solid var(--accent);outline-offs
 .navbtn.half span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .navbtn.go{background:var(--accent);border-color:transparent;color:var(--on-accent)}
 .navbtn.go svg{color:var(--on-accent)}
+.sendbtn{width:100%;margin-top:14px;padding:15px 12px;font-size:15px}
+.sendbtn svg{width:18px;height:18px}
+.sendbtn.wait{opacity:.6}
 .autonote{text-align:center;font-size:11.5px;color:var(--faint);margin-top:10px}
 .autonote button{color:var(--accent2);font-weight:600}
 .playermeta{display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -6526,7 +6529,9 @@ function renderResult(d,partial){
   // The old card's player dies with its markup; drop its timers and handles so the new cover
   // starts clean (a detached <audio> or iframe has already stopped).
   try{ipStop();}catch(e){}
-  result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+(hunting?'':verdictRow(d))+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29
+  var sendRow=(hunting||d.demo||!shareable(d))?'':
+    '<button class="navbtn go sendbtn" id="sendbtn" type="button">'+OBI.send+'<span>Send to a friend</span></button>';   // SEND TO A FRIEND (Konnor 2026-12-15)
+  result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+(hunting?'':verdictRow(d))+sendRow+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29
   // the card was just rebuilt, so anything the hunt already verified has to be put back
   if(partial) livePaint();
   var _heroImg=result.querySelector('.hero img.art');   // the cover on screen (a crown: the version's)
@@ -6570,6 +6575,9 @@ function renderResult(d,partial){
   var _ipx=document.getElementById('iplx'); if(_ipx) _ipx.onclick=ipClose;
   // Find another song / Back both return to the scan screen, the same place the header
   // arrow goes. The TikTok link is a plain anchor, so it needs no handler here.
+  var sdb=document.getElementById('sendbtn');
+  if(sdb) sdb.onclick=function(){if(sdb.classList.contains('wait')) return; sdb.classList.add('wait');
+    sendFind(d, function(){}); setTimeout(function(){sdb.classList.remove('wait');},1200);};
   var agb=document.getElementById('againbtn');
   if(agb) agb.onclick=goHome;
   var bkb=document.getElementById('backbtn');
@@ -6597,6 +6605,29 @@ function songURL(d){
   var l=(d.links||[]).filter(function(x){return x&&x.exact&&x.url;})[0]; if(l) return l.url;
   if(d.shazam&&!isShazamURL(d.shazam)) return d.shazam;
   return d.base_song?'https://open.spotify.com/search/'+encodeURIComponent((d.base_artist?d.base_artist+' ':'')+d.base_song):'';}
+/* SEND TO A FRIEND (Konnor 2026-12-15: "I don't wanna force it, just the link"). Both share buttons send one
+   addify.app/s/<id> link and no text. The friend's page shows the song, its version tag, the service's own player and
+   Get Addify. If the link can't be made, the song's own link goes instead, as before. */
+function shareKind(d){if(!d||!d.exact) return 'song'; var h=crownHead(d); return h==='exact'?'exact':(h==='source'?'source':'closest');}
+function shareBody(d){var nm=cardName(d), mv=null; try{mv=mainVersion(d);}catch(e){}
+  return {title:nm.title||d.base_song||'', by:nm.by||d.base_artist||'', kind:shareKind(d),
+          art:(mv&&mv.art)||d.art||'', link:songURL(d)};}
+function shareLink(d){
+  if(d._sl) return Promise.resolve(d._sl);
+  return fetch(ENGINE+'/sharelink',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(shareBody(d))})
+    .then(function(r){return r.json();})
+    .then(function(j){if(j&&j.ok&&j.url){d._sl=j.url; return j.url;} throw new Error('sharelink');});}
+function sendFind(d, done){
+  if(!shareable(d)) return;
+  var go=function(u){
+    if(!u) return;
+    var N=window.ADDIFY_NATIVE;
+    if(N&&N.share&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.addify){
+      window.webkit.messageHandlers.addify.postMessage({type:'share', url:u, text:'', title:'Addify'});
+      if(done) done(); return;}
+    if(navigator.share){navigator.share({url:u}).then(function(){if(done) done();}).catch(function(){}); return;}
+    if(navigator.clipboard) navigator.clipboard.writeText(u).then(function(){if(done) done();});};
+  shareLink(d).then(go, function(){go(songURL(d));});}
 /* APPLYALL 2026-09-29 (review finding 20): the card's own verdict when it will not say
    "Original" (editBadge): stored with the find so Finds says the same thing. */
 /* a find saved before this fix may still hold a Shazam page: send it to the search instead */
@@ -9008,31 +9039,9 @@ var backHandler=goHome;
 document.getElementById('cancel').onclick=goHome;
 document.getElementById('lcancel').onclick=goHome;
 document.getElementById('share').onclick=function(){
-  var d=lastResult; if(!shareable(d)) return; var u=songURL(d);   // APPLYALL 2026-09-29 (finding 17); ROUND 3: never a song the card didn't name
+  var d=lastResult; if(!shareable(d)) return;   // ROUND 3: never a song the card didn't name
   var sh=document.getElementById('share');
-  var confirm=function(){sh.innerHTML=IC.tick; setTimeout(function(){sh.innerHTML=IC.share;},1400);};   // APPLYALL 2026-09-29 (build 3): a tick, not the saved bookmark
-  var _nm=cardName(d), title=_nm.title||'Addify', artist=_nm.by||'';   // REVIEWER RUNS 2 (LAWYER-06): the card's name
-  // ROUND 7 (LITERAL-R7-01): a song line ("Blow (Electro Remix) · Hoodfellas") is not who made the upload: it follows the
-  // title as the app's banner prints it ("<title> - <line>"), never "<title> by <song>"
-  var text=_nm.title?(_nm.title+(artist?(_nm.of?' - ':' by ')+artist:'')):'';
-  // Inside the app the share sheet has to come from the native side. WKWebView does not
-  // expose navigator.share, so the old web-only call did nothing and the clipboard fallback
-  // ran silently, which is why the button looked dead. Hand the song to the native bridge
-  // and it raises the phone's real share sheet (Messages, AirDrop, and the rest). The
-  // share flag is only set by app builds that carry that handler, so older builds and plain
-  // browsers keep taking the web path below.
-  var N=window.ADDIFY_NATIVE;
-  if(N&&N.share&&window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.addify){
-    window.webkit.messageHandlers.addify.postMessage({type:'share', url:u, text:text, title:title});
-    confirm();
-    return;
-  }
-  // Safari and the preview browser: the Web Share API where it exists, then a clipboard copy.
-  if(navigator.share){
-    navigator.share({title:title, text:text, url:u}).then(confirm).catch(function(){});
-    return;
-  }
-  if(navigator.clipboard) navigator.clipboard.writeText(u).then(confirm);};
+  sendFind(d, function(){sh.innerHTML=IC.tick; setTimeout(function(){sh.innerHTML=IC.share;},1400);});};
 
 /* ============================================================
    LISTEN MODE - the mic is real: WebAudio levels on screen, the
