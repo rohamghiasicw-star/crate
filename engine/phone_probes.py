@@ -76,6 +76,34 @@ CEILING = float(os.environ.get("CRATE_PHONE_CEILING", ANSWER_TIMEOUT + 0.5))
 # miss is then a miss), which is the App Store posture once the phone path is proven.
 FALLBACK = _flag("CRATE_PHONE_FALLBACK", True)
 MAX_MISSES = max(1, int(os.environ.get("CRATE_PHONE_MAX_MISSES", "2")))
+# PHONE FIRST, SERVER AS BACKUP (2026-12-16, zero Shazam busy; findings/zero-shazam-busy-2026-12-16.md).
+# Live tlog 9-16 Dec: 2,999 phone answers, p50 0.92 s, p95 2.76 s, p99 4.43 s, max 6.94 s. But 94 of the
+# 147 "late" probes were a scan's FIRST TWO (ShazamKit cold start on the phone; the late answers that
+# were logged came 7.2-18.2 s after the probe, 12 of 20 of them matches), and the old rule turned each
+# into a stall, then the third probe found both page pollers still busy ("unclaimed"), the session was
+# `degraded` for the rest of the scan and the server carried it: 11 such scans sent 122 server calls,
+# while 111 healthy phone scans sent 1. Every busy answer since 13 Dec had this shape. So, with
+# CRATE_PHONE_HEDGE_S > 0 (0 = the old rule, byte for byte):
+#   * HEDGE: a probe the phone has not answered HEDGE_S after it was queued also goes to the server;
+#     the first real answer (a hit or a real no-match) wins, the other is dropped. A server refusal
+#     is not an answer: the probe keeps waiting for the phone, up to LATE_MAX_S. Only a probe neither
+#     answered by then is a stall (TimeoutError) or, if Shazam refused it, Throttled.
+#   * BUSY IS NOT GONE: a probe arriving while every page poller holds a probe younger than LATE_MAX_S
+#     (the phone is working, just slow) goes straight to the server and is no miss; nothing degrades.
+#   * RESCUE: a probe the server could not get through (Throttled) on a degraded or busy session is
+#     offered to the phone, which has its own Apple quota, before the probe gives up.
+#   * RECOVERY: a late answer proves the phone alive: misses reset, a "late" / "unclaimed" degrade ends.
+HEDGE_S = float(os.environ.get("CRATE_PHONE_HEDGE_S", "4.0") or 0)
+LATE_MAX_S = float(os.environ.get("CRATE_PHONE_LATE_MAX_S", "20") or 20)
+if HEDGE_S > 0 and not (os.environ.get("CRATE_PHONE_CEILING") or "").strip():
+    # the engine's own wait_for (unpaced engines only; a paced probe has none) must not cut
+    # a probe that is still waiting for the phone behind a server refusal
+    CEILING = max(CEILING, LATE_MAX_S + 0.5)
+
+
+def _hedge_s():
+    """How long the phone has a probe to itself: HEDGE_S, never past ANSWER_TIMEOUT."""
+    return min(HEDGE_S, ANSWER_TIMEOUT) if HEDGE_S > 0 else 0.0
 # NAMING.md 2026-09-30. The page also sends ?kit= on /edits and /edits/stream, and the engine
 # binds it there too, so a hunt that has to redo the naming half (its /base session is gone:
 # a restart, the page's /edits fallback) asks the same phone instead of the server's Shazam,
@@ -188,7 +216,8 @@ class PhoneSession(object):
         self._lat = []
         self._late = collections.OrderedDict()   # job id -> when it was queued, for late answers
         self.n = {"asked": 0, "matched": 0, "no_match": 0, "errors": 0, "unclaimed": 0,
-                  "late": 0, "server": 0}
+                  "late": 0, "server": 0, "hedged": 0, "overflow": 0, "rescued": 0,
+                  "late_answers": 0}
 
     # ------------------------------------------------------------------ HTTP side
     def next_job(self, wait):
@@ -225,6 +254,14 @@ class PhoneSession(object):
             # be dropped here without a trace (caddy said: median 4.72 s, max 8.37 s on 12-13).
             _tlog("phone_late_answer", time.time() - t_late,
                   matched=bool((answer or {}).get("matched")) if isinstance(answer, dict) else None)
+            if HEDGE_S > 0 and isinstance(answer, dict) and (
+                    answer.get("matched") or answer.get("reason") == "no_match"):
+                # RECOVERY: the phone is alive, only slow (a cold start): ask it again
+                self.n["late_answers"] += 1
+                self.misses = 0
+                if self.degraded in ("late", "unclaimed"):
+                    _tlog("phone_recovered", time.time() - self.t0, was=self.degraded)
+                    self.degraded = None
             return False
         if job is None or job.answer.done():
             return False
@@ -274,6 +311,11 @@ class PhoneSession(object):
     async def _server(self, path, server):
         if not FALLBACK:
             raise RuntimeError("phone did not answer and CRATE_PHONE_FALLBACK=0")
+        if HEDGE_S > 0 and _fs._routed():
+            # HEDGE: with route health the pacer spreads calls over every route itself, so a
+            # hedged call never queues behind another probe's slot wait on this lock
+            self.n["server"] += 1
+            return await server(path)
         loop = asyncio.get_event_loop()
         lk = self._fb.get(loop)
         if lk is None:
@@ -282,25 +324,183 @@ class PhoneSession(object):
             self.n["server"] += 1
             return await server(path)
 
+    def _busy(self, now=None):
+        """HEDGE: is the phone working through probes it holds (every page poller has one,
+        none older than LATE_MAX_S)? Then a new probe would wait for a free poller: it is not a
+        phone that went away."""
+        now = now or time.time()
+        with self._cv:
+            # a probe the server answered while the phone still works on it sits in _late until
+            # the phone's answer arrives: its poller is just as busy as one on a claimed probe
+            held = [j.t_claim or j.t0 for j in self._claimed.values()] + list(self._late.values())
+        held = [t for t in held if now - t < LATE_MAX_S]
+        return len(held) >= self.conc
+
+    def _rescuable(self):
+        """May a probe the server could not get through still be offered to this phone?"""
+        return (HEDGE_S > 0 and self.polled and not self.closed
+                and self.degraded not in ("absent", "errors"))
+
+    @staticmethod
+    def _late_end(job):
+        """When this probe stops waiting for the phone: LATE_MAX_S after it was queued, and
+        never inside the scan's last PACE_TAIL_S (find_song deadline)."""
+        end = job.t0 + LATE_MAX_S
+        sc = _fs.SCAN.get()
+        d = (sc or {}).get("deadline")
+        if d:
+            end = min(end, d - _fs.PACE_TAIL_S)
+        return end
+
+    def _late_mark(self, job):
+        with self._cv:
+            self._late[job.id] = job.t0
+            while len(self._late) > 64:
+                self._late.popitem(last=False)
+
+    def _answer_hit(self, r, job, kind_extra=None):
+        """A phone answer (matched / no_match / error) -> (True, hit-or-None) when it is a real
+        answer, (False, None) for an error (already counted and logged)."""
+        dt = time.time() - job.t0
+        self._lat.append(dt)
+        _tlog("phone_probe", dt, kind=r.get("reason"), matched=bool(r.get("matched")),
+              claim=round((job.t_claim or job.t0) - job.t0, 3),
+              native=r.get("t_total"), audio_secs=job.secs,
+              **({"via": kind_extra} if kind_extra else {}))
+        if r.get("matched"):
+            self.misses = 0
+            self.n["matched"] += 1
+            hit = _fs._kit_hit(r, backend="shazamkit-phone")
+            if hit is not None and r.get("artwork_url"):
+                hit["art"] = r["artwork_url"]
+            return True, hit
+        if r.get("reason") == "no_match":
+            self.misses = 0
+            self.n["no_match"] += 1
+            return True, None                # a real answer: never re-asked elsewhere
+        self.n["errors"] += 1
+        self._miss("errors")
+        _tlog("phone_probe_error", dt, domain=r.get("domain"), code=r.get("code"),
+              err=(r.get("error") or "")[:120])
+        return False, None
+
+    def _queue_job(self, pcm):
+        job = _Job(pcm)
+        with self._cv:
+            if self.closed:
+                return None
+            self._queue.append(job)
+            self.n["asked"] += 1
+            self._cv.notify()
+        return job
+
+    async def _server_first(self, path, server, kind):
+        """The server answers; if Shazam will not take the call (Throttled), the phone gets the
+        probe and LATE_MAX_S to answer it (RESCUE) before the probe gives up."""
+        try:
+            return await self._server(path, server)
+        except _fs.Throttled as ex:
+            if not self._rescuable():
+                raise
+            err = ex
+        try:
+            pcm = await _pcm16k(path)
+        except Exception:
+            raise err
+        job = self._queue_job(pcm)
+        if job is None:
+            raise err
+        cf = asyncio.wrap_future(job.claimed)
+        af = asyncio.wrap_future(job.answer)
+        try:
+            # a phone that does not pick the probe up soon is not there: give up quickly
+            done, _ = await asyncio.wait({cf}, timeout=max(0.05, min(
+                2.0 * CLAIM_TIMEOUT, self._late_end(job) - time.time())))
+            if not done:
+                _tlog("phone_probe", time.time() - job.t0, kind="rescue_unclaimed", after=kind)
+                raise err
+            done, _ = await asyncio.wait({af}, timeout=max(0.05, self._late_end(job) - time.time()))
+            if done and not af.cancelled():
+                ok, hit = self._answer_hit(af.result(), job, kind_extra="rescue")
+                if ok:
+                    self.n["rescued"] += 1
+                    return hit
+            if not done:
+                self._late_mark(job)
+            _tlog("phone_probe", time.time() - job.t0, kind="rescue_failed", after=kind)
+            raise err
+        finally:
+            for fut in (cf, af):
+                if not fut.done():
+                    fut.cancel()
+            self._forget(job)
+
+    async def _hedged(self, job, af, path, server):
+        """HEDGE: the phone alone until HEDGE_S after the probe was queued, then the phone and
+        the server together; the first real answer wins. -> ("phone", answer dict),
+        ("server", hit) or raises (TimeoutError: nobody answered by LATE_MAX_S; Throttled:
+        Shazam refused the server's call and the phone never answered)."""
+        done, _ = await asyncio.wait({af}, timeout=max(0.05, job.t0 + _hedge_s() - time.time()))
+        if done:
+            return "phone", af
+        self.n["hedged"] += 1
+        st = asyncio.ensure_future(self._server(path, server))
+        srv_err = None
+        pending = {af, st}
+        try:
+            while pending:
+                left = self._late_end(job) - time.time()
+                if left <= 0:
+                    break
+                done, pending = await asyncio.wait(pending, timeout=left,
+                                                   return_when=asyncio.FIRST_COMPLETED)
+                if not done:
+                    break
+                if af in done:
+                    if af.cancelled():          # the session closed under the probe
+                        continue
+                    ok, hit = self._answer_hit(af.result(), job)
+                    if ok:
+                        return "answered", hit
+                    continue                    # a phone error: the server is already asked
+                if st in done:
+                    try:
+                        hit = st.result()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as ex:     # Shazam refused it: the phone may still answer
+                        srv_err = ex
+                        continue
+                    return "server", hit
+        finally:
+            if not st.done():
+                st.cancel()
+        if srv_err is not None and not af.done():
+            raise srv_err
+        if srv_err is not None and not isinstance(srv_err, asyncio.TimeoutError):
+            raise srv_err
+        raise asyncio.TimeoutError()
+
     async def shazam(self, path, server):
         """find_song.shazam() for a scan with a phone attached. Same contract: a hit dict,
         None for a real no-match, TimeoutError for a stall, anything else is an error."""
+        hedge = HEDGE_S > 0
         if self.degraded is not None or self.closed:
+            if hedge:
+                return await self._server_first(path, server, "degraded")
             return await self._server(path, server)
+        if hedge and self._busy():
+            # BUSY IS NOT GONE: both pollers hold a probe; the server takes this one, no miss
+            self.n["overflow"] += 1
+            _tlog("phone_probe", 0.0, kind="overflow")
+            return await self._server_first(path, server, "overflow")
         try:
             pcm = await _pcm16k(path)
         except Exception as ex:
             # ffmpeg could not read the cut: the probe still deserves an answer
             _tlog("phone_pcm_failed", 0.0, err=str(ex)[:120])
             return await self._server(path, server)
-        job = _Job(pcm)
-        with self._cv:
-            if self.closed:
-                job = None
-            else:
-                self._queue.append(job)
-                self.n["asked"] += 1
-                self._cv.notify()
+        job = self._queue_job(pcm)
         if job is None:
             return await self._server(path, server)
         cf = asyncio.wrap_future(job.claimed)
@@ -320,53 +520,65 @@ class PhoneSession(object):
                     if not self.polled:
                         self.degraded = "absent"
                         _tlog("phone_degraded", time.time() - self.t0, why="absent")
+                    elif hedge and self._busy():
+                        self.n["overflow"] += 1     # the pollers are busy, the phone is not gone
                     else:
                         self._miss("unclaimed")
                     _tlog("phone_probe", time.time() - job.t0, kind="unclaimed")
+                    if hedge:
+                        return await self._server_first(path, server, "unclaimed")
                     return await self._server(path, server)
             af = asyncio.wrap_future(job.answer)
-            left = job.t0 + ANSWER_TIMEOUT - time.time()
-            done, _ = await asyncio.wait({af}, timeout=max(0.05, left))
-            if not done:
-                self.n["late"] += 1
-                with self._cv:
-                    self._late[job.id] = job.t0
-                    while len(self._late) > 64:
-                        self._late.popitem(last=False)
-                self._miss("late")
-                _tlog("phone_probe", time.time() - job.t0, kind="late")
-                raise asyncio.TimeoutError()
-            if af.cancelled():
-                # the session closed under a live probe (the scan ended some other way):
-                # never let that surface as a CancelledError that would unwind the scan
-                return await self._server(path, server)
-            r = af.result()
+            if hedge:
+                how, got = await self._hedged_guard(job, af, path, server)
+                if how == "answered":
+                    return got
+                if how == "server":
+                    self._late_mark(job)
+                    _tlog("phone_probe", time.time() - job.t0, kind="hedged")
+                    return got
+                if got.cancelled():            # "phone": the session closed under the probe
+                    return await self._server(path, server)
+                r = got.result()               # "phone": answered inside HEDGE_S
+            else:
+                left = job.t0 + ANSWER_TIMEOUT - time.time()
+                done, _ = await asyncio.wait({af}, timeout=max(0.05, left))
+                if not done:
+                    self.n["late"] += 1
+                    self._late_mark(job)
+                    self._miss("late")
+                    _tlog("phone_probe", time.time() - job.t0, kind="late")
+                    raise asyncio.TimeoutError()
+                if af.cancelled():
+                    # the session closed under a live probe (the scan ended some other way):
+                    # never let that surface as a CancelledError that would unwind the scan
+                    return await self._server(path, server)
+                r = af.result()
         finally:
             for fut in (cf, af):
                 if fut is not None and not fut.done():
                     fut.cancel()
             self._forget(job)
-        dt = time.time() - job.t0
-        self._lat.append(dt)
-        _tlog("phone_probe", dt, kind=r.get("reason"), matched=bool(r.get("matched")),
-              claim=round((job.t_claim or job.t0) - job.t0, 3),
-              native=r.get("t_total"), audio_secs=job.secs)
-        if r.get("matched"):
-            self.misses = 0
-            self.n["matched"] += 1
-            hit = _fs._kit_hit(r, backend="shazamkit-phone")
-            if hit is not None and r.get("artwork_url"):
-                hit["art"] = r["artwork_url"]
+        ok, hit = self._answer_hit(r, job)
+        if ok:
             return hit
-        if r.get("reason") == "no_match":
-            self.misses = 0
-            self.n["no_match"] += 1
-            return None                      # a real answer: never re-asked elsewhere
-        self.n["errors"] += 1
-        self._miss("errors")
-        _tlog("phone_probe_error", dt, domain=r.get("domain"), code=r.get("code"),
-              err=(r.get("error") or "")[:120])
         return await self._server(path, server)
+
+    async def _hedged_guard(self, job, af, path, server):
+        """_hedged plus the bookkeeping of a probe nobody answered in time."""
+        try:
+            return await self._hedged(job, af, path, server)
+        except asyncio.TimeoutError:
+            self.n["late"] += 1
+            self._late_mark(job)
+            self._miss("late")
+            _tlog("phone_probe", time.time() - job.t0, kind="late")
+            raise
+        except _fs.Throttled:
+            if not af.done():
+                self._late_mark(job)
+            _tlog("phone_probe", time.time() - job.t0, kind="late_refused")
+            raise
 
 
 # ------------------------------------------------------------------ registry

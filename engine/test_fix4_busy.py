@@ -521,10 +521,26 @@ class WhoWaits(unittest.TestCase):
                 "hits": hits or []}
 
     def test_first_ask_waits_until_it_has_answers(self):
-        self.assertTrue(S._wait_for_shazam(self.sc(0), False))      # Born To Die: wait
-        self.assertTrue(S._wait_for_shazam(self.sc(2), False))
-        self.assertFalse(S._wait_for_shazam(self.sc(3), False))     # release-next's stop
-        self.assertFalse(S._wait_for_shazam(self.sc(1, 2), False))  # memo answers count
+        zb = S._FS.ZERO_BUSY
+        try:
+            S._FS.ZERO_BUSY = False                                     # the 4e43e7a rule
+            self.assertTrue(S._wait_for_shazam(self.sc(0), False))      # Born To Die: wait
+            self.assertTrue(S._wait_for_shazam(self.sc(2), False))
+            self.assertFalse(S._wait_for_shazam(self.sc(3), False))     # release-next's stop
+            self.assertFalse(S._wait_for_shazam(self.sc(1, 2), False))  # memo answers count
+        finally:
+            S._FS.ZERO_BUSY = zb
+
+    def test_zero_busy_first_ask_always_waits(self):
+        # ZERO SHAZAM BUSY (2026-12-16): a slower answer beats busy, whatever it already holds
+        zb = S._FS.ZERO_BUSY
+        try:
+            S._FS.ZERO_BUSY = True
+            for got in (0, 2, 3, 9):
+                self.assertTrue(S._wait_for_shazam(self.sc(got), False))
+            self.assertTrue(S._wait_for_shazam(self.sc(1, 2), False))
+        finally:
+            S._FS.ZERO_BUSY = zb
 
     def test_quiet_retry_always_waits_unless_it_keeps_its_name(self):
         self.assertTrue(S._wait_for_shazam(self.sc(9), True))

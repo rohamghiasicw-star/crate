@@ -80,7 +80,10 @@ MATCH = {"matched": True, "title": "Phone Song", "artist": "Phone", "shazam_id":
 
 
 def phone(kit, answer, stop, stats, workers=2, delay=0.0):
-    """A fake iPhone: `workers` long-polls, each answers one probe at a time."""
+    """A fake iPhone: `workers` long-polls, each answers one probe at a time. `delay` is seconds,
+    or a function of the probe's index (0 = the first probe this phone picked up)."""
+    lk = threading.Lock()
+
     def run():
         while not stop.is_set():
             code, h, body = get("/probes/next?kit=%s&wait=5" % kit)
@@ -91,8 +94,11 @@ def phone(kit, answer, stop, stats, workers=2, delay=0.0):
                 return
             stats.setdefault("sizes", []).append(len(body))
             stats.setdefault("sr", set()).add(h.get("X-Probe-Sr"))
-            if delay:
-                time.sleep(delay)
+            with lk:
+                i = stats["n"] = stats.get("n", -1) + 1
+            d = delay(i) if callable(delay) else delay
+            if d:
+                time.sleep(d)
             post("/probes/result?kit=%s" % kit, {"id": h.get("X-Probe-Id"), "r": answer})
     ts = [threading.Thread(target=run, daemon=True) for _ in range(workers)]
     for t in ts:
@@ -174,11 +180,55 @@ check("no_match: no crown, server untouched", res.get("result") == "no_match" an
       "%s calls=%d" % (res.get("result"), SRV["calls"]))
 print("     %d probes all answered no_match, %.2fs" % (ph.get("asked", 0), secs))
 
-# 6. phone claims but answers after ANSWER_TIMEOUT: a stall, then degraded
+# 6. phone claims but answers after ANSWER_TIMEOUT. The 4e43e7a rule (CRATE_PHONE_HEDGE_S=0): a stall,
+#    then degraded. With the hedge: the server answers each probe the phone is slow on, no stall.
+_hs = P.HEDGE_S
+P.HEDGE_S = 0.0
+res, st, secs = scan("t" + os.urandom(12).hex(), MATCH, delay=P.ANSWER_TIMEOUT + 0.5)
+P.HEDGE_S = _hs
+ph = res.get("phone") or {}
+check("late, hedge off: degraded 'late' and finished on the server", ph.get("degraded") == "late"
+      and res.get("base_song") in ("Server Song", "Phone Song"), "%s %s" % (ph, res.get("base_song")))
 res, st, secs = scan("t" + os.urandom(12).hex(), MATCH, delay=P.ANSWER_TIMEOUT + 0.5)
 ph = res.get("phone") or {}
-check("late: degraded 'late' and finished on the server", ph.get("degraded") == "late"
-      and res.get("base_song") in ("Server Song", "Phone Song"), "%s %s" % (ph, res.get("base_song")))
+check("late, hedge: no stall, nothing degraded, the server answered the slow probes",
+      ph.get("late") == 0 and ph.get("degraded") is None and ph.get("hedged", 0) >= 1
+      and SRV["calls"] >= 1 and res.get("base_song") in ("Server Song", "Phone Song"),
+      "%s %s calls=%d" % (ph, res.get("base_song"), SRV["calls"]))
+
+# 6b. COLD START (live 9-16 Dec: 94 of 147 late probes were a scan's first two): the phone's first two
+#     probes come back after ANSWER_TIMEOUT, every later one at once. The hedge answers the two on the
+#     server, the probe behind them waits for a free poller on the server (overflow, no miss), and the
+#     phone carries the rest: never degraded.
+async def slow_server(path):          # a real route answers in 0.1-0.3 s (live shazam_route rows)
+    import asyncio
+    await asyncio.sleep(0.25)
+    return await fake_server(path)
+FS._shazam_server = slow_server
+res, st, secs = scan("t" + os.urandom(12).hex(), MATCH,
+                     delay=lambda i: (P.ANSWER_TIMEOUT + 0.2) if i < 2 else 0.0)
+FS._shazam_server = fake_server
+ph = res.get("phone") or {}
+check("cold start: phone carries the scan after its first two, never degraded",
+      ph.get("degraded") is None and ph.get("late") == 0 and ph.get("matched", 0) >= 3
+      and 1 <= ph.get("hedged", 0) <= 2 and SRV["calls"] <= 2 + P.CONC,
+      "%s calls=%d %.1fs" % (ph, SRV["calls"], secs))
+
+# 6c. Shazam refuses the server's call (Throttled) while the phone is slow but answers: the probe takes
+#     the phone's answer; nothing is throttled, nothing degrades
+async def refusing_server(path):
+    import asyncio
+    with _srv_lock:
+        SRV["calls"] += 1
+    await asyncio.sleep(0.02)
+    raise FS.Throttled("shazam refused on 3 routes (429)", why="http 429")
+FS._shazam_server = refusing_server
+res, st, secs = scan("t" + os.urandom(12).hex(), MATCH, delay=P.ANSWER_TIMEOUT + 0.3)
+FS._shazam_server = fake_server
+ph = res.get("phone") or {}
+check("server refuses, slow phone answers: the phone's answer, no stall",
+      res.get("base_song") == "Phone Song" and ph.get("late") == 0 and ph.get("degraded") is None
+      and ph.get("matched", 0) >= 1, "%s %s" % (ph, res.get("base_song")))
 
 # 7. flag on, no kit: the old path, no phone key
 res, st, secs = scan(None)

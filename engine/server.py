@@ -2244,7 +2244,8 @@ _REQ_QR = contextvars.ContextVar("addify_quiet_try", default=None)
 
 def _busy_limit(why):
     if why == "shazam":
-        return {"shazam_calls": getattr(_FS, "PACE_N", None),
+        _pn = getattr(_FS, "_pace_n", None)
+        return {"shazam_calls": _pn() if callable(_pn) else getattr(_FS, "PACE_N", None),
                 "window_s": getattr(_FS, "PACE_WINDOW_S", None),
                 "probe_s": getattr(_FS, "PACE_PROBE_S", None)}   # FIX 4 round 3
     return {"queue_full": {"queue_max": SCAN_QUEUE_MAX},
@@ -2550,6 +2551,11 @@ def _wait_for_shazam(scan, quiet_try):
     if NAME_FALLBACK and _name_keepable(scan):
         return False
     if quiet_try:
+        return True
+    if getattr(_FS, "ZERO_BUSY", False):
+        # ZERO SHAZAM BUSY (find_song.ZERO_BUSY): a slower answer beats busy. A scan whose answers
+        # do not keep a name waits for Shazam's room inside its own ask, up to its deadline,
+        # instead of stopping at the second refusal and hoping the clip's other evidence names it
         return True
     return _shazam_got(scan) < SHAZAM_MIN_ANSWERS
 
@@ -3287,12 +3293,13 @@ def _phase1(url, key, t0):
         E.tlog("fingerprint", time.time() - _t,
                probes=(fp or {}).get("probes"), rate=(fp or {}).get("rate"))
         if _scan is not None:
+            _open_to = _FS.open_timeouts(_scan)      # ZERO_BUSY: stalls no later probe answered
             E.tlog("scan_shazam", 0.0, url=key, sent=_scan["sent"],
                    waited=round(_scan["waited"], 2), throttled=_scan["throttled"],
                    http429=_scan["http429"], timeouts=_scan.get("timeouts", 0),
                    why=_scan["why"], memo=_scan.get("memo", 0),
-                   answered=_scan.get("answered", 0))
-            if _scan["throttled"] or (_scan.get("timeouts") and not fp):
+                   answered=_scan.get("answered", 0), open_to=_open_to)
+            if _scan["throttled"] or (_open_to and not fp):
                 # A THROTTLED SCAN IS NOT AN ANSWER (server-kit). Some probe never reached
                 # Shazam, so whatever the sweep decided was decided on missing evidence:
                 # "No match" would be a lie and a crown could be the wrong song. Answer
@@ -9091,7 +9098,7 @@ def identify_mic(blob, kind):
         # 2026-11-04 sim: a quiet room sends ~19 probes, and at the measured 6.7% timeout rate one
         # stray timeout made 3 listens in 4 answer "Addify is busy" on an idle server. Busy now
         # needs real throttling, or timeouts on at least as many probes as answered.
-        _to = int(_scan.get("timeouts") or 0) if _scan is not None else 0
+        _to = _FS.open_timeouts(_scan) if _scan is not None else 0   # ZERO_BUSY: unanswered stalls
         _ok = int(_scan.get("answered") or 0) if _scan is not None else 0
         if _scan is not None and (_scan["throttled"] or (_to and not fp and _to >= _ok)):
             out = _busy_result("listen", "shazam", t0, _scan["why"] or "timeout")

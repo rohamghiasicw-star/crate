@@ -484,7 +484,13 @@ class Throttled(RuntimeError):
     """Shazam would not take this probe (refused or unreachable twice, or no slot inside
     the wait cap).
     NOT a "no match". A plain RuntimeError, so the engine's probe code logs it as a probe
-    error exactly like any other; the scan record is what tells server.py."""
+    error exactly like any other; the scan record is what tells server.py.
+    `why` ("slot", "http 429", ...) is what the scan record gets when this probe is the one
+    that marks the scan (ZERO_BUSY: a phone backup call raises it unmarked, see shazam_call)."""
+
+    def __init__(self, msg="", why=None):
+        RuntimeError.__init__(self, msg)
+        self.why = why
 
 
 class _Refused(Exception):
@@ -645,6 +651,29 @@ ROUTE_NET_COOL_MAX_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_NET_COOL_MAX_S",
 ROUTE_TIMEOUT_COOL_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_TIMEOUT_COOL_S", "8") or 0)
 ROUTE_SCORE_HALF_S = float(os.environ.get("CRATE_SHAZAM_ROUTE_SCORE_HALF_S", "600") or 600)
 ROUTE_TRIES = max(2, int(os.environ.get("CRATE_SHAZAM_ROUTE_TRIES", "3") or 3))
+
+# ZERO SHAZAM BUSY (2026-12-16, CRATE_SHAZAM_ZERO_BUSY, default ON; "0" = every line below is the
+# 4e43e7a behaviour). Roham: "there needs to be 0 errors". Live tlog Wed 10 to Tue 15 Dec 2026, every
+# scan that ended rate_limited on Shazam, read probe by probe (findings/zero-shazam-busy-2026-12-16.md):
+#   * "timeout" (all 5 busy answers since route health went live, 13 Dec 20:54 UTC): the phone's
+#     first ShazamKit probes came back after ANSWER_TIMEOUT (7.0 s; their answers landed 7.2-18 s),
+#     the probe raised a stall, the window was re-asked and ANSWERED (phone or server, 633 of 633
+#     server calls answered since route health), and the scan, a real "not in Shazam", still said
+#     busy because scan["timeouts"] never forgot the stall. Here a stall counts only while its
+#     window has no answer (open_timeouts), and a server call that times out is re-sent on
+#     another route (ROUTE_TIMEOUT_TRIES) before it is a stall at all.
+#   * "http 429" / "slot" (all before route health): one route's refusal held every route, so the
+#     scan ran out of patience. Route health fixed the cause; here a routed probe also never gives
+#     up while its scan's deadline allows (patient: server.py _wait_for_shazam), and waits for a
+#     route by the deadline alone, not the old 58 s per-probe cap.
+#   * a single no-match scan with no phone waited 51.6 s at 35 calls (Dg8yPprRA22, 15 Dec 02:33):
+#     CRATE_SHAZAM_PACE_N=35 was set for 7 routes; with 12 routes the per-route caps (ROUTE_N each)
+#     are the real limit, so the global cap is at least ROUTE_N x routes (_pace_n).
+ZERO_BUSY = os.environ.get("CRATE_SHAZAM_ZERO_BUSY", "1").strip() != "0"
+ROUTE_TIMEOUT_TRIES = int(os.environ.get("CRATE_SHAZAM_ROUTE_TIMEOUT_TRIES", "2") or 0)
+# The server call a phone probe falls back to keeps the engine's own probe timeout, not the
+# phone's longer ceiling (a stalled route is re-sent on another one instead of waited out).
+SERVER_BACKUP_S = float(os.environ.get("CRATE_SHAZAM_BACKUP_TIMEOUT_S", "3.5") or 3.5)
 # Called as TLOG(stage, secs, **kw) when set (crate_engine sets it to its tlog). None = no rows.
 TLOG = None
 
@@ -652,6 +681,51 @@ TLOG = None
 def _routed():
     """Route health is on: pacing on, the flag on, and more than one route to choose from."""
     return PACE and ROUTE_HEALTH and len(_SHZ_ROUTES) > 1
+
+
+def _pace_n():
+    """ZERO_BUSY: the global calls-a-window cap. With route health the per-route caps are the
+    real limit, so the global one never sits below them (live had 35 for 12 routes x 4 = 48)."""
+    if ZERO_BUSY and _routed():
+        return max(PACE_N, ROUTE_N * len(_SHZ_ROUTES))
+    return PACE_N
+
+
+def _wkey(meta):
+    """A probe's window, (offset, rate), or None when the caller gave none."""
+    if isinstance(meta, (tuple, list)) and len(meta) == 2 and None not in meta:
+        try:
+            return (round(float(meta[0]), 2), round(float(meta[1]), 3))
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _window_stalled(scan, meta):
+    if scan is None:
+        return
+    k = _wkey(meta)
+    if k is None:
+        scan["to_nometa"] = int(scan.get("to_nometa") or 0) + 1
+    else:
+        scan.setdefault("to_open", {})[k] = _time.time()
+
+
+def _window_answered(scan, meta):
+    k = _wkey(meta)
+    if scan is not None and k is not None:
+        (scan.get("to_open") or {}).pop(k, None)
+
+
+def open_timeouts(scan):
+    """How many of this scan's stalls are still unanswered. ZERO_BUSY: a window that stalled
+    and was later answered (the engine's re-fire, the server behind a late phone, another
+    route) is an answer, not a stall. Off: every stall ever counted, as before."""
+    if scan is None:
+        return 0
+    if not ZERO_BUSY:
+        return int(scan.get("timeouts") or 0)
+    return len(scan.get("to_open") or {}) + int(scan.get("to_nometa") or 0)
 
 
 def _route_kind(status):
@@ -799,7 +873,7 @@ class _Pacer(object):
         while self.sent and self.sent[0] <= now - PACE_WINDOW_S:
             self.sent.popleft()
         if n is None:
-            n = PACE_N
+            n = _pace_n()
         base = max(now, self.hold_until)
         i = len(self.sent) + k - n
         if i < 0:
@@ -853,14 +927,16 @@ class _Pacer(object):
                         return w
                     cap = PACE_MAX_WAIT_S
                     if scan is not None and scan.get("deadline"):
-                        cap = min(cap, scan["deadline"] - PACE_TAIL_S - t_in)
+                        # ZERO_BUSY: the scan's deadline is the only cap (a slower answer beats busy)
+                        cap = (scan["deadline"] - PACE_TAIL_S - t_in) if ZERO_BUSY else \
+                            min(cap, scan["deadline"] - PACE_TAIL_S - t_in)
                     elif scan is not None:
                         cap = min(cap, PACE_SCAN_WAIT_S - scan["waited"])
                     if at - t_in > cap:
                         del self.waiters[me]
                         self.stats["throttled"] += 1
                         raise Throttled("no Shazam slot for %.0fs (cap %.0fs)"
-                                        % (at - t_in, max(0.0, cap)))
+                                        % (at - t_in, max(0.0, cap)), why="slot")
                     nap = min(0.25, max(0.02, at - now))
                     if at - now > 0.5:
                         _wait_mark(scan, t_in)      # /progress "sw": this scan waits on Shazam
@@ -932,7 +1008,7 @@ class _Pacer(object):
                 out["routes"] = self.routes.snapshot(now)
                 out["routes_free"] = self.routes.free_now(now)
             out.update(in_window=len(self.sent), waiting=len(self.waiters),
-                       limit=PACE_N, window_s=PACE_WINDOW_S,
+                       limit=_pace_n(), window_s=PACE_WINDOW_S,
                        hold_s=round(max(0.0, self.hold_until - now), 1),
                        probing=self._probing())      # FIX 4 round 3: one call at a time now
             return out
@@ -987,7 +1063,7 @@ async def shazam_call(path, timeout, meta=None):
     if scan is not None and scan["throttled"]:
         # This scan already lost a probe, so it will answer "busy" whatever the rest say:
         # spend no more of the IP's Shazam budget and no more of the user's time on it.
-        raise Throttled("scan already throttled (%s)" % scan["why"])
+        raise Throttled("scan already throttled (%s)" % scan["why"], why=scan["why"])
     ph = PHONE.get()
     if ph is not None:
         # ON-DEVICE SHAZAMKIT on the server (server-kit S4). The phone that started this
@@ -996,15 +1072,34 @@ async def shazam_call(path, timeout, meta=None):
         # degraded session) falls back to the paced shazamio path below, so phones without
         # build 15+ get exactly what they got before. A phone that answered late is a stall
         # to the engine, like a shazamio timeout, and is counted on the scan the same way.
+        # ZERO_BUSY: the server call behind the phone is a BACKUP. It does not mark the scan
+        # throttled when Shazam refuses it (the phone may still answer, phone_probes HEDGE);
+        # only a probe that neither the phone nor the server answered marks it, here.
         n0 = scan.get("timeouts", 0) if scan is not None else 0
+        _bt = min(timeout, SERVER_BACKUP_S) if ZERO_BUSY else timeout
         try:
-            return _count_hit(scan, await ph.shazam(
-                path, lambda p: _paced_shazamio(p, timeout, scan)), meta)
+            hit = await ph.shazam(
+                path, lambda p: _paced_shazamio(p, _bt, scan, mark=not ZERO_BUSY))
         except asyncio.TimeoutError:
             if scan is not None and scan.get("timeouts", 0) == n0:
                 _scan_timeout(scan)
+            _window_stalled(scan, meta)
             raise
-    return _count_hit(scan, await _paced_shazamio(path, timeout, scan), meta)
+        except Throttled as e:
+            if ZERO_BUSY:
+                _scan_throttled(scan, e.why or "slot")
+                if scan is not None:
+                    scan["wait_t0"] = None
+            raise
+        _window_answered(scan, meta)
+        return _count_hit(scan, hit, meta)
+    try:
+        hit = await _paced_shazamio(path, timeout, scan)
+    except asyncio.TimeoutError:
+        _window_stalled(scan, meta)
+        raise
+    _window_answered(scan, meta)
+    return _count_hit(scan, hit, meta)
 
 
 def _count_hit(scan, hit, meta=None):
@@ -1021,12 +1116,16 @@ def _count_hit(scan, hit, meta=None):
     return hit
 
 
-async def _paced_shazamio(path, timeout, scan):
+async def _paced_shazamio(path, timeout, scan, mark=True):
     """shazamio under the pacer: signature, a slot, one request, one retry on a refusal (the
     retry waits out the hold in acquire()). FIX 4 round 3: a `patient` scan (server.py) keeps
     retrying through refusals, one canary call every PACE_PROBE_S on one route, until Shazam
     answers or the wait passes the scan's deadline (Throttled "slot"); any other scan stops at
-    the second refusal, as on release-next. Nothing stops a probe before Shazam refused it."""
+    the second refusal, as on release-next. Nothing stops a probe before Shazam refused it.
+    mark=False (ZERO_BUSY, a phone probe's backup call): a Throttled raised here does not mark
+    the scan; shazam_call marks it only if the phone does not answer either.
+    ZERO_BUSY: a call that times out on a route is re-sent on another healthy route, up to
+    ROUTE_TIMEOUT_TRIES times while the scan's deadline allows, before it is a stall."""
     import aiohttp
     shz = _oneshot_shazam()
     loop = asyncio.get_event_loop()
@@ -1054,6 +1153,7 @@ async def _paced_shazamio(path, timeout, scan):
             if scan is not None:
                 scan["memo"] = scan.get("memo", 0) + 1
             return ans
+    to_retries = 0
     for attempt in range(1, PACE_MAX_TRIES + 1):
         pick = {}
         try:
@@ -1062,7 +1162,8 @@ async def _paced_shazamio(path, timeout, scan):
             ans, got = await _audd_try(path, scan)      # CRATE_AUDD (default off)
             if got:
                 return ans
-            _scan_throttled(scan, "slot")
+            if mark:
+                _scan_throttled(scan, "slot")
             if scan is not None:
                 scan["wait_t0"] = None
             raise
@@ -1086,6 +1187,12 @@ async def _paced_shazamio(path, timeout, scan):
             if ri is not None:
                 _route_log(ri, "timeout", _time.time() - t_sent, _PACER.route_timeout(ri))
             _scan_timeout(scan)          # the engine's stall path; server.py sees the count
+            # ZERO_BUSY: one stalled route says nothing about the others (the timed-out route
+            # now cools ROUTE_TIMEOUT_COOL_S); re-send on another while the deadline allows
+            if (ZERO_BUSY and ri is not None and to_retries < ROUTE_TIMEOUT_TRIES
+                    and attempt < PACE_MAX_TRIES and not _past_deadline(scan, timeout)):
+                to_retries += 1
+                continue
             raise
         except _Refused as e:
             cool = _PACER.refused(e.status, scan, ri)
@@ -1094,7 +1201,7 @@ async def _paced_shazamio(path, timeout, scan):
             _wait_mark(scan)
             # one route: a first ask stops at its 2nd refusal; ROUTE HEALTH: after refusals from
             # ROUTE_TRIES routes (each retry goes out on another, healthy route)
-            if attempt >= (ROUTE_TRIES if ri is not None else 2) and (
+            if attempt >= (ROUTE_TRIES if ri is not None else 2) + to_retries and (
                     attempt >= PACE_MAX_TRIES or not _patient(scan)):
                 ans, got = await _audd_try(path, scan)  # CRATE_AUDD (default off)
                 if got:
@@ -1103,10 +1210,12 @@ async def _paced_shazamio(path, timeout, scan):
                     scan["wait_t0"] = None
                 with _PACER.lock:
                     _PACER.stats["throttled"] += 1
-                _scan_throttled(scan, "http %s" % e.status if isinstance(e.status, int)
-                                else str(e.status))
+                _why = "http %s" % e.status if isinstance(e.status, int) else str(e.status)
+                if mark:
+                    _scan_throttled(scan, _why)
                 raise Throttled("shazam refused twice (%s)" % e.status if ri is None else
-                                "shazam refused on %d routes (%s)" % (attempt, e.status))
+                                "shazam refused on %d routes (%s)" % (attempt, e.status),
+                                why=_why)
             continue                     # the retry waits out the hold in acquire()
         finally:
             _ROUTE_CV.reset(tok)
@@ -1208,6 +1317,13 @@ def _audd_log(t0, st, ans):
           title=str((ans or {}).get("title") or "")[:120])
     except Exception:
         pass
+
+
+def _past_deadline(scan, need):
+    """True when a call of `need` seconds sent now would end inside the scan's last
+    PACE_TAIL_S (or past its deadline). No deadline = never."""
+    d = (scan or {}).get("deadline")
+    return bool(d) and _time.time() + float(need or 0) > d - PACE_TAIL_S
 
 
 def _scan_timeout(scan):

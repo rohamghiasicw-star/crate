@@ -31,12 +31,13 @@ class Base(unittest.TestCase):
 
 class LateAnswer(Base):
     def test_a_late_phone_answer_is_logged_with_how_late(self):
-        saved = (P.ANSWER_TIMEOUT, P._pcm16k)
+        saved = (P.ANSWER_TIMEOUT, P._pcm16k, P.HEDGE_S)
 
         async def pcm(path):
             return b"\x00\x00" * 16000
 
-        P.ANSWER_TIMEOUT, P._pcm16k = 0.3, pcm
+        # the 4e43e7a rule (CRATE_PHONE_HEDGE_S=0): a late phone is a stall
+        P.ANSWER_TIMEOUT, P._pcm16k, P.HEDGE_S = 0.3, pcm, 0.0
         sess = P.PhoneSession("kit-test")
 
         def phone():
@@ -55,12 +56,51 @@ class LateAnswer(Base):
             th.join(3)
             loop.close()
         finally:
-            P.ANSWER_TIMEOUT, P._pcm16k = saved
+            P.ANSWER_TIMEOUT, P._pcm16k, P.HEDGE_S = saved
         late = [r for r in self.E.rows if r["stage"] == "phone_late_answer"]
         self.assertEqual(len(late), 1)
         self.assertGreater(late[0]["secs"], 0.5)
         self.assertIs(late[0]["matched"], True)
         self.assertEqual(sess.n["late"], 1)
+
+    def test_hedge_server_answers_then_the_late_answer_is_logged(self):
+        # ZERO SHAZAM BUSY (2026-12-16): the server answers a probe the phone is slow on, and the
+        # phone's answer, when it lands, is still logged and proves the phone alive
+        saved = (P.ANSWER_TIMEOUT, P._pcm16k, P.HEDGE_S)
+
+        async def pcm(path):
+            return b"\x00\x00" * 16000
+
+        P.ANSWER_TIMEOUT, P._pcm16k, P.HEDGE_S = 0.3, pcm, 4.0
+        sess = P.PhoneSession("kit-test3")
+        sess.misses = 1
+
+        def phone():
+            job = sess.next_job(2.0)
+            time.sleep(0.6)
+            self.assertFalse(sess.post_result(job.id, {"matched": True, "title": "x"}))
+        th = threading.Thread(target=phone)
+        th.start()
+        calls = []
+
+        async def server(path):
+            calls.append(path)
+            return {"title": "Server", "artist": "S"}
+        try:
+            loop = asyncio.new_event_loop()
+            got = loop.run_until_complete(sess.shazam("/nonexistent.wav", server))
+            th.join(3)
+            loop.close()
+        finally:
+            P.ANSWER_TIMEOUT, P._pcm16k, P.HEDGE_S = saved
+        self.assertEqual(got, {"title": "Server", "artist": "S"})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(sess.n["late"], 0)
+        self.assertEqual(sess.n["hedged"], 1)
+        late = [r for r in self.E.rows if r["stage"] == "phone_late_answer"]
+        self.assertEqual(len(late), 1)
+        self.assertEqual(sess.n["late_answers"], 1)
+        self.assertEqual(sess.misses, 0)
 
     def test_unknown_job_is_still_ignored_quietly(self):
         sess = P.PhoneSession("kit-test2")
