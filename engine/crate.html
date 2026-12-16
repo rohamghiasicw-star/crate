@@ -7125,7 +7125,8 @@ function openPaywall(){
     // ROUND 6D (FU-2): the purchase ended (cancelled, failed) and its button is on again: the focus goes back to it
     else if(!PW_BUYING&&S._back){var bk=S._back; S._back=null;
       if(document.activeElement===S&&document.body.contains(bk)&&!bk.disabled) try{bk.focus({preventScroll:true});}catch(e){}}};
-  var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return; onbEv('pw_buy'); PW_BUYING=q.id; PW_NOTE=''; pwMsg(''); paint();
+  var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return; var pk=/year/i.test(q.id)?'yearly':/month/i.test(q.id)?'monthly':'other'; onbEv('pw_buy'); onbEv('pw_buy_'+pk); PW_BUYING=q.id;   // PAYWALL STATS (Roham Wed 16 Dec 2026): which plan was tapped, and whether Apple's sheet ended in a purchase
+    PW_NOTE=''; pwMsg(''); paint();
     var done=pwDone, hold=pwHold;                 // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
     storeCall('buy',{id:q.id}).then(function(r){
       var e=(r&&r.error)||'';
@@ -7133,15 +7134,15 @@ function openPaywall(){
       // Apple's sheet. Keep the button off with its reason (ROUND 7, IAP-R7-02); the entitlement check turns Plus on
       // when it lands, and the button comes back after 30 s if it never does.
       if(e==='busy'&&!(r&&r.pro)){hold(30000,PW_BUSY); return;}
-      if(r&&r.pro){done(); proOn(); return;}
+      if(r&&r.pro){onbEv('pw_paid_'+pk); done(); proOn(); return;}
       // IAP-2: the App Store took the purchase but Plus is not on yet (a verified buy whose entitlement lags,
       // or one the phone could not verify): say it was received and keep checking, never "did not go through".
       // ROUND 3 (IAP-RV2-2): and the button stays off meanwhile.
-      if(r&&!e){hold(PW_GOT_WAIT,PW_GOT); return;}
+      if(r&&!e){onbEv('pw_paid_'+pk); hold(PW_GOT_WAIT,PW_GOT); return;}
       if(e==='unverified'){storeRefresh().then(function(p){if(!p) hold(PW_GOT_WAIT,PW_GOT); else done();}); return;}
       // ROUND 5C (IAP-R5-2): pending holds the sheet (and a reload) until Plus turns on or the poll ends
       if(e==='pending'){pendKeep(q.id,Date.now()+PW_PEND_WAIT); hold(PW_PEND_WAIT,PW_PEND); return;}
-      done();
+      done(); onbEv(e==='cancelled'?'pw_cancel_'+pk:'pw_fail_'+pk);
       if(e!=='cancelled') pwMsg('The purchase did not go through. Try again.');
     },function(){done(); pwMsg('The purchase did not go through. Try again.');});};
   PW_REPAINT=function(){if(live()&&plans.length&&sel>=0) paint();};
