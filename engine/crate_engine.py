@@ -1579,6 +1579,17 @@ FAST_FILE_BASE = 500
 # head slot (RESCUE_DL), so the main pool and the 14-row head are exactly the old ones.
 QUERY_CAP = 16
 QUERY_RESCUE, RESCUE_DL = 4, 2
+# THE BARE BASS-BOOSTED FORM (CRATE_RESCUE_BARE, crown-ebro2). Every treatment query in the
+# main list is artist-qualified ("Jake Paul It s Everyday Bro bass boosted"), and SoundCloud's
+# search is literal: an upload whose title leaves the artist out is never returned (the
+# search_edits note, measured on The Box). Everyday Bro without the phone (server Shazam names
+# "It's Everyday Bro (feat. Team 10)"): the artist-qualified query returned 16 SoundCloud rows,
+# none of them DocSpicyWeed's "It's Everyday Bro Remix (Bass Boosted And Distorted)" (the
+# answer) or safeguarded's copy, and neither was among the hunt's 218 candidates;
+# "It s Everyday Bro bass boosted" puts them at #0 and #1. The bare form rides the rescue
+# lane, so the main list stays the first 16 byte for byte and its rows only take RESCUE_DL
+# appended slots.
+RESCUE_BARE = _speed_flag("CRATE_RESCUE_BARE", True)
 # THE CROWD NAMES A DIFFERENT SONG THAN SHAZAM (mason, 2026-09-27). Shazam named "Dougie
 # Freestyle" (a freestyle over the Dougie beat), the comments said "Teach me how to
 # dougie", and the clip is a Dougie x Enya "Only Time" mashup. build_queries gives the
@@ -8033,6 +8044,7 @@ def build_queries(credit_title, credit_author, base_title, base_artist, edit_lab
             if t:
                 treat.add(s)
     edit_word = "slowed" if "slow" in (edit_label or "") else ("sped up" if "sped" in (edit_label or "") else "")
+    bare_bb = None
 
     # 0) THE PAIR. Only set when the mashup pass proved two songs against the audio, so
     # it goes first - it is the most specific thing we know and the list is capped.
@@ -8108,6 +8120,8 @@ def build_queries(credit_title, credit_author, base_title, base_artist, edit_lab
         for tg in _tags_in(credit_title, base_title):
             add("%s %s" % (base, tg))
         add("%s %s bass boosted" % (base_artist or "", base), True)
+        if RESCUE_BARE and _clean(base_artist or ""):
+            bare_bb = _clean("%s bass boosted" % base)     # rescue lane only, see RESCUE_BARE
         # SLOWED/SPED - UNCONDITIONAL, same lesson as MASHUP above. edit_word only
         # fires when Shazam's OWN counter-speed sweep already caught the pitch shift -
         # but Shazam routinely matches a heavily slowed clip straight to the original
@@ -8137,7 +8151,10 @@ def build_queries(credit_title, credit_author, base_title, base_artist, edit_lab
     # THE FIRST 16 ARE NOT TOUCHED. Re-ranking which 16 survive (the first draft of this
     # change) always drops something the old list searched, and a row only that query
     # found then leaves the pool. The cut treatment forms ride their own lane instead.
-    return q[:QUERY_CAP], [s for s in q[QUERY_CAP:] if s in treat][:QUERY_RESCUE]
+    rescue = [s for s in q[QUERY_CAP:] if s in treat]
+    if bare_bb and bare_bb.lower() not in seen:
+        rescue.append(bare_bb)          # CRATE_RESCUE_BARE: never in the main list
+    return q[:QUERY_CAP], rescue[:QUERY_RESCUE]
 
 
 # A Shazam title that IS an edit ("Outside (Sped Up)", "Fearless (Slowed)", "... Radio Edit
