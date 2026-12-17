@@ -223,11 +223,54 @@ async def _shazam_shazamio(path):
     from shazamio import Shazam
     route = _shazam_route()
     out = await (Shazam().recognize(path, proxy=route) if route else Shazam().recognize(path))
-    return _shazamio_answer(out)
+    return _shazamio_answer(out, path)
 
 
-def _shazamio_answer(out):
-    """shazamio's raw response -> the probe answer (None = not in the catalogue)."""
+# SERVER SHAZAM KEEPS ITS MATCH OFFSET (CRATE_SHZ_MOFF, shz-moff-1217, default on). Shazam's
+# answer carries matches[0].offset, the track time the query matched at, and this mapping used
+# to drop it, so a scan with no phone (web, Android, harness, an admin re-run) never got a SEEK
+# plan and every candidate was scored on its first 20 s. Everyday Bro without the phone: the clip
+# starts 6.4 s into the song, every head read sat at fp 0.625-0.644, and the section reads that
+# separate the right upload (0.924-0.943) from the crowned one (0.880) never ran.
+# shazamio_core signs only the MIDDLE SHZ_SEG_S seconds of a longer probe, so its offset is the
+# track time at (dur - 10) / 2 s into the probe, not at its start. Measured on Everyday Bro (track
+# time of the clip's start 6.38 s, from the phone's ShazamKit): a 6.5 s probe read 0.00 s late, 10 s
+# 0.00, 12 s 1.00, 16 s 3.00, 18.5 s 4.25 (= (dur - 10) / 2 every time); corrected, 12 s windows at
+# clip 0 / 6 / 12 s land at 6.38 / 12.38 / 18.38 against the phone's 6.38 / 12.385 / 18.378. The
+# corrected value rides as `srv_moff`, read by the SEEK plan only (seek_hit_row): the name vote
+# (VOTE_OFFSET) and POSTED_EXACT still see the server's answers exactly as before.
+SHZ_MOFF = (os.environ.get("CRATE_SHZ_MOFF") or "1").strip().lower() not in ("0", "false", "no", "off")
+SHZ_SEG_S = 10.0
+
+
+def _wav_secs(path):
+    try:
+        import wave
+        with wave.open(path, "rb") as w:
+            return w.getnframes() / float(w.getframerate())
+    except Exception:
+        return None
+
+
+def _shazamio_moff(ms, path):
+    """CRATE_SHZ_MOFF: the track time at the START of the probe at `path`, or None."""
+    if not (SHZ_MOFF and ms and path):
+        return None
+    try:
+        mo = ms[0].get("offset")
+        dur = _wav_secs(path)
+        if mo is None or not dur:
+            return None
+        ts = ms[0].get("timeskew")
+        ts = float(ts) if ts is not None and abs(float(ts)) < 0.2 else 0.0
+        return round(float(mo) - max(0.0, (dur - SHZ_SEG_S) / 2.0) * (1.0 + ts), 3)
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _shazamio_answer(out, path=None):
+    """shazamio's raw response -> the probe answer (None = not in the catalogue). `path` is the
+    probe wav (CRATE_SHZ_MOFF reads its length to place the match offset at the probe start)."""
     tr = (out or {}).get("track")
     if not tr:
         return None
@@ -243,11 +286,15 @@ def _shazamio_answer(out):
     # while Shazam's own page for that same track was showing the real artwork.
     # coverarthq first, coverart second; both are plain https URLs on Shazam's CDN.
     _img = tr.get("images") or {}
-    return {"title": tr.get("title"), "artist": tr.get("subtitle"),
-            "url": tr.get("url"), "key": tr.get("key"),
-            "art": _img.get("coverarthq") or _img.get("coverart") or None,
-            "freqskew": ms[0].get("frequencyskew") if ms else None,
-            "timeskew": ms[0].get("timeskew") if ms else None}
+    ans = {"title": tr.get("title"), "artist": tr.get("subtitle"),
+           "url": tr.get("url"), "key": tr.get("key"),
+           "art": _img.get("coverarthq") or _img.get("coverart") or None,
+           "freqskew": ms[0].get("frequencyskew") if ms else None,
+           "timeskew": ms[0].get("timeskew") if ms else None}
+    _sm = _shazamio_moff(ms, path)
+    if _sm is not None:
+        ans["srv_moff"] = _sm
+    return ans
 
 
 async def _shazam_shazamkit(path):
@@ -1225,7 +1272,7 @@ async def _paced_shazamio(path, timeout, scan, mark=True):
         if scan is not None:
             scan["answered"] = scan.get("answered", 0) + 1
             scan["wait_t0"] = None       # an answer: this scan is not waiting any more
-        ans = _shazamio_answer(out)
+        ans = _shazamio_answer(out, path)
         _memo_put(mkey, ans)
         return ans
 

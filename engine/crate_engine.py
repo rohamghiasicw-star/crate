@@ -5907,6 +5907,8 @@ def _probe_log_fields(wav, hit):
             f["fskew"] = hit.get("freqskew")
             f["tskew"] = hit.get("timeskew")
             f["moff"] = hit.get("offset_in_master")
+            if hit.get("srv_moff") is not None:
+                f["smoff"] = hit.get("srv_moff")        # CRATE_SHZ_MOFF, log only
             f["junk"] = bool(_junk_id(hit))
     except Exception:
         pass
@@ -6082,7 +6084,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                        probes=n["i"])
             if kept:
                 hit["pitch_kept"] = True        # CRATE_TEMPO_KEPT: never a seek entry
-            elif SEEK_MOFF and hit.get("offset_in_master") is not None:
+            elif SEEK_MOFF and _seek_moff_of(hit) is not None:
                 _st.setdefault("seek_hits", []).append(seek_hit_row(hit))   # CRATE_SEEK_MOFF
             _st.setdefault("ohits", []).append(probe_hit_row(hit, kept))    # SPEED FIX 2
         return hit
@@ -6134,7 +6136,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                        probes=n["i"])
             if kept:
                 hit["pitch_kept"] = True        # CRATE_TEMPO_KEPT: never a seek entry
-            elif SEEK_MOFF and hit.get("offset_in_master") is not None:
+            elif SEEK_MOFF and _seek_moff_of(hit) is not None:
                 _st.setdefault("seek_hits", []).append(seek_hit_row(hit))   # CRATE_SEEK_MOFF
             _st.setdefault("ohits", []).append(probe_hit_row(hit, kept))    # SPEED FIX 2
         return hit
@@ -11238,11 +11240,18 @@ def probe_hit_row(hit, kept=False):
             "moff": hit.get("offset_in_master"), "kept": bool(kept), "junk": bool(_junk_id(hit))}
 
 
+def _seek_moff_of(hit):
+    """The track offset SEEK places the clip with: ShazamKit's own (phone, Mac bridge), else the
+    server Shazam's corrected one (find_song CRATE_SHZ_MOFF, `srv_moff`)."""
+    mo = hit.get("offset_in_master")
+    return mo if mo is not None else hit.get("srv_moff")
+
+
 def seek_hit_row(hit):
     """A probe answer, compact, for seek_plan: title and numbers only (no audio)."""
     return {"title": (hit.get("title") or "")[:120], "sid": hit.get("key"),
             "off": hit.get("offset"), "rate": hit.get("rate"), "ts": hit.get("timeskew"),
-            "moff": hit.get("offset_in_master"), "junk": bool(_junk_id(hit))}
+            "moff": _seek_moff_of(hit), "junk": bool(_junk_id(hit))}
 
 
 def _seek_speed(h):
