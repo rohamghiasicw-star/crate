@@ -1598,6 +1598,90 @@ HINT_MASH_DL = 4
 # of at least FP_LEAD over every other same-tier saturated row reorders anything, so
 # byte-identical rips (Dark Horse, fp within noise of each other) still fall to plays.
 FP_LEAD = float(os.environ.get("CRATE_FP_LEAD", 0.08))
+# FP OVER THE BASS TIER (CRATE_FP_BASS, crown-ebro-1216). FP_LEAD only reorders rows that tie
+# rank_key through every tier but -fq/-plays, so it never sees a row in a lower bass_off tier.
+# On a "bassy" pool bass_off measures each upload against the family's BASSIEST upload
+# (target_tilt = max(fam)), not against the clip. Konnor's Everyday Bro clip (vt.tiktok.com/
+# ZSGu8G6fu, live 16 Dec, release 24876ae): clip tilt 14.64 dB, family max 30.28, so the
+# crown went to music_house10 (tilt 29.83, bass_off 0, section fp 0.840, 33,002 plays) while
+# the right upload, DocSpicyWeed's "It's Everyday Bro Remix (Bass Boosted And Distorted)"
+# (tilt 15.56, 0.9 dB off the clip, section fp 0.940), sat in bass_off 4 next to
+# safeguarded's copy of it (14.37 dB, fp 0.943). Konnor confirmed DocSpicyWeed by ear.
+# The fingerprint and the clip's own EQ both say the bass target was wrong; bass_off is a
+# tilt guess, and bass nudges, never rejects (hard-rules.md). So when a saturated row in a
+# LOWER bass tier, both fps section reads (aligned against aligned), leads the crown's raw
+# fp by FP_LEAD, is the best fp of the crown's speed tier, and sits
+# closer to the clip's own tilt than the crown does, it goes first. Among copies within
+# FP_COPY_EPS of that best fp, rank order still picks (plays, as everywhere else).
+FP_BASS = _speed_flag("CRATE_FP_BASS", True)
+FP_COPY_EPS = float(os.environ.get("CRATE_FP_COPY_EPS", 0.02))
+
+
+def fp_bass_pick(ranked, key, clip_tilt, bass_i, lead=None, eps=None):
+    """CRATE_FP_BASS: the row to move in front of ranked[0], or None, plus a log dict.
+
+    ranked   rows in rank_key order; key(c) is rank_key, bass_i the index of bass_off in it.
+    A mover must tie ranked[0] on every tier before bass_off, sit in a strictly lower bass
+    tier, be no worse on the tiers after it (compilation, original preference) and have core
+    >= CORE_SAME. Both fps must be SECTION reads (CRATE_SEEK_MOFF adopted the clip's own place
+    in each upload): a head read scores whatever the first 20 s hold, so a head-fp gap can be
+    an intro, not the recording (hard-rules.md "scored on their FIRST 20s"); aligned against
+    aligned only, as SEEK v2 compares."""
+    lead = FP_LEAD if lead is None else lead
+    eps = FP_COPY_EPS if eps is None else eps
+    info = {}
+    if not ranked or len(ranked) < 2:
+        return None, info
+    top = ranked[0]
+
+    def fp(c):
+        try:
+            return float(c.get("fp") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def sec(c):
+        return c.get("seek_at") is not None or c.get("seek_clip_at") is not None
+
+    if (top.get("core") or 0) < CORE_SAME or fp(top) <= 0 or not sec(top):
+        return None, info
+    k0 = key(top)
+    same, lower = [], []
+    for c in ranked[1:]:
+        if (c.get("core") or 0) < CORE_SAME or fp(c) <= 0 or not sec(c):
+            continue
+        k = key(c)
+        if k[:bass_i] != k0[:bass_i] or any(a > b for a, b in zip(k[bass_i + 1:bass_i + 3],
+                                                                  k0[bass_i + 1:bass_i + 3])):
+            continue
+        if k[bass_i] == k0[bass_i]:
+            same.append(c)
+        elif k[bass_i] > k0[bass_i]:
+            lower.append(c)
+    if not lower:
+        return None, info
+    best = max(lower, key=fp)
+    bf = fp(best)
+    info = {"top": (top.get("title") or "")[:60], "top_fp": round(fp(top), 4),
+            "best": (best.get("title") or "")[:60], "best_fp": round(bf, 4),
+            "lead": round(bf - fp(top), 4), "tier_fp": round(max([fp(top)] + [fp(c) for c in same]), 4),
+            "n_lower": len(lower), "n_same": len(same)}
+    try:
+        ct = float(clip_tilt)
+        d_top = abs(float(top.get("cand_tilt") or 0.0) - ct)
+        d_best = abs(float(best.get("cand_tilt") or 0.0) - ct)
+        info.update(top_eq=round(d_top, 2), best_eq=round(d_best, 2))
+    except (TypeError, ValueError):
+        return None, dict(info, why="no tilt")
+    if bf - fp(top) < lead - 1e-9:
+        return None, dict(info, why="lead")
+    if any(fp(c) >= bf - eps for c in same):
+        return None, dict(info, why="crown tier has a copy")
+    if not d_best < d_top:
+        return None, dict(info, why="not nearer the clip's eq")
+    pick = next(c for c in lower if fp(c) >= bf - eps)   # rank order among copies
+    info.update(pick=(pick.get("title") or "")[:60], pick_fp=round(fp(pick), 4))
+    return pick, info
 # The creator lane's own deadline, counted from when THAT lane was submitted, which is
 # now before the comments fast path. It used to be submitted after the fast path (at
 # _t_main) and read with f_cre.result(WEB_DEADLINE - elapsed since _t_main), which is
@@ -15669,6 +15753,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # speed call (Shazam counter-speed sweep / frequencyskew), not a title guess.
     _clip_is_edit = bool(edit_label and edit_label.strip().lower() != "as posted")
 
+    _RK_BASS = 8        # index of bass_off in rank_key's tuple (FP_BASS reads the tiers around it)
+
     def rank_key(c):
         f = c.get("final", 0)
         # An upload that already matches the clip AS-IS (verify needed no speed
@@ -15824,6 +15910,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                                        # three at core 1.000.
                 bass_off,                              # among equally-trustworthy matches,
                                                        # the clip's OWN bass family member
+                                                       # (index _RK_BASS: FP_BASS reads it)
                 1 if _is_compilation(c) else 0,       # a set that CONTAINS it, never above it
                 # PLAIN-ORIGINAL PREFERENCE FLIPS WITH THE CLIP. Demoting the official
                 # original exists so an EDITED clip gets the edit, not the untouched
@@ -15852,6 +15939,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 tlog("fp_lead", 0.0, lead=round(_lead, 3), to=_byfp[0].get("title"),
                      was=ranked[0].get("title"), n=len(_grp))
                 ranked.remove(_byfp[0]); ranked.insert(0, _byfp[0])
+    # FP OVER THE BASS TIER (FP_BASS above): a saturated row in a lower bass_off tier whose raw
+    # fp leads the crown's by FP_LEAD, read the same way, and that sits nearer the clip's own
+    # EQ, goes first. Before the dedup, like FP_LEAD, so the mover is its cluster's survivor.
+    if FP_BASS and bassy and len(ranked) > 1:
+        try:
+            _fbp, _fbi = fp_bass_pick(ranked, rank_key, clip_tilt, _RK_BASS)
+        except Exception as _fbx:
+            _fbp, _fbi = None, {"error": type(_fbx).__name__}
+        if _fbi:
+            tlog("fp_bass", 0.0, moved=_fbp is not None, clip_tilt=round(float(clip_tilt), 2),
+                 target_tilt=round(float(target_tilt), 2), **_fbi)
+        if _fbp is not None and _fbp is not ranked[0]:
+            ranked.remove(_fbp); ranked.insert(0, _fbp)
     # DEDUP THE SHELF. Search results are full of re-uploads of the SAME edit at
     # different quality, so a "top 6" was really the same 2 edits listed 6 times - Dark
     # Horse surfaced three byte-identical Kryd rips as its top three. Two candidates are
