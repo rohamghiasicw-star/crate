@@ -9881,12 +9881,19 @@ _PREFETCH_EX = None
 # 32 wide (_search_width), but a spec it finds in _PREFETCH waits on that future even while the
 # future is still QUEUED behind other prefetches. Live 12-11..12-17: broad-search join wait median
 # 6.7 s (p90 11.9) on 292 hunts, ~8 s with every spec prefetched; prefetch start to search done
-# median 12.5 s. Now: (1) the pool is PREFETCH_WIDTH (32) wide; (2) a prefetched spec that has not
+# median 12.5 s. Now a prefetched spec that has not
 # STARTED when the hunt asks for it is cancelled and run on the asking thread at once (tlog
-# prefetch_handoff). Same spec, same search, same rows: only when it runs moves. Off = 12 wide,
-# every ask waits on its future, exactly as before.
+# prefetch_handoff). Same spec, same search, same rows: only when it runs moves. Off = every ask
+# waits on its future, exactly as before. Live starts the hunt a median 1.5 s after the prefetch
+# (p90 5.9 s, 170 scans), so nearly every spec is still queued when the hunt asks: the hand-off is
+# the fix. The pool width stays 12 by default (CRATE_PREFETCH_WIDTH): on the Mac lab, whose phase 1
+# runs ~5 s past the prefetch, a 32-wide pool landed mason's sound page after phase 1 on 3 of 19
+# scans vs 1 of 19 at 12 (not significant, but phase-1 work, so it is not shipped on).
 PREFETCH_WIDE = _speed_flag("CRATE_PREFETCH_WIDE", True)
-PREFETCH_WIDTH = 32 if PREFETCH_WIDE else 12
+try:
+    PREFETCH_WIDTH = max(1, min(64, int(os.environ.get("CRATE_PREFETCH_WIDTH") or 12)))
+except ValueError:
+    PREFETCH_WIDTH = 12
 
 
 def _prefetch_ex():
