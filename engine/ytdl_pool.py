@@ -10,8 +10,9 @@ crate_engine hands a pool the argv it would have run through `yt-dlp` and gets b
                crash, pipe, proto, closed): the caller runs today's subprocess.
 
 Lifecycle. Workers start in the background (warm(), or on first use) and wait idle. A request
-takes an idle worker, or waits up to `wait` s for one (never past its own stop condition), else
-falls back. A worker serves one request at a time. It is killed (SIGKILL to its process group, so
+takes an idle worker; while one is being started it waits up to `wait` s (never past its own stop
+condition). When all `size` workers exist and are busy it falls back at once (`busy_wait` 0): a
+queued request would wait out someone else's download, which today's subprocess never does. A worker serves one request at a time. It is killed (SIGKILL to its process group, so
 yt-dlp's ffmpeg and JS runtime children go too) and replaced when its request times out, passes
 its deadline, is cancelled by the caller's `abort`, or its memory passes the hard cap; it is
 replaced when it crashes (EOF on its pipe) or says `bye` (soft memory cap or job quota, checked by
@@ -157,6 +158,7 @@ class YtdlPool(object):
         self.cv = threading.Condition()
         self.idle = []
         self.count = 0                  # workers alive or being started
+        self.pending = 0                # workers being started right now
         self.fail_until = 0.0
         self.closed = False
         self.started = self.failed = self.recycled = 0
@@ -170,6 +172,7 @@ class YtdlPool(object):
             while (not self.closed and self.count < want
                    and time.time() >= self.fail_until):
                 self.count += 1
+                self.pending += 1
                 k += 1
         for _ in range(k):
             self._spawn_bg()
@@ -187,12 +190,14 @@ class YtdlPool(object):
         except Exception as e:
             with self.cv:
                 self.count -= 1
+                self.pending -= 1
                 self.failed += 1
                 self.fail_until = time.time() + SPAWN_BACKOFF_S
                 self.cv.notify_all()
             self.log("worker_fail", secs=time.time() - t0, err="%s: %s" % (type(e).__name__, e))
             return
         with self.cv:
+            self.pending -= 1
             if self.closed:
                 self.count -= 1
                 late = True
@@ -207,9 +212,13 @@ class YtdlPool(object):
         self.log("worker_start", secs=time.time() - t0, pid=w.pid, ver=w.ver)
 
     # ---------------------------------------------------------------- take / give back
-    def _take(self, wait, stop):
-        """An idle live worker, or raise _Stop(why)."""
-        until = time.time() + max(0.0, wait)
+    def _take(self, wait, stop, busy_wait=0.0):
+        """An idle live worker, or raise _Stop(why). Waits up to `wait` s while a worker is being
+        started; when every worker exists and is busy, up to `busy_wait` s (default: none, the
+        caller's own path runs at once instead of queueing behind a running download)."""
+        t_in = time.time()
+        until = t_in + max(0.0, wait)
+        busy_until = t_in + max(0.0, busy_wait)
         dead = []
         try:
             with self.cv:
@@ -226,6 +235,7 @@ class YtdlPool(object):
                     if time.time() >= self.fail_until:
                         while self.count < self.size:
                             self.count += 1
+                            self.pending += 1
                             grow += 1
                     if grow:
                         self.cv.release()
@@ -237,7 +247,7 @@ class YtdlPool(object):
                         continue
                     if self.count == 0 and time.time() < self.fail_until:
                         raise _Stop("spawn_failed")
-                    left = until - time.time()
+                    left = (until if self.pending > 0 else busy_until) - time.time()
                     if left <= 0:
                         raise _Stop("busy")
                     if stop is not None and stop():
@@ -259,6 +269,7 @@ class YtdlPool(object):
                 refill = not self.closed and time.time() >= self.fail_until
                 if refill:
                     self.count += 1
+                    self.pending += 1
             else:
                 self.idle.append(w)
                 refill = False
@@ -269,12 +280,12 @@ class YtdlPool(object):
             self._spawn_bg()
 
     # ---------------------------------------------------------------- one request
-    def run(self, argv, timeout, abort=None, deadline=None, wait=None):
+    def run(self, argv, timeout, abort=None, deadline=None, wait=None, busy_wait=0.0):
         """Run one yt-dlp argv (the CLI's arguments after the runner) on a worker."""
         t0 = time.time()
         stop = (lambda: bool(abort.dead)) if abort is not None else None
         try:
-            w = self._take(self.wait if wait is None else wait, stop)
+            w = self._take(self.wait if wait is None else wait, stop, busy_wait)
         except _Stop as s:
             if s.why == "cancelled":
                 return Result(cancelled=True, why="cancelled", waited=time.time() - t0)
@@ -377,6 +388,6 @@ class YtdlPool(object):
 
     def health(self):
         with self.cv:
-            return {"size": self.size, "alive": self.count, "idle": len(self.idle),
+            return {"size": self.size, "alive": self.count, "idle": len(self.idle), "pending": self.pending,
                     "started": self.started, "failed": self.failed, "recycled": self.recycled,
                     "backoff": max(0.0, round(self.fail_until - time.time(), 1))}

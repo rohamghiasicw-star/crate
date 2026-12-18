@@ -250,12 +250,19 @@ th = threading.Thread(target=lambda: res.__setitem__("a", pool4.run(["SLEEP1.5"]
 th.start()
 time.sleep(0.2)
 t = time.time()
-rb = pool4.run(["ok"], 5, wait=0.3)
-check("A10 no free worker within `wait` -> fallback why=busy",
-      rb.fallback and rb.why == "busy" and time.time() - t < 1.0, rb)
-rc = pool4.run(["ok"], 5, wait=5.0)
+rb = pool4.run(["ok"], 5, wait=5.0)
+check("A10 every worker busy, none starting -> fallback why=busy at once (no queueing)",
+      rb.fallback and rb.why == "busy" and time.time() - t < 0.3, (rb, round(time.time() - t, 2)))
+rc = pool4.run(["ok"], 5, busy_wait=5.0)
 th.join()
-check("A10 a request that can wait gets the worker when it frees", rc.ok and res["a"].ok, (rc, res))
+check("A10 a request given busy_wait gets the worker when it frees", rc.ok and res["a"].ok, (rc, res))
+# a cold pool: requests wait (up to `wait`) for the workers being started, not fall back
+pool4b = mk(size=2)
+t = time.time()
+rcold = pool4b.run(["ok"], 5, wait=10.0)
+check("A10 on a cold pool a request waits for a starting worker instead of falling back",
+      rcold.ok and rcold.waited > 0.01, (rcold, round(time.time() - t, 2)))
+pool4b.close()
 pool4.close()
 
 # A11: a worker that cannot start -> spawn_failed fallback, then backoff

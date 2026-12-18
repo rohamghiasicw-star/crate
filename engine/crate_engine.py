@@ -907,14 +907,19 @@ def _head_kf():
 # private per-account cookie copy, the 15 s timeouts, the hunt cap's kill (the worker joins abort.procs,
 # so abandon() SIGKILLs its process group like a subprocess) and the SoundCloud direct read. A request
 # past the hunt's deadline is stopped too. A stopped, hung, crashed or over-memory worker is killed and
-# replaced. Any worker error (none could start, none free within CRATE_YTDLP_WORKER_WAIT, a crash
-# mid-request, a broken pipe) runs today's subprocess, with one tlog `ytw` row (route=subprocess, why).
-# Lane threads (nice 15 on Linux) get their own niced pool, so a lane download keeps its low priority.
+# replaced. Any worker error (none could start, a crash mid-request, a broken pipe) runs today's
+# subprocess, with one tlog `ytw` row (route=subprocess, why). So does a request that finds every worker
+# busy (why=busy, at once: it never queues behind another download); a request only waits, up to
+# CRATE_YTDLP_WORKER_WAIT, for a worker that is being started. Lane threads (nice 15 on Linux) get their
+# own pool (CRATE_YTDLP_WORKER_LANE_N, 6: the recall lane starts all its rows at once) started at nice 15
+# when a scan starts, so a lane download keeps its low priority. Test box replay RB1 (v1: a lane pool of 3,
+# started cold by the first lane row, 1 s wait when busy): 13 of the 35 lane downloads that reached yt-dlp
+# waited 1.0 s and then ran as subprocesses anyway.
 # tlog `ytw`: route worker|subprocess, kind sc|ytck, wall, cpu (the worker's own CPU-s for the request,
 # children included), ok, why. The cookie route's `yt_ck` row also carries `route`.
 YTDLP_WORKER = _speed_flag("CRATE_YTDLP_WORKER", False)
 YTW_N = _ytckf_int("CRATE_YTDLP_WORKER_N", 8, 16) or 8
-YTW_LANE_N = _ytckf_int("CRATE_YTDLP_WORKER_LANE_N", 3, 8) or 3
+YTW_LANE_N = _ytckf_int("CRATE_YTDLP_WORKER_LANE_N", 6, 12) or 6
 try:
     YTW_WAIT = max(0.0, min(10.0, float(os.environ.get("CRATE_YTDLP_WORKER_WAIT") or 1.0)))
 except ValueError:
@@ -987,6 +992,8 @@ def ytw_warm(youtube=False):
         return
     try:
         _ytw_pool(sys.executable).warm()                       # SoundCloud: the module's python
+        if sys.platform.startswith("linux") and RECALL_NICE > 0:
+            _ytw_pool(sys.executable, RECALL_NICE).warm()      # the lanes' own (niced) pool
         if youtube and _HAVE_BREW_YTDLP:
             _py = _brew_python()
             if _py:
