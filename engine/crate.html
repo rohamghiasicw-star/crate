@@ -5360,9 +5360,18 @@ function clStands(c,d){
   if(CL_NOT_SAME[(c.gate&&c.gate.kind)||'']) return false;
   if(!clNamesSong(c.title,d)) return false;
   return c.core>=CORE_SAME||clArtistNamed(c,d);}
+/* CRATE_RESPED_LEAD (play-1218, server _resped_lead, off unless the server sets it): the reel plays a real upload at
+   another speed (or EQ). The server only sends closest.resped when its raw fp ties the upload to the clip, so the card
+   leads with that upload (hero, closest card, the vote) and the pill says how the reel plays it. Null = today's card. */
+function rspRow(d){var cl=d&&d.closest, r=cl&&cl.resped, c=(d&&d.candidates)||[], i;
+  if(!r||!cl.url||cl.kind!=='upload') return null;
+  for(i=0;i<c.length;i++) if(c[i]&&c[i].url===cl.url) return c[i];
+  return null;}
+function rspLine(d){var r=d&&d.closest&&d.closest.resped; return (r&&r.line&&rspRow(d))?String(r.line):'';}
 function closestRow(d,rows){
   var cl=d&&d.closest, i;
   if(cl&&cl.kind==='song') return null;
+  if(cl&&cl.resped&&cl.url) for(i=0;i<rows.length;i++) if(rows[i]&&rows[i].url===cl.url) return rows[i];
   if(cl&&cl.kind==='upload'&&cl.url)
     for(i=0;i<rows.length;i++) if(rows[i]&&rows[i].url===cl.url&&clStands(rows[i],d)) return rows[i];
   var ok=rows.filter(function(c){return clStands(c,d);});
@@ -5437,6 +5446,7 @@ function coverPlay(lbl, ytid, url){
 function vfPick(d){
   // RF2: no crown, so what the card said is the song at its speed (ncSaid), never an upload
   // row. An X reports that as "said" in the fix queue, with no crown_url.
+  var _rs=rspRow(d); if(_rs) return {title:_rs.title||'', url:_rs.url||''};
   if(d && !ncCrowned(d) && d.base_song) return ncSaid(d);
   var e=d&&d.exact; if(e&&(e.title||e.url)) return e;
   var c=(d&&d.candidates)||[]; if(!c.length) return null;
@@ -5748,7 +5758,7 @@ var CROWN_HEADS={source:'The recording this clip was cut from', exact:'The exact
 function crownHead(d){var ex=d&&d.exact; if(!ex) return 'closest'; if(d.crown_is_source) return 'source';
   var m=vmatch(ex); return (m&&m.exact)?'exact':'closest';}
 function mainVersion(d){
-  var ex=d&&d.exact; if(!ex||d.crown_is_source||!ex.url) return null;
+  var ex=d&&d.exact; if(!ex||d.crown_is_source||!ex.url){ex=rspRow(d); if(!ex||!ex.url) return null;}
   var t=String(ex.title||'').normalize('NFKC').replace(/\s+/g,' ').trim();
   // Uploader junk that names no version: hashtags and emoji. Clip 23's crown title
   // ("...Fearless Lofi (slowed+reverb)... || Ringtone II 2024 SVM #trending#shortsfeed
@@ -6129,6 +6139,8 @@ function renderResult(d,partial){
   /* WAVE 2026-09-30: Konnor's "Matched - exact version" chip, ONLY when the crown is one this page
      itself calls exact (exExact: the crown's own figure reads Exact, the same flag the heading, the
      save line and the play label read). Every other result keeps the honest badge it had. */
+  var _rsl=(!hunting && !partial)?rspLine(d):'';
+  if(_rsl) badge='<span class="badge">'+IC.tick+esc(_rsl)+'</span>';
   if(!hunting && !partial && exExact) badge='<div class="hchips"><span class="badge xchip">'+IC.tick+'Matched - exact version</span>'+badge+'</div>';
   /* ---------- PREVIEW ON THE COVER (layout spec item 7) ----------
      Two honesty guards, both of them real failure modes:

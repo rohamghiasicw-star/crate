@@ -6417,6 +6417,125 @@ def _closest_pick(res, where="hunt"):
         E.tlog("closest_pick", 0.0, where=where, error=type(_ex).__name__)
 
 
+# ---- CRATE_RESPED_LEAD (play-1218): THE REEL PLAYS A REAL UPLOAD AT ANOTHER SPEED ----
+# 9 of the 37 misses voted 10-18 Dec were reels whose creator re-sped (or re-EQ'd) an upload
+# themselves, so no upload at the clip's own speed exists (STRUCT DgxKLPYRpaM / DgxpYCrtPI5: every
+# "TikTok version" upload reads 0.803x; It Ain't Me DfDH-DYIgnD 0.702x of the official; Cinnamon Girl
+# Dgmh3vPoFEE, the "(slowed)" upload at 0.909x, core 1.000 fp 0.739 in the lab; Heroes Tonight
+# DhBZUlkgKzC, 8-10 dB more bass than every release; the Herdplatte pick DgoRj7poKPc, the
+# voter's own upload at 0.826x, core 1.000 fp 0.762). The card then named the base song with a
+# speed guess ("STRUCT (slowed ~0.71x)") and users X'd it. With this flag the card leads with
+# that real upload and says how the reel plays it ("This reel plays it at 0.80x").
+# A row leads only when:
+#   - no upload was crowned (or the crown is only the source recording and this row's raw fp
+#     beats it): a crown is never moved;
+#   - the engine refused it for tempo or EQ alone (gate kind "tempo" / "tilt"), so the audio says
+#     "this recording, another speed or EQ", and the tempo was measured;
+#   - core >= CORE_SAME and raw fp >= RESPED_FP (0.70; every wrong pair of 576 read <= 0.613),
+#     or >= RESPED_FP_UNTITLED (0.75) when its title does not name the song (the Herdplatte pick
+#     "We Like To Party - Slowed Tiktok Version ..." names no "Herdplatte");
+#   - for tempo, |log2 v| > 0.03 (another speed, the crown gate's own 2%).
+# Highest raw fp wins; a row within 0.03 fp of it at a smaller speed gap is preferred (a creator
+# nudges the nearest upload more often than they re-speed a far one). Display only: no crown,
+# no rank, no store strength changes (closest.fig stays the row's own figure).
+# off (default) | measure (log `resped_lead`, payload unchanged) | on (payload carries it).
+RESPED_LEAD = (os.environ.get("CRATE_RESPED_LEAD") or "off").strip().lower()
+RESPED_FP = float(os.environ.get("CRATE_RESPED_FP") or 0.70)
+RESPED_FP_UNTITLED = float(os.environ.get("CRATE_RESPED_FP_UNTITLED") or 0.75)
+RESPED_OFF = 0.03
+RESPED_NEAR = 0.03
+
+
+def _num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _resped_line(rate, bass):
+    """The one line the card says (owner's call on the words; see the play-1218 report)."""
+    if rate is not None:
+        return "This reel plays it at %.2fx" % rate
+    return "This reel plays it with %s bass" % ("more" if (bass or 0) > 0 else "less")
+
+
+def _resped_pick(res):
+    """-> (row, info) for the upload the reel plays at another speed or EQ, or (None, why)."""
+    if res.get("result") != "found" or not res.get("base_song"):
+        return None, "not found"
+    ex = res.get("exact") or None
+    src_crown = bool(ex and res.get("crown_is_source"))
+    if ex and (ex.get("url") or ex.get("title")) and not src_crown:
+        return None, "crowned"
+    rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
+    sw = _closest_song_words(res.get("base_song"))
+    aw = _closest_words(res.get("base_artist"))
+    ok = []
+    for r in rows:
+        if src_crown and r.get("url") == ex.get("url"):
+            continue
+        kind = (r.get("gate") or {}).get("kind")
+        core, fp, v = r.get("core"), r.get("fp_raw"), r.get("vspeed")
+        if kind not in ("tempo", "tilt") or not _num(core) or core < E.CORE_SAME or not _num(fp):
+            continue
+        named = _closest_names_song(r.get("title"), sw, aw)
+        if fp < (RESPED_FP if named else RESPED_FP_UNTITLED):
+            continue
+        if r.get("tempo_unmeasured") or not _num(v) or v <= 0:
+            continue
+        gap = abs(math.log2(v))
+        if kind == "tempo" and gap <= RESPED_OFF:
+            continue
+        ok.append((r, kind, gap, named))
+    if not ok:
+        return None, "no row (%d rows)" % len(rows)
+    top = max(float(x[0]["fp_raw"]) for x in ok)
+    near = [x for x in ok if float(x[0]["fp_raw"]) >= top - RESPED_NEAR]
+    r, kind, gap, named = sorted(near, key=lambda x: (round(x[2], 4), -float(x[0]["fp_raw"])))[0]
+    if src_crown:
+        sfp = ex.get("fp_raw")
+        if _num(sfp) and sfp >= r["fp_raw"]:
+            return None, "source crown fp %.3f >= %.3f" % (sfp, r["fp_raw"])
+    rate = round(float(r["vspeed"]), 2) if kind == "tempo" else None
+    info = {"url": r.get("url"), "title": r.get("title"), "uploader": r.get("uploader"),
+            "source": r.get("source"), "kind": kind, "rate": rate,
+            "dir": (None if rate is None else ("slower" if rate < 1 else "faster")),
+            "bass": r.get("bass"), "fp": r.get("fp_raw"), "core": r.get("core"),
+            "named": bool(named), "line": _resped_line(rate, r.get("bass")),
+            "over_source": bool(src_crown)}
+    return r, info
+
+
+def _resped_lead(res, where="hunt"):
+    """CRATE_RESPED_LEAD: res["closest"] becomes the re-sped upload with closest["resped"] = the
+    line the card leads with (see above). measure: logged only. Never fatal."""
+    if RESPED_LEAD not in ("measure", "on"):
+        return
+    try:
+        r, info = _resped_pick(res)
+        if r is None:
+            if res.get("result") == "found" and info not in ("crowned", "not found"):
+                E.tlog("resped_lead", 0.0, mode=RESPED_LEAD, where=where, url=res.get("url"),
+                       fired=False, why=info)
+            return
+        E.tlog("resped_lead", 0.0, mode=RESPED_LEAD, where=where, url=res.get("url"), fired=True,
+               chosen=info["url"], title=(info["title"] or "")[:80], kind=info["kind"],
+               rate=info["rate"], fp=info["fp"], core=info["core"], named=info["named"],
+               over_source=info["over_source"],
+               was=(res.get("closest") or {}).get("url"), speed=res.get("speed"))
+        if RESPED_LEAD != "on":
+            return
+        cl = dict(res.get("closest") or {})
+        src = cl.get("source")
+        res["closest"] = {"kind": "upload", "url": r.get("url"), "title": r.get("title"),
+                          "fig": r.get("fig"), "resped": info,
+                          "why": "the reel plays this upload %s" % (
+                              ("at %.2fx" % info["rate"]) if info["rate"] is not None
+                              else "with %s bass" % ("more" if (info.get("bass") or 0) > 0 else "less"))}
+        if src:
+            res["closest"]["source"] = src
+    except Exception as _ex:
+        E.tlog("resped_lead", 0.0, where=where, error=type(_ex).__name__)
+
+
 # ------------- SIMILAR EDITS (CRATE_DIR_ALIGN, closest-only redesign) -------------
 # find_edit's lane hands back result["similar_edits"] (crate_engine DIR_ALIGN): uploads whose
 # matching SECTION it found later in the upload, on two clip windows at one speed, a few percent
@@ -8056,6 +8175,9 @@ def _phase2(ctx, on_cand=None):
                 pair=(mash or {}).get("pair"), on_cand=_emit,
                 posted_rival=(fp or {}).get("posted_rival"),   # ROOTFIX A (flag-gated)
                 heard=(fp or {}).get("heard"),     # CRATE_TARGET_LANE (flag-gated)
+                caption=" ".join(t for t in (src.get("desc"), (res.get("creator") or {}).get("caption"))
+                                 if isinstance(t, str) and t),   # CRATE_CAPTION_EDIT_Q (play-1218)
+                comment_hints=list(res.get("comment_hints") or []),   # CRATE_HINT_PAIR (play-1218)
                 similar_edits=True,    # CRATE_DIR_ALIGN: a separate list, never in the pool
                 **({"comment_urls_more": _more_fn} if _more_fn is not None else {})))
             E.tlog("find_edit", time.time() - _t,
@@ -8942,6 +9064,7 @@ def _phase2(ctx, on_cand=None):
             res["speed"] = res["speed"] + ", pitch kept"       # CRATE_TEMPO_KEPT: display
         _write_figs(res)
         _closest_pick(res)               # FIX 7: names the closest version card, display only
+        _resped_lead(res)                # CRATE_RESPED_LEAD (play-1218): off by default
         # RESULT LADDER: the version card on every found answer, from the rows the hunt found
         # (measured or not) and the reel's own audio label, display only
         _version_ladder(res, pool=(edit or {}).get("pool_unmeasured"),
