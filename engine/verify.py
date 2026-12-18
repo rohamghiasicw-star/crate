@@ -47,6 +47,25 @@ import wave
 import numpy as np
 
 SR = 22050
+# CRATE_WIN_CACHE (speed 2026-12-17, branch speed-1217): the 4096-point Hann window was rebuilt
+# for EVERY frame of every averaged spectrum (_avg_logspec, _tilt_db, _tilt_slope and the
+# engine's _log_spec): ~210 np.hanning(4096) calls per 20 s read, 27% of verify()'s own Python
+# CPU in a cProfile on the Mac. The window is a constant; one read-only copy gives the same
+# float64 array, so every product, spectrum and score is bit-identical. 0 = rebuilt per frame.
+WIN_CACHE = (os.environ.get("CRATE_WIN_CACHE") or "1").strip().lower() not in ("0", "false", "no", "off")
+_HANN = {}
+
+
+def _hann(n):
+    """np.hanning(n), built once per size (CRATE_WIN_CACHE). Read-only: callers multiply by it."""
+    if not WIN_CACHE:
+        return np.hanning(n)
+    w = _HANN.get(n)
+    if w is None:
+        w = np.hanning(n)
+        w.setflags(write=False)
+        _HANN[n] = w
+    return w
 NBINS = 512
 FMIN = 60.0
 FMAX = 8000.0
@@ -132,7 +151,7 @@ def _avg_logspec(x):
     n, hop = 4096, 2048
     if len(x) < n:
         x = np.pad(x, (0, n - len(x)))
-    frames = [np.abs(np.fft.rfft(x[i:i + n] * np.hanning(n)))
+    frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
               for i in range(0, max(1, len(x) - n), hop)]
     if not frames:
         return None
@@ -180,7 +199,7 @@ def _tilt_db(x):
     n, hop = 4096, 2048
     if len(x) < n:
         x = np.pad(x, (0, n - len(x)))
-    frames = [np.abs(np.fft.rfft(x[i:i + n] * np.hanning(n)))
+    frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
               for i in range(0, max(1, len(x) - n), hop)]
     mag = np.mean(frames, axis=0)
     freqs = np.fft.rfftfreq(n, 1.0 / SR)
@@ -216,7 +235,7 @@ def _tilt_slope(x, f0=80.0, f1=8000.0):
     n, hop = 4096, 2048
     if len(x) < n:
         x = np.pad(x, (0, n - len(x)))
-    frames = [np.abs(np.fft.rfft(x[i:i + n] * np.hanning(n)))
+    frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
               for i in range(0, max(1, len(x) - n), hop)]
     mag = np.mean(frames, axis=0)
     freqs = np.fft.rfftfreq(n, 1.0 / SR)

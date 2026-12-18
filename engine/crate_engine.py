@@ -12339,7 +12339,7 @@ def seek_settle(rows, where=""):
 
 def _log_spec(x, nbins=512, fmin=60.0, fmax=8000.0):
     n, hop = 4096, 2048
-    frames = [np.abs(np.fft.rfft(x[i:i+n] * np.hanning(n)))
+    frames = [np.abs(np.fft.rfft(x[i:i+n] * _verify._hann(n)))     # CRATE_WIN_CACHE
               for i in range(0, max(1, len(x) - n), hop)]
     if not frames:
         return None
