@@ -8905,7 +8905,10 @@ TARGET_STYLE_WORDS = ("hardstyle", "hardtekk", "hoodtrap", "mylancore", "phonk",
 # CRATE_CAPTION_EDIT_Q: the caption's edit words were never searched as one query ("slowed +
 #   bass boosted" -> "<song> slowed bass boosted"); a row needs one of those words.
 # Every rule only adds rows to verify on the target lane's own slots; the crown gates are unchanged.
-LYRIC_PLUS = _speed_flag("CRATE_LYRIC_PLUS", True)
+# Default OFF after the play-1218 bench (Mac replay, 60 clips x 2 passes): 3 keywords on 65 of 110
+# lane runs and 217 lane downloads against base's 115, with no row of core >= 0.95 and fp >= 0.62
+# that base did not also find. Turn it on where hunts starve before T (live), measured there.
+LYRIC_PLUS = _speed_flag("CRATE_LYRIC_PLUS", False)
 LYRIC_PLUS_KW = 3
 LYRIC_PLUS_DL = 5
 TARGET_JOIN_WAIT_PLUS = 6.0   # the ranking pass waits this long on lane rows still downloading

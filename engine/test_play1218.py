@@ -248,6 +248,9 @@ class Playbook(unittest.TestCase):
         self.assertIn("Lil Keke x Diamonds in My Mouth", qs)
 
     def test_lyric_plan_carries_the_direction_word(self):
+        self.assertFalse(E.LYRIC_PLUS)                    # default off since the play-1218 bench
+        E.LYRIC_PLUS = True
+        self.addCleanup(setattr, E, "LYRIC_PLUS", False)
         plan = E.lyric_plan("STRUCT", ["mclaren", "f1", "gordon"], "slowed")
         qs = [q for q, _k, _n in plan]
         self.assertEqual(qs[:2], ["mclaren STRUCT", "mclaren f1 STRUCT"])
