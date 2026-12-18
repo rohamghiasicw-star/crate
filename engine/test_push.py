@@ -8,7 +8,10 @@ sender configured, unknown hunt); one send per hunt, token dropped after it, arm
 at once, forget stops it; the message (crown vs no crown); the APNs ES256 provider token verifies
 with the public key and the request carries topic, push type and the device path; FCM's OAuth grant
 and v1 message; one retry on 5xx/network only; TTLs; logs never carry a whole token; and server.py
-wiring (/health block only when on, /push/* routes, the stream worker reporting the end)."""
+wiring (/health block only when on, /push/* routes, the stream worker reporting the end).
+ASK EARLY (CRATE_PUSH_ASK_EARLY): /health push.ask_early only when on; with it on, every send waits
+EARLY_HOLD_S (the end, and an arm after the end) and a forget inside the hold sends nothing; the
+forget log says whether it took back a finished hunt; flag off keeps the old block, timing and log."""
 import base64, http.client, json, os, sys, tempfile, threading, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,7 +21,7 @@ os.environ.update({"ADDIFY_CORRECTIONS": os.path.join(TMP, "corrections.json"),
                    "CRATE_PERSIST_CACHE": "0", "PORT": "8992", "ADDIFY_X_ALERT": "0",
                    "CRATE_TIMING": os.path.join(TMP, "tlog.jsonl")})
 for _k in ("CRATE_PUSH", "CRATE_PUSH_APNS_KEY", "CRATE_PUSH_APNS_KEY_ID", "CRATE_PUSH_APNS_TEAM_ID",
-           "CRATE_PUSH_FCM_SA"):
+           "CRATE_PUSH_FCM_SA", "CRATE_PUSH_ASK_EARLY", "CRATE_PUSH_EARLY_HOLD_S"):
     os.environ.pop(_k, None)
 sys.path.insert(0, HERE)
 import push as PUSH            # noqa: E402
@@ -83,7 +86,8 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.saved = {k: getattr(PUSH, k) for k in ("ON", "APNS_KEY", "APNS_KEY_ID", "APNS_TEAM_ID",
                                                    "FCM_SA", "_http_post", "_tlog", "TTL_S",
-                                                   "RESULT_TTL_S", "_send_async")}
+                                                   "RESULT_TTL_S", "_send_async", "ASK_EARLY",
+                                                   "EARLY_HOLD_S", "_send_held")}
         PUSH._reset_for_tests()
         PUSH.ON = True
         PUSH.APNS_KEY, PUSH.APNS_KEY_ID, PUSH.APNS_TEAM_ID = P8, "TEST123456", "TEAM123456"
@@ -93,6 +97,7 @@ class Base(unittest.TestCase):
         self.rows = Rows()
         PUSH._tlog = self.rows
         PUSH._send_async = PUSH._send          # synchronous in tests
+        PUSH.ASK_EARLY = False
 
     def tearDown(self):
         for k, v in self.saved.items():
@@ -107,6 +112,8 @@ class Off(unittest.TestCase):
     def test_default_is_off(self):
         self.assertFalse(PUSH._flag("CRATE_PUSH_NOPE", False))
         self.assertFalse(PUSH.ON)
+        self.assertFalse(PUSH.ASK_EARLY)
+        self.assertEqual(PUSH.EARLY_HOLD_S, 5.0)
 
     def test_flag_off_binds_nothing_and_routes_are_404(self):
         self.assertIsNone(PUSH.bind(PN, LINK))
@@ -256,6 +263,92 @@ class Send(Base):
         self.assertEqual(len(self.net.calls), 2)
 
 
+class AskEarly(Base):
+    """CRATE_PUSH_ASK_EARLY: the page arms while the user may still be watching, so the engine holds
+    each send for EARLY_HOLD_S and a forget from a page that saw the end takes it back."""
+
+    def setUp(self):
+        Base.setUp(self)
+        PUSH.ASK_EARLY = True
+        self.held = []
+        PUSH._send_held = self.held.append
+
+    def test_health_key_only_when_on(self):
+        self.assertIs(PUSH.health()["ask_early"], True)
+        PUSH.ASK_EARLY = False
+        self.assertEqual(sorted(PUSH.health()), ["after_s", "apns", "fcm", "on", "v"])
+
+    def test_the_end_is_held_and_a_forget_inside_it_sends_nothing(self):
+        PUSH.bind(PN, LINK)
+        self.arm()
+        self.assertTrue(PUSH.finished(PN, CROWN))
+        self.assertEqual((self.held, self.net.calls), ([PN], []))       # held, not sent
+        self.assertEqual(PUSH.forget({"pn": PN})[0], 200)                # the page saw the end
+        self.assertFalse(PUSH._send(PN))                                 # the hold runs out
+        self.assertEqual(self.net.calls, [])
+        fg = [r for r in self.rows.rows if r["stage"] == "push_forget"]
+        self.assertEqual(fg, [{"stage": "push_forget", "done": True}])
+        self.assertFalse(any(r["stage"] == "push_sent" for r in self.rows.rows))
+
+    def test_no_forget_sends_once_after_the_hold(self):
+        PUSH.bind(PN, LINK)
+        self.arm()
+        PUSH.finished(PN, CROWN)
+        self.assertEqual(self.net.calls, [])
+        self.assertTrue(PUSH._send(PN))
+        self.assertFalse(PUSH._send(PN))
+        self.assertEqual(len(self.net.calls), 1)
+        self.assertIn("Found the exact edit", json.loads(self.net.calls[0]["data"])["aps"]["alert"]["body"])
+
+    def test_an_arm_after_the_end_is_held_too(self):
+        PUSH.bind(PN, LINK)
+        PUSH.finished(PN, CROWN)                                         # nothing armed yet
+        self.assertEqual(self.held, [])
+        self.assertEqual(self.arm()[0], 200)                             # the prompt answered late
+        self.assertEqual((self.held, self.net.calls), ([PN], []))
+        PUSH.forget({"pn": PN})
+        self.assertFalse(PUSH._send(PN))
+        self.assertEqual(self.net.calls, [])
+
+    def test_forget_mid_hunt_then_rearm(self):
+        PUSH.bind(PN, LINK)
+        self.arm()
+        PUSH.forget({"pn": PN})                                          # came back mid-hunt
+        self.arm()                                                       # left again
+        PUSH.finished(PN, CROWN)
+        self.assertTrue(PUSH._send(PN))
+        fg = [r for r in self.rows.rows if r["stage"] == "push_forget"]
+        self.assertEqual(fg, [{"stage": "push_forget", "done": False}])
+
+    def test_real_hold_timer(self):
+        PUSH._send_held = self.saved["_send_held"]
+        PUSH.EARLY_HOLD_S = 0.15
+        PUSH.bind(PN, LINK)
+        self.arm()
+        PUSH.finished(PN, CROWN)
+        self.assertEqual(self.net.calls, [])
+        self.assertTrue(self.net.ev.wait(2.0))
+        self.assertEqual(len(self.net.calls), 1)
+        pn2 = "n" + "ef" * 16
+        PUSH.bind(pn2, LINK)
+        self.arm(pn=pn2)
+        PUSH.finished(pn2, CROWN)
+        PUSH.forget({"pn": pn2})
+        time.sleep(0.4)
+        self.assertEqual(len(self.net.calls), 1)                         # taken back inside the hold
+
+    def test_flag_off_keeps_the_old_timing_and_log(self):
+        PUSH.ASK_EARLY = False
+        PUSH.bind(PN, LINK)
+        self.arm()
+        PUSH.forget({"pn": PN})
+        self.arm()
+        PUSH.finished(PN, CROWN)
+        self.assertEqual((self.held, len(self.net.calls)), ([], 1))      # sent at once, no hold
+        fg = [r for r in self.rows.rows if r["stage"] == "push_forget"]
+        self.assertEqual(fg, [{"stage": "push_forget"}])
+
+
 class Message(unittest.TestCase):
     def test_crown_and_not(self):
         self.assertEqual(PUSH.message(CROWN), "Found the exact edit: Feel it (Slowed + Reverb)")
@@ -367,6 +460,9 @@ class ServerWiring(Base):
         st, txt = self.req("GET", "/health")
         self.assertEqual(st, 200)
         self.assertEqual(json.loads(txt)["push"]["apns"], True)
+        self.assertNotIn("ask_early", json.loads(txt)["push"])
+        PUSH.ASK_EARLY = True
+        self.assertIs(json.loads(self.req("GET", "/health")[1])["push"]["ask_early"], True)
         PUSH.ON = False
         self.assertNotIn("push", json.loads(self.req("GET", "/health")[1]))
         self.assertEqual(self.req("GET", "/push/result?pn=" + PN)[0], 404)
@@ -417,6 +513,47 @@ class ServerWiring(Base):
             self.assertIn("Found the exact edit", json.loads(self.net.calls[0]["data"])["aps"]["alert"]["body"])
             st, txt = self.req("GET", "/push/result?pn=" + pn)
             self.assertEqual((st, json.loads(txt)["pushed"]), (200, True))
+        finally:
+            S._edits_job = saved
+
+    def test_ask_early_stream_end_is_held_and_a_forget_over_http_takes_it_back(self):
+        S = self.S
+        if S.GATE is not None:
+            self.skipTest("server-mode gate on in this environment")
+        PUSH.ASK_EARLY = True
+        PUSH.EARLY_HOLD_S = 0.3
+        PUSH._send_held = self.saved["_send_held"]
+        saved = S._edits_job
+        done = threading.Event()
+
+        def job(url, oc):
+            done.wait(5)
+            return dict(CROWN, url=url)
+        S._edits_job = job
+        try:
+            for pn, seen in (("n" + "34" * 16, True), ("n" + "56" * 16, False)):
+                res = {}
+                done.clear()
+                n0 = len(self.net.calls)
+
+                def stream():
+                    res["out"] = self.req("GET", "/edits/stream?url=%s&pn=%s" % (LINK, pn))
+                t = threading.Thread(target=stream)
+                t.start()
+                for _ in range(100):
+                    if pn in PUSH._SLOTS:
+                        break
+                    time.sleep(0.02)
+                st, _ = self.req("POST", "/push/arm", json.dumps({"pn": pn, "token": IOS_TOK,
+                                                                 "platform": "ios"}).encode())
+                self.assertEqual(st, 200)               # armed while the user still watches
+                done.set()
+                t.join(10)
+                self.assertIn("event: done", res["out"][1])
+                if seen:                                # the page saw the end on screen
+                    self.assertEqual(self.req("POST", "/push/forget", json.dumps({"pn": pn}).encode())[0], 200)
+                time.sleep(0.8)
+                self.assertEqual(len(self.net.calls) - n0, 0 if seen else 1)
         finally:
             S._edits_job = saved
 

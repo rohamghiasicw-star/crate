@@ -3054,13 +3054,51 @@ function pushHuntStart(url){
   q.timer=setTimeout(function(){ if(PUSHQ!==q||!HUNT_ON) return; q.shown=true; pushLinePaint(); }, after);
   PUSHQ=q; return q.pn;}
 function pushHuntEnd(){var q=PUSHQ; PUSHQ=null; if(!q) return; clearTimeout(q.timer); pushLineOff();
+  q.seen=!document.hidden;                        // ASK EARLY: an early arm answered after this reads it
   if(q.armed&&!document.hidden) pushForget(q);}   // the end was seen here: no notification on top of it
 function pushForget(q){ if(!q||!q.armed) return; q.armed=false;
   fetch(ENGINE+'/push/forget',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pn:q.pn})}).catch(function(){}); }
-function pushArm(q,leave){
-  return pushNative({type:'arm',pn:q.pn,url:q.url,ask:!!leave,leave:!!leave})
+function pushArm(q,leave,ask){   // ask: ASK EARLY only (stay here, prompt or not); the leave paths ask when leaving
+  return pushNative({type:'arm',pn:q.pn,url:q.url,ask:ask===undefined?!!leave:!!ask,leave:!!leave})
     .then(function(a){a=a||{}; if(a.ok&&PUSHQ===q) q.armed=true; return a;},
           function(e){return {ok:false,why:String(e&&e.message||e).slice(0,80)};});}
+/* PUSH ASK EARLY (CRATE_PUSH_ASK_EARLY, /health push.ask_early; Roham approved Fri 18 Dec 2026). Since app 1.1 the
+   push reached 1 of 34 users who left a hunt: the app asks for notifications only from "Go back to scrolling", almost
+   everyone swipes away instead, and the arm on leaving never prompts. With the flag, once the song card is on screen
+   (onBase's reveal, then PUSH_EARLY_MS for the title to land) and this hunt is still running, the page asks the app for
+   the permission state ({type:'status'} never prompts) and arms the hunt WITHOUT leaving (leave:false):
+     never decided -> ask:true, at most once per phone (PUSH_ASKED in localStorage), so Apple's own prompt shows then
+     allowed       -> ask:false, on every hunt
+     denied, asked here before, no storage, or a state this build does not name -> nothing
+   No new words on screen. The leave button, forget-on-return and forget-on-end are unchanged. Under this flag the engine
+   holds every send for EARLY_HOLD_S (push.py), so the forget a page sends when it sees the end in the app lands first. */
+var PUSH_ASKED='addify-push-asked', PUSH_EARLY_MS=700;
+function pushEarlyOK(){ return pushOK()&&engineInfo.push.ask_early===true; }
+function pushAskedHere(){ try{ return localStorage.getItem(PUSH_ASKED)==='1'; }catch(e){ return true; } }
+function pushStatus(){   // the reply is a plain string ("authorized", "denied", "notDetermined", ...), not JSON
+  try{ return Promise.resolve(window.webkit.messageHandlers.addifyPush.postMessage({type:'status'}))
+    .then(function(s){return typeof s==='string'?s:'';}); }
+  catch(e){ return Promise.reject(e); }}
+function pushEarly(){
+  var q=PUSHQ; if(!q||q.early||!pushEarlyOK()) return;
+  q.early=true;
+  var live=function(){ return PUSHQ===q&&!document.hidden&&!q.armed&&!HG_GOT; };   // HG_GOT: the answer is already here
+  setTimeout(function(){
+    if(!live()) return;
+    pushStatus().then(function(st){
+      if(!live()) return;
+      var ask;
+      if(st==='authorized'||st==='provisional'||st==='ephemeral') ask=false;
+      else if(st==='notDetermined'&&!pushAskedHere()){
+        try{ localStorage.setItem(PUSH_ASKED,'1'); }catch(e){ return; }
+        ask=true; }
+      else return;
+      pushArm(q,false,ask).then(function(a){
+        if(!a.ok) return;
+        q.armed=true;
+        // the hunt ended on screen while Apple's prompt was up: the engine holds that send, take it back
+        if(PUSHQ!==q&&(q.seen||!document.hidden)) pushForget(q); });
+    },function(){}); },PUSH_EARLY_MS);}
 function pushResult(pn){
   if(!pn) return Promise.resolve(null);
   return fetch(ENGINE+'/push/result?pn='+pn,{cache:'no-store'})
@@ -8504,7 +8542,8 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
           var still=function(){return scanWatched(tok);};
           return still()?wlMorph(still):false; }).then(function(ok){
           if(!ok||tok!==scanTok||leftScan) return;
-          say(EO_ON?'Original version':'Locking in the exact version'); hgShow(); });
+          say(EO_ON?'Original version':'Locking in the exact version'); hgShow();
+          pushEarly(); });   // PUSH ASK EARLY: the song card is on screen and the hunt runs (off unless push.ask_early)
         // PROGRESS 2026-09-29: the poll keeps reading the hunt's counts after /base.
         // DIALV3 2026-09-29: they feed the tracker dial's catch-up (pgHunt); the tracker's
         // number is the hunt's own steady 0-100 from the handover (hgStart), not this one.
