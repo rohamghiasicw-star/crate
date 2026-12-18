@@ -34,6 +34,8 @@ ap.add_argument("--tlog", default=None)
 ap.add_argument("--delay", type=float, default=0.9)
 ap.add_argument("--gap", type=float, default=6.0)
 ap.add_argument("--score", default=None)
+ap.add_argument("--dump", default=None)
+ap.add_argument("--no-lead", action="store_true")   # score as if CRATE_RESPED_LEAD were off   # dir: the full final payload per clip, minus the wave arrays
 A = ap.parse_args()
 A.table = None
 BASE = [A.base or ""]
@@ -208,12 +210,23 @@ def scan(clip):
         except Exception as e:
             row["stream_end"] = "err:" + str(e)[:100]
     stop.set()
+    if A.dump:
+        try:
+            os.makedirs(A.dump, exist_ok=True)
+            fd = {k: v for k, v in final.items() if k not in ("wave", "peaks")}
+            json.dump(fd, open(os.path.join(A.dump, clip["id"] + ".json"), "w"))
+        except Exception:
+            pass
     ex = final.get("exact") or {}
     row.update(total_s=round(time.time() - t0, 1), result=final.get("result"), busy=final.get("busy"),
                base_song=final.get("base_song"), base_artist=final.get("base_artist"),
                crown=ex.get("title"), crown_url=ex.get("url"), core=ex.get("core"),
                speed=final.get("speed"), named_s=named.get("t"),
                closest=(final.get("closest") or {}).get("url"),
+               # CRATE_RESPED_LEAD (play-1218): the upload the card leads with when no crown stands
+               lead_url=((final.get("closest") or {}).get("url")
+                         if (final.get("closest") or {}).get("resped") else None),
+               lead_line=((final.get("closest") or {}).get("resped") or {}).get("line"),
                phone_n=(len(rep.log) if rep else None))
     if A.tlog:
         time.sleep(0.5)
@@ -239,9 +252,12 @@ def verdict(clip, row):
     if not t.get("known"):
         return "unknown"
     urls = {_norm_url(u) for u in t.get("crown_urls") or []}
-    if urls and _norm_url(row.get("crown_url")) in urls:
+    # what the card leads with: a CRATE_RESPED_LEAD upload (play-1218) over the crown or the song card;
+    # --no-lead scores the same run as if the flag were off
+    shown = (row.get("lead_url") if not A.no_lead else None) or row.get("crown_url")
+    if urls and _norm_url(shown) in urls:
         return "right"
-    if t.get("song") and not row.get("crown_url"):
+    if t.get("song") and not shown:
         a, b = _norm_song(t["song"]), _norm_song(row.get("base_song"))
         if a and b and (a == b or a in b or b in a):
             return "right"
