@@ -1287,6 +1287,16 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{margin-top:calc(10 * var(--k))}
 .onbcard.tall .obv5a .obskip,.onbcard.tall .obv5c .obskip{margin-top:calc(-4 * var(--k));margin-bottom:calc(33 * var(--k))}   /* Skip / Not now on the share-steps card's "Or copy the link" line, button unmoved */
 .onbcard.tall .obv5c .trybtns+.obskip{margin-top:calc(-4 * var(--k))}
+/* FIT 1217 (Roham picked it: "much better"): the welcome and try-it screens hug their content, so the
+   card never frames an empty band; the box eases between heights on a swipe. The share-steps screen keeps
+   the tall size. This overrides the one-card-size rule for these two screens, by the owner's call. */
+.onbcard.tall:has(.obv5a),.onbcard.tall:has(.obv5c){height:auto}
+.onbcard{transition:height .35s var(--ease)}
+.onbcard.tall .obv5a .obreel,.onbcard.tall .obv5c .trysb{margin-top:calc(26 * var(--k))}
+.onbcard.tall .obv5a .obh,.onbcard.tall .obv5c .obh{margin-top:calc(26 * var(--k))}
+.onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:calc(28 * var(--k))}
+.onbcard.tall .obv5a .obskip,.onbcard.tall .obv5c .obskip{margin-top:calc(4 * var(--k));margin-bottom:calc(6 * var(--k))}
+.onbcard.tall .obv5c .trybtns+.obskip{margin-top:calc(4 * var(--k))}
 .obpinx .obh{margin-top:calc(10 * var(--k))}
 .obpinx .obs{margin-top:calc(8 * var(--k));max-width:calc(295 * var(--k))}
 .obpinx .obcta{margin-top:calc(18 * var(--k))}
