@@ -5383,10 +5383,15 @@ def _named_speed_ok(cand_title, named):
 # bass_delta -15.0 dB: the football edit's clip has 15 dB LESS low end than the plain upload (a
 # commentary mix), and no upload can be less boosted than the plain one. So an as-posted crown is
 # no longer refused for tilt when the clip is the thinner side (bass_delta <= -_TILT_MAX), the
-# upload's title and uploader claim no bass edit, and its raw fp is at least TILT_THIN_FP, well
-# above every wrong pair (<= 0.613). Every other tilt refusal is unchanged. tlog `tilt_thin`.
+# upload's title and uploader claim no bass edit, its raw fp is at least TILT_THIN_FP, well above
+# every wrong pair (<= 0.613), and it plays at the clip's own speed (|log2 v| <= 0.03). The speed
+# leg is measured: without it the test-box run crowned phonkspeciallist "STRUCT (Slowed + Reverb)"
+# at vspeed 1.039 on reel DgxgDx4s7pi, whose exact upload (user-491180053 "STRUCT (Tiktok
+# Version)", live refused at tilt 17.1 dB) reads speed 1.000. Every other tilt refusal is
+# unchanged. tlog `tilt_thin`.
 TILT_THIN = os.environ.get("CRATE_TILT_THIN", "1").strip().lower() not in ("0", "false", "no", "off")
 TILT_THIN_FP = 0.70
+TILT_THIN_SPEED = 0.03     # rank_key's speed_exact band: the upload plays at the clip's own speed
 _BASS_WORD = re.compile(r"\b(bass|boost(ed)?|bassboost(ed)?|808)\b", re.I)
 
 
@@ -5398,9 +5403,12 @@ def _tilt_thin(top, title):
     try:
         bd = float(top.get("bass_delta") or 0.0)
         fp = float(top.get("fp") or 0.0)
+        v = top.get("vspeed_locked") if top.get("vspeed_locked") is not None else top.get("vspeed")
+        vs = abs(math.log2(float(v))) if v else 9.0
     except (TypeError, ValueError):
         return False
-    return bd <= -_TILT_MAX and fp >= TILT_THIN_FP and not _BASS_WORD.search(title or "")
+    return (bd <= -_TILT_MAX and fp >= TILT_THIN_FP and vs <= TILT_THIN_SPEED
+            and not _BASS_WORD.search(title or ""))
 
 
 def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None):

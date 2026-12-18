@@ -194,6 +194,16 @@ class TiltThin(unittest.TestCase):
     def test_weak_fp_is_still_refused(self):
         self.assertIn("tilt", self.why(fp=0.66) or "")
 
+    def test_off_speed_upload_is_still_refused(self):
+        # DgxgDx4s7pi, test box: phonkspeciallist "STRUCT (Slowed + Reverb)" bass_delta -9.51,
+        # fp 0.8118 at vspeed 1.039 must stay refused; the 1.000 upload passes
+        t = "UdieNnx - STRUCT (Slowed + Reverb) phonkspeciallist"
+        self.assertFalse(self.S._tilt_thin({"bass_delta": -9.51, "fp": 0.8118, "vspeed": 1.039}, t))
+        self.assertTrue(self.S._tilt_thin({"bass_delta": -17.13, "fp": 0.7222, "vspeed": 1.0},
+                                          "STRUCT (Tiktok Version) user-491180053"))
+        self.assertFalse(self.S._tilt_thin({"bass_delta": -17.13, "fp": 0.7222, "vspeed": 1.0,
+                                            "vspeed_locked": 1.05}, "STRUCT (Tiktok Version)"))
+
     def test_small_gap_untouched(self):
         self.assertIsNone(self.why(bass_delta=-5.0))
 
