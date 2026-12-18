@@ -9875,22 +9875,40 @@ PREFETCH_TTL = 60.0
 _PREFETCH = {}
 _PREFETCH_LOCK = threading.Lock()
 _PREFETCH_EX = None
+# CRATE_PREFETCH_WIDE (speed 2026-12-17, branch speed-1217). The prefetch pool was 12 threads for
+# a ~31-spec prefetch (16 hint + broad queries x SoundCloud / YouTube, plus the SC-first spec),
+# shared by every scan on the box, so specs went out in ~3 rounds. The hunt's own search_edits is
+# 32 wide (_search_width), but a spec it finds in _PREFETCH waits on that future even while the
+# future is still QUEUED behind other prefetches. Live 12-11..12-17: broad-search join wait median
+# 6.7 s (p90 11.9) on 292 hunts, ~8 s with every spec prefetched; prefetch start to search done
+# median 12.5 s. Now: (1) the pool is PREFETCH_WIDTH (32) wide; (2) a prefetched spec that has not
+# STARTED when the hunt asks for it is cancelled and run on the asking thread at once (tlog
+# prefetch_handoff). Same spec, same search, same rows: only when it runs moves. Off = 12 wide,
+# every ask waits on its future, exactly as before.
+PREFETCH_WIDE = _speed_flag("CRATE_PREFETCH_WIDE", True)
+PREFETCH_WIDTH = 32 if PREFETCH_WIDE else 12
+
+
+def _prefetch_ex():
+    """The shared prefetch pool (caller holds _PREFETCH_LOCK)."""
+    global _PREFETCH_EX
+    if _PREFETCH_EX is None:
+        _PREFETCH_EX = ThreadPoolExecutor(max_workers=PREFETCH_WIDTH, thread_name_prefix="prefetch")
+    return _PREFETCH_EX
 
 
 def prefetch_search(queries, per):
     """Start search_edits(queries, per)'s specs now. -> how many were started."""
-    global _PREFETCH_EX
     if not SPEED_PREFETCH or not queries:
         return 0
     now, n = time.time(), 0
     with _PREFETCH_LOCK:
-        if _PREFETCH_EX is None:
-            _PREFETCH_EX = ThreadPoolExecutor(max_workers=12, thread_name_prefix="prefetch")
+        _pex = _prefetch_ex()
         for k in [k for k, (t, _f) in _PREFETCH.items() if now - t > PREFETCH_TTL]:
             _PREFETCH.pop(k, None)
         for sp in _edit_specs(queries, per):
             if sp not in _PREFETCH:
-                _PREFETCH[sp] = (now, _PREFETCH_EX.submit(_run_search_raw, sp))
+                _PREFETCH[sp] = (now, _pex.submit(_run_search_raw, sp))
                 n += 1
     return n
 
@@ -9898,16 +9916,14 @@ def prefetch_search(queries, per):
 def prefetch_specs(specs):
     """SPEEDMAX: prefetch_search for explicit (prefix, source, query) specs. Same cache,
     same TTL, same consumer (_run_search). -> how many were started."""
-    global _PREFETCH_EX
     if not SPEED_PREFETCH or not specs:
         return 0
     now, n = time.time(), 0
     with _PREFETCH_LOCK:
-        if _PREFETCH_EX is None:
-            _PREFETCH_EX = ThreadPoolExecutor(max_workers=12, thread_name_prefix="prefetch")
+        _pex = _prefetch_ex()
         for sp in specs:
             if sp not in _PREFETCH:
-                _PREFETCH[sp] = (now, _PREFETCH_EX.submit(_run_search_raw, sp))
+                _PREFETCH[sp] = (now, _pex.submit(_run_search_raw, sp))
                 n += 1
     return n
 
@@ -9956,6 +9972,10 @@ def _run_search(spec):
         with _PREFETCH_LOCK:
             got = _PREFETCH.pop(spec, None)
         if got is not None and time.time() - got[0] <= PREFETCH_TTL:
+            if PREFETCH_WIDE and got[1].cancel():
+                # CRATE_PREFETCH_WIDE: still queued behind other prefetches; run it here, now
+                tlog("prefetch_handoff", time.time() - got[0], q=spec[2][:60], src=spec[1])
+                return _run_search_raw(spec)
             try:
                 rows = got[1].result(timeout=25)
                 tlog("prefetch_hit", time.time() - got[0], q=spec[2][:60], src=spec[1])
