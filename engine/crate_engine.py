@@ -9946,6 +9946,127 @@ def _ydl_close(y):
         pass
 
 
+# SOUNDCLOUD SEARCH WITHOUT THE PER-ROW THUMBNAIL HEAD (scthumb-1218, CRATE_SC_THUMB_SKIP, default
+# off). yt-dlp 2026.x's SoundcloudBaseIE._extract_thumbnails sends one HEAD per result row to the
+# artwork CDN ("Checking thumbnail extension") to learn whether the "-original" art is .jpg or
+# .png. A scsearch50 is then 51 requests in a row, about 10 s, and the slowest SoundCloud spec
+# bounds the broad search (skill findings/search-phase-2026-12-18.md). The engine reads that URL
+# for display only (_thumb). On: the SEARCH extractor alone builds yt-dlp's list with no request
+# and without the one entry that needed it, "original", so `thumbnails.-1` is -t500x500.jpg (every
+# sized variant is served as JPEG whatever the artwork's ext; yt-dlp's own comment). Mac,
+# 2026-12-18, 1,537 distinct uploads from 88 live queries: the artwork's ext is wrong for
+# "original" on 20 of 1,343 .jpg-art uploads, so an unchecked "original" would hand server
+# _ladder_row (which does not rewrite "-original") a 404 on about 1 upload in 70. -t500x500.jpg
+# and -t200x200 (_cand_art) loaded on 169 of 170 checked, exactly like the HEAD-picked art (the
+# 170th has no art at all). Single-track resolves, playlists and user pages keep yt-dlp's own
+# method. Applied once at import. Fail-safe: a yt-dlp without the method (2025.10.14 has none; a future
+# one may rename it or stop calling it from _extract_info_dict) is left untouched with one log
+# line, and an error inside the replacement falls back to yt-dlp's own method for that row.
+# _SC_THUMB_STATE: off (flag unset) / on / absent (left untouched) / error (install raised).
+SC_THUMB_SKIP = _speed_flag("CRATE_SC_THUMB_SKIP", False)
+_SC_THUMB_STATE = "off"
+_SC_THUMB_FALLBACKS = [0]
+
+
+def _sc_thumbs_nohead(self, info, url_or_none):
+    """yt-dlp's thumbnail list for one SoundCloud API item minus the HEAD-checked "original"."""
+    info = info if isinstance(info, dict) else {}
+    user = info.get("user") if isinstance(info.get("user"), dict) else {}
+    artwork_url = url_or_none(info.get("artwork_url"))
+    thumbnail_url = artwork_url or url_or_none(user.get("avatar_url"))
+    if not thumbnail_url:
+        return None
+    mobj = re.search(self._IMAGE_REPL_RE, thumbnail_url)
+    if not mobj:
+        return [{"url": thumbnail_url}]
+    out = []
+    for image_id, size in self._ARTWORK_MAP.items():
+        if image_id == "original":
+            continue                       # its ext needs the HEAD; see the note above
+        t = {"id": image_id,
+             "url": re.sub(self._IMAGE_REPL_RE, "-%s.jpg" % image_id, thumbnail_url)}
+        if image_id == "tiny" and not artwork_url:
+            size = 18
+        if size:
+            t.update({"width": size, "height": size})
+        out.append(t)
+    return out
+
+
+def _sc_thumb_replacement(orig, url_or_none):
+    def _extract_thumbnails(self, info):
+        try:
+            return _sc_thumbs_nohead(self, info, url_or_none)
+        except Exception as e:
+            _SC_THUMB_FALLBACKS[0] += 1
+            if _SC_THUMB_FALLBACKS[0] == 1:
+                tlog("sc_thumb_skip", 0.0, state="fallback", err=type(e).__name__)
+            return orig(self, info)
+    _extract_thumbnails._crate_nohead = True
+    return _extract_thumbnails
+
+
+def _sc_thumb_install(on=None):
+    """Patch SoundcloudSearchIE._extract_thumbnails once. -> the state string."""
+    global _SC_THUMB_STATE
+    if not (SC_THUMB_SKIP if on is None else on):
+        _SC_THUMB_STATE = "off"
+        return _SC_THUMB_STATE
+    ver, state, why = "?", "absent", ""
+    try:
+        import yt_dlp
+        from yt_dlp.extractor import soundcloud as _scm
+        from yt_dlp.utils import url_or_none
+        ver = getattr(getattr(yt_dlp, "version", None), "__version__", "?")
+        base = getattr(_scm, "SoundcloudBaseIE", None)
+        search = getattr(_scm, "SoundcloudSearchIE", None)
+        orig = getattr(base, "_extract_thumbnails", None)
+        info_dict = getattr(base, "_extract_info_dict", None)
+        code = getattr(orig, "__code__", None)
+        if getattr(vars(search).get("_extract_thumbnails") if search else None,
+                   "_crate_nohead", False):
+            state = "on"                                   # already installed
+        elif base is None or search is None or not issubclass(search, base):
+            why = "no SoundcloudSearchIE"
+        elif code is None or code.co_varnames[:code.co_argcount] != ("self", "info"):
+            why = "no _extract_thumbnails(self, info)"
+        elif "_extract_thumbnails" not in getattr(getattr(info_dict, "__code__", None),
+                                                  "co_names", ()):
+            why = "_extract_info_dict does not call it"
+        elif "_extract_thumbnails" in vars(search):
+            why = "SoundcloudSearchIE already overrides it"
+        elif not (isinstance(getattr(base, "_ARTWORK_MAP", None), dict)
+                  and isinstance(getattr(base, "_IMAGE_REPL_RE", None), str)):
+            why = "no _ARTWORK_MAP / _IMAGE_REPL_RE"
+        else:
+            search._extract_thumbnails = _sc_thumb_replacement(orig, url_or_none)
+            state = "on"
+    except Exception as e:
+        state, why = "error", type(e).__name__
+    _SC_THUMB_STATE = state
+    tlog("sc_thumb_skip", 0.0, state=state, ytdlp=ver, why=why or None)
+    if state != "on":
+        print("CRATE_SC_THUMB_SKIP: %s (yt-dlp %s%s), SoundCloud search keeps its thumbnail HEAD"
+              % (state, ver, ": " + why if why else ""), file=sys.stderr)
+    return state
+
+
+def _sc_thumb_uninstall():
+    """Tests and measurements only: put yt-dlp's own method back."""
+    global _SC_THUMB_STATE
+    try:
+        from yt_dlp.extractor import soundcloud as _scm
+        s = getattr(_scm, "SoundcloudSearchIE", None)
+        if s is not None and getattr(vars(s).get("_extract_thumbnails"), "_crate_nohead", False):
+            del s._extract_thumbnails
+    except Exception:
+        pass
+    _SC_THUMB_STATE = "off"
+
+
+_sc_thumb_install()
+
+
 def _sc_search_text(spec_str):
     y = _sc_ydl()
     try:
@@ -10284,6 +10405,7 @@ def _one_line(s):
 
 
 def _run_search_raw(spec):
+    t0 = time.time()
     rows, err = _run_search_once(spec)
     tries, note = 1, err
     if err and err != "timeout" and SEARCH_RETRY:
@@ -10296,6 +10418,14 @@ def _run_search_raw(spec):
             rows = rows2
     with _SEARCH_LOG_LOCK:
         _SEARCH_LOG.append((time.time(), spec[1], spec[2], len(rows), note, tries))
+    if spec[1] == "soundcloud":
+        # scthumb-1218: one row per SoundCloud spec, so live shows the search time with and
+        # without CRATE_SC_THUMB_SKIP. `skip` is the patch state; a subprocess search never
+        # has the patch (it is a fresh interpreter), so it reads "subprocess".
+        tlog("sc_search", time.time() - t0, depth=_num("".join(c for c in spec[0] if c.isdigit())),
+             rows=len(rows), tries=tries,
+             skip=_SC_THUMB_STATE if SPEED_INPROC_SEARCH else "subprocess",
+             **({"err": str(err)[:40]} if err else {}))
     if err:
         tlog("search_error", 0.0, src=spec[1], q=spec[2][:60], err=str(err)[:160], tries=tries)
     return rows
