@@ -1282,8 +1282,15 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .onbcard.tall .obv5c .trysb .tarr{margin-top:calc(110 * var(--k))}
 .onbcard.tall .obv5c .trysb .tcap{margin-top:calc(11 * var(--k))}
 .onbcard.tall .obv5c .obh{margin-top:calc(30 * var(--k))}
-/* even gaps: the space above the art equals the space between the text and the button */
-.onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:0}
+/* v3 (Roham: buttons too low): art, text, buttons and Skip/Not now are ONE group, centred in the
+   card - equal space above the art and below the last link, buttons sit right under the text */
+.onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{margin-bottom:0}
+.onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:auto}
+/* v4 (Roham: "spacing should just make sense"): one rhythm. Four equal gaps: dots-art, art-headline,
+   text-buttons, last link-card edge. Each auto margin takes the same share of the free space. */
+.onbcard.tall .obv5a .obh,.onbcard.tall .obv5c .obh{margin-top:auto}
+.onbcard.tall .obv5a .obskip,.onbcard.tall .obv5c .obskip{margin-bottom:auto}
+.onbcard.tall .obv5a .obcta:last-child,.onbcard.tall .obv5c .trybtns:last-child{margin-bottom:auto}   /* replay: no Skip */
 .obpinx .obh{margin-top:calc(10 * var(--k))}
 .obpinx .obs{margin-top:calc(8 * var(--k));max-width:calc(295 * var(--k))}
 .obpinx .obcta{margin-top:calc(18 * var(--k))}
