@@ -123,6 +123,16 @@ class RespedPick(unittest.TestCase):
         r, why = S._resped_pick(res)
         self.assertIsNone(r)
 
+    def test_the_reel_undoing_the_uploads_speed_word_never_leads(self):
+        # help_urself ZPFS798od (right-voted song card): a "Slowed" upload the reel plays 1.23x faster
+        res = {"result": "found", "base_song": "help_urself", "base_artist": "Ezekiel", "speed": "sped up ~1.10x",
+               "candidates": [row("Ezekiel - help_urself (Slowed + Reverb + Bass Boosted)", "https://yt/a", 1.0, 0.85,
+                                  1.2346, "tempo")]}
+        self.assertIsNone(S._resped_pick(res)[0])
+        res["candidates"][0]["vspeed"] = 0.85            # the same word, same direction: it can lead
+        res["speed"] = "slowed ~0.80x"
+        self.assertIsNotNone(S._resped_pick(res)[0])
+
     def test_tilt_row_says_the_bass(self):
         res = {"result": "found", "base_song": "Heroes Tonight", "base_artist": "Janji & Johnning",
                "candidates": [row("Janji - Heroes Tonight (slowed)", "https://sc/a", 1.0, 0.8, 1.0, "tilt", 9.5)]}
@@ -213,6 +223,7 @@ class RespedPage(unittest.TestCase):
 class Playbook(unittest.TestCase):
     def test_caption_edit_words(self):
         self.assertEqual(E.caption_edit_words("song? slowed + bass boosted #fyp"), ["slowed", "bass boosted"])
+        self.assertEqual(E.caption_edit_words("bass boosted, sped up, bass boost"), ["bass boosted", "sped up"])
         self.assertEqual(E.caption_edit_words("Super Slowed and Reverb (TikTok Version)"),
                          ["super slowed", "reverb", "tiktok version"])
         self.assertEqual(E.caption_edit_words("McLaren F1 #viral #fyp #dreamcar"), [])

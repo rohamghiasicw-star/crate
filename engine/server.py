@@ -6435,7 +6435,9 @@ def _closest_pick(res, where="hunt"):
 #     or >= RESPED_FP_UNTITLED (0.75) when its title does not name the song (the Herdplatte pick
 #     "We Like To Party - Slowed Tiktok Version ..." names no "Herdplatte");
 #   - for tempo, |log2 v| > 0.03 (another speed, the crown gate's own 2%), and the clip itself
-#     measured slowed or sped up (a clip at its own speed is the plain song, not a re-sped upload).
+#     measured slowed or sped up (a clip at its own speed is the plain song, not a re-sped upload),
+#     and the reel does not undo the upload's own speed word (a "Slowed" upload the reel plays 1.23x
+#     faster is another edit: help_urself ZPFS798od, a right-voted song card, play-1218 pass B).
 # Highest raw fp wins; a row within 0.03 fp of it at a smaller speed gap is preferred (a creator
 # nudges the nearest upload more often than they re-speed a far one). Display only: no crown,
 # no rank, no store strength changes (closest.fig stays the row's own figure).
@@ -6445,6 +6447,8 @@ RESPED_FP = float(os.environ.get("CRATE_RESPED_FP") or 0.70)
 RESPED_FP_UNTITLED = float(os.environ.get("CRATE_RESPED_FP_UNTITLED") or 0.75)
 RESPED_OFF = 0.03
 RESPED_NEAR = 0.03
+_RSP_SLOW = re.compile(r"\b(slow(?:ed)?|daycore|super ?slowed|ultra ?slowed)\b", re.I)
+_RSP_FAST = re.compile(r"\b(sped ?up|speed ?up|nightcore|faster)\b", re.I)
 
 
 def _num(x):
@@ -6488,6 +6492,11 @@ def _resped_pick(res):
             continue
         if kind == "tempo" and not as_edit:
             continue        # a clip at its own speed is the plain song: an off-speed upload never leads
+        if kind == "tempo":
+            _t = unicodedata.normalize("NFKC", r.get("title") or "")
+            _sl, _fa = bool(_RSP_SLOW.search(_t)), bool(_RSP_FAST.search(_t))
+            if _sl != _fa and ((_sl and v > 1) or (_fa and v < 1)):
+                continue    # the reel undoes the upload's own speed word: another edit, not this one re-sped
         ok.append((r, kind, gap, named))
     if not ok:
         return None, "no row (%d rows)" % len(rows)

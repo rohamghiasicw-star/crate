@@ -8924,7 +8924,7 @@ def caption_edit_words(text):
     for m in _CAP_EDIT_RX.finditer(_ascii_fold(text or "") or ""):
         w = re.sub(r"\s+", " ", m.group(1).lower())
         w = {"speed up": "sped up", "spedup": "sped up", "bassboost": "bass boost",
-             "bassboosted": "bass boosted", "reverbed": "reverb", "bestpart": "best part",
+             "bassboosted": "bass boosted", "bassboost": "bass boosted", "reverbed": "reverb", "bestpart": "best part",
              "tiktokversion": "tiktok version", "jerseyclub": "jersey club"}.get(w.replace(" ", ""), w)
         if w not in out:
             out.append(w)
