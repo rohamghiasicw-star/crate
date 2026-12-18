@@ -467,6 +467,13 @@ def _corr_sync(store):
         if store.by_key.get(vk) is not None or _corr_want(store, (e or {}).get("url") or "", {}):
             _name_drop(vk, "correction")                         # names from its correction scan
             dv += 1
+    for vk, g in list(globals().get("GATE_STORE", {}).items()):  # CACHEBUSY 1218: a gated row
+        r = (g or {}).get("res") or {}
+        ce = store.by_key.get(vk)
+        want = ce["right_url"] if ce is not None else _corr_want(store, r.get("url") or "", r)
+        if want != (r.get("correction") or {}).get("url"):
+            _gate_drop(vk, "correction")
+            dv += 1
     E.tlog("corrections_sync", 0.0, entries=len(store.entries), urls=du, sounds=ds, vids=dv)
 
 
@@ -549,8 +556,14 @@ def _disk_open():
     # SPEED FIX 1: the url/sound rows keep their rule (code md5 + PERSIST_TTL). The video rows
     # ("vid": confirmed answers, "short": short link -> resolved link) carry VC.VID_EPOCH and
     # live VC.VID_TTL_S from when they were made, so a deploy no longer empties them.
-    db.execute("DELETE FROM kv WHERE kind NOT IN ('vid', 'short', 'name') AND (epoch != ? OR t < ?)",
+    db.execute("DELETE FROM kv WHERE kind NOT IN ('vid', 'short', 'name', 'soft', 'gate') "
+               "AND (epoch != ? OR t < ?)",
                (_DISK["epoch"], time.time() - PERSIST_TTL))
+    # CACHEBUSY 1218: best-so-far ('soft') and audio-gated ('gate') rows carry VC.VID_EPOCH and
+    # their own lifetime (checked again on load); a row older than the longest one any of them
+    # can have goes here
+    db.execute("DELETE FROM kv WHERE kind IN ('soft', 'gate') AND (epoch != ? OR t < ?)",
+               (VC.VID_EPOCH, time.time() - max(VC.VID_TTL_S, BSF_TTL_S, BSF_BARE_TTL_S)))
     # CACHE 1217: name rows carry VC.VID_EPOCH and live NAME_TTL_S from when they were made
     db.execute("DELETE FROM kv WHERE kind = 'name' AND (epoch != ? OR t < ?)",
                (VC.VID_EPOCH, time.time() - NAME_TTL_S))
@@ -578,7 +591,7 @@ def _disk_put(kind, key, val, t=None):
             else:
                 # SPEED FIX 1: video rows carry their own epoch and their CREATED time, so a
                 # re-verify never extends the 90 days
-                ep = VC.VID_EPOCH if kind in ("vid", "short", "name") else _DISK["epoch"]
+                ep = VC.VID_EPOCH if kind in ("vid", "short", "name", "soft", "gate") else _DISK["epoch"]
                 if kind == "vid" and _owner_held(val.get("res")):
                     ep = OWNER_EPOCH          # OWNER LOCK: kept for good (_disk_open)
                 db.execute("INSERT OR REPLACE INTO kv VALUES (?,?,?,?,?)",
@@ -651,7 +664,35 @@ def _disk_load():
                 nn += 1
     except Exception:
         pass
-    E.tlog("persist_cache_load", 0.0, urls=nu, sounds=ns, vids=nv, shorts=len(SHORT_MAP), names=nn)
+    nsft = ngt = 0
+    if BEST_SO_FAR or AUDIO_GATE:
+        try:                    # CACHEBUSY 1218: best-so-far and audio-gated rows
+            with _DISK_LOCK:
+                db = _disk_open()
+                grows = db.execute("SELECT kind, k, t, v FROM kv WHERE kind IN ('soft', 'gate') "
+                                   "AND epoch = ? ORDER BY t DESC LIMIT ?",
+                                   (VC.VID_EPOCH, BSF_MAX + GATE_MAX)).fetchall()
+            for kind, k, t, v in grows:
+                try:
+                    val = json.loads(v)
+                except Exception:
+                    continue
+                if not isinstance(val.get("res"), dict):
+                    continue
+                val["t"] = float(t)
+                if kind == "soft" and _bsf_on() and k not in VID_CACHE:
+                    e = dict(val, soft=True)
+                    if not VC.expired(e):
+                        VID_CACHE[k] = e
+                        nsft += 1
+                elif kind == "gate" and AUDIO_GATE and k not in GATE_STORE and val.get("fp"):
+                    if not VC.expired(val) and (val.get("kind") == "vid" or _bsf_on()):
+                        GATE_STORE[k] = val
+                        ngt += 1
+        except Exception:
+            pass
+    E.tlog("persist_cache_load", 0.0, urls=nu, sounds=ns, vids=nv, shorts=len(SHORT_MAP), names=nn,
+           **({"soft": nsft, "gate": ngt} if (BEST_SO_FAR or AUDIO_GATE) else {}))
     return nu, ns
 
 
@@ -750,6 +791,8 @@ E.TT_PHONE_LOOKUP = lambda: PF.tiktok_for(PF.CUR.get())
 def _vid_disk(vk, e):
     _disk_put("vid", vk, {k: e.get(k) for k in ("res", "base", "meta", "tv", "td")},
               t=e.get("t"))
+    if BEST_SO_FAR:
+        _disk_put("soft", vk, None)      # CACHEBUSY 1218: a stored row replaces a held one on disk too
 
 
 def _vid_drop(vk, why="drop"):
@@ -762,6 +805,8 @@ def _vid_drop(vk, why="drop"):
             return False
         e = VID_CACHE.pop(vk, None)
     _disk_put("vid", vk, None)
+    if BEST_SO_FAR:
+        _disk_put("soft", vk, None)      # CACHEBUSY 1218: a best-so-far row lives on disk too
     E.tlog("vid_drop", 0.0, vkey=vk, why=why, had=e is not None)
     return e is not None
 
@@ -810,8 +855,8 @@ def _vid_get(vk, check_dead=True):
     # a row saved under an older, looser confirmed() rule (unsure / withheld crown, before
     # 2026-10-07) is dropped on read, so the good rows survive without a CRATE_VID_EPOCH bump
     ok, why = VC.confirmed(e.get("res"))
-    if not ok and e.get("soft") and why in _SOFT_WHY:
-        return e                 # CRATE_SOFT_CACHE: held on purpose, for SOFT_TTL_S only
+    if not ok and e.get("soft") and (why in _SOFT_WHY or (e.get("bsf") and _bsf_on())):
+        return e                 # CRATE_SOFT_CACHE / CRATE_BEST_SO_FAR: held on purpose, for its ttl
     _own = _owner_held(e.get("res"))
     if not ok and not _own and not (PROVEN_ON and not _owner_on()
                                     and (e.get("res") or {}).get("user_locked")
@@ -995,6 +1040,330 @@ PHONE_FIG90 = E._speed_flag("CRATE_PHONE_FIG90", True)
 SOFT_CACHE = E._speed_flag("CRATE_SOFT_CACHE", True)
 _SOFT_WHY = ("unsure", "weak_exact", "crown_rejected")
 
+# ------------------------------------------------ CACHEBUSY 1218: A REPEAT OF A REEL COMES BACK AT ONCE
+# Live tlog 11 Dec 00:00 to 18 Dec 20:37 UTC: 452 scans of 355 reels, 97 repeats of 54 reels, 25
+# of them answered in 12 s or less (11 store hits, 2 named fast, the rest errors and busy answers).
+# The store was never short of room (78 rows on disk at the last restart, CRATE_VID_MAX 20000, no
+# eviction); what kept repeats slow is what it refused (vid_skip, 318 in the week):
+#   * PHONE FETCH (CRATE_PHONE_FETCH=1 live since 16 Dec 01:54 UTC): 88 of 126 finished Instagram
+#     scans since then read the reel through the phone (47 of 57 Instagram reads on 18 Dec), and
+#     _phone_unconfirmed keeps every one out of the video store, the soft hold and the name rows;
+#     37 were confirmed answers refused for that alone. -> CRATE_AUDIO_GATE.
+#   * unsure (110) and hunt_budget (94) are never stored for 90 days (Konnor item 4), and the
+#     30 min soft hold is RAM only while the engine restarted 55 times in the week. -> CRATE_BEST_SO_FAR.
+#   * a hunt-budget answer never reached _recent_put, so an owner's check mark on it found nothing
+#     to lock: all 4 check_lock why=not_seen in the week (Roham's on ig:Dgv_1NvxTwC, 11 Dec 06:12
+#     UTC, included). -> CRATE_RECENT_BUDGET.
+#
+# CRATE_BEST_SO_FAR (default off). The soft hold becomes a best-so-far store: a finished answer the
+# 90-day store refuses for its confidence alone is held BSF_TTL_S (12 h, the page's own
+# DEV_SOFT_TTL for "same phone, same answer") for EVERY user, on disk (kind 'soft', VC.VID_EPOCH)
+# so a restart keeps it, at most BSF_MAX rows (oldest out first). Held: unsure / weak_exact /
+# crown_rejected, and a hunt-budget answer whose crown printed figure >= BSF_BUDGET_FIG and that
+# VC.confirmed passes otherwise. Re-hunts of one reel in the week (no X between): a no-crown budget
+# answer came back better 1 time in 7 inside 30 min (Dg8LeuEzf1h none -> figure 71 at 2.8 min),
+# unsure answers only after 10 h or more (DeXagCbtScT 25 -> 33 at 10.4 h, Dg0LJLzBX8N none -> 90
+# at 19.5 h), a crowned budget answer came back the same (DgzaSJUB6gz figure 100 at 64 and 85 min).
+# So a no-crown budget answer is held only with CRATE_BSF_BARE_TTL_S > 0 (default 0). Never over a
+# stored answer, never downgraded by a weaker one inside its window, replaced by any stored-quality
+# answer, dropped by any X on the reel, a correction or an admin delete. Its replay carries
+# soft_hit, never vid_hit, so the page keeps no 90-day device copy of it.
+#
+# CRATE_AUDIO_GATE (default off). An answer built on a phone-fetched clip is kept apart (GATE_STORE,
+# disk kind 'gate') beside a chromaprint of that clip, and replayed only to a later scan of the reel
+# whose OWN clip carries the same audio (VC.gate_match, checked right after get_source, before any
+# Shazam call). A planted answer (another reel's video handed over by a scripted client) never
+# matches the real reel's audio, so it is only ever served back to a scan holding the same planted
+# audio. Otherwise the normal rules: a confirmed answer lives VID_TTL_S, a best-so-far one BSF_TTL_S
+# (with CRATE_BEST_SO_FAR on), a phone-NAMED answer still needs the server's own vouch, the reel's
+# display fields (caption, handle, thumbnail, credit, waveform) are never kept and come from the
+# matching scan's own read. A server read that matches promotes the answer into the normal store.
+# Any X on the reel, a correction or an admin delete drops it; a newer answer built on different
+# audio replaces it, so a planted row can never hold a reel's slot.
+BEST_SO_FAR = E._speed_flag("CRATE_BEST_SO_FAR", False)
+BSF_TTL_S = float(os.environ.get("CRATE_BSF_TTL_S", "43200") or 0)
+BSF_BUDGET_FIG = float(os.environ.get("CRATE_BSF_BUDGET_FIG", "90") or 90)
+BSF_BARE_TTL_S = float(os.environ.get("CRATE_BSF_BARE_TTL_S", "0") or 0)
+BSF_MAX = max(1, int(os.environ.get("CRATE_BSF_MAX", "5000") or 5000))
+AUDIO_GATE = E._speed_flag("CRATE_AUDIO_GATE", False)
+GATE_MIN = float(os.environ.get("CRATE_AUDIO_GATE_MIN", "0.90") or 0.90)
+GATE_DSECS = float(os.environ.get("CRATE_AUDIO_GATE_DSECS", "1.5") or 1.5)
+GATE_MAX = max(1, int(os.environ.get("CRATE_AUDIO_GATE_MAX", "5000") or 5000))
+RECENT_BUDGET = E._speed_flag("CRATE_RECENT_BUDGET", False)
+GATE_STORE = {}      # vkey -> {"fp", "secs", "res", "base", "kind" vid|soft, "t", "ttl"}
+_GATE_FP = {}        # scan key -> {"fp", "secs", "t"}: the clip print of a phone-fetched scan
+_GATE_FP_TTL = 900.0
+_IN_BASE = contextvars.ContextVar("addify_in_base", default=False)
+_BSF_NEVER = ("hunt_starved", "shazam_partial", "busy", "edits_pending", "base_uncertain",
+              "listen", "uncached", "from_credit", "from_caption", "from_correction")
+# per-scan markers a stored row never carries (a replay of it is a replay, not an answer)
+_ROW_DROP = ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
+             "vid_hit", "replay", "busy", "vid_ok", "held", "soft_hit", "gate_hit")
+_BASE_DROP = ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
+              "cached", "soft_hit", "gate_hit", "replay", "vid_hit")
+
+
+def _bsf_on():
+    return bool(BEST_SO_FAR and SOFT_CACHE and VID_CACHE_ON and BSF_TTL_S > 0)
+
+
+def _bsf_why(res):
+    """-> (why, ttl) when the best-so-far store may hold this finished answer, else (None, why_not)."""
+    r = res or {}
+    if r.get("result") != "found" or not r.get("base_song"):
+        return None, "no_song"
+    for k in _BSF_NEVER:
+        if r.get(k):
+            return None, k
+    ok, why = VC.confirmed(r)
+    if ok:
+        return None, "confirmed"          # the 90-day store's answer, not this one's
+    if why in _SOFT_WHY:
+        return why, BSF_TTL_S
+    if why == "hunt_budget":
+        rest = dict(r, hunt_budget=False)
+        ex = r.get("exact") or {}
+        f = ex.get("fig")
+        if ex.get("url") and isinstance(f, (int, float)) and not isinstance(f, bool) \
+                and f >= BSF_BUDGET_FIG and VC.confirmed(rest)[0]:
+            return "hunt_budget", BSF_TTL_S
+        if BSF_BARE_TTL_S > 0 and VC.confirmed(dict(rest, unsure=False, weak_exact=False,
+                                                     crown_rejected=False))[0]:
+            return "hunt_budget_bare", BSF_BARE_TTL_S
+        return None, "hunt_budget_uncrowned"
+    return None, why
+
+
+def _clip_print(src):
+    """-> (raw chromaprint of this scan's clip as ints, clip seconds), or (None, None). JSON only:
+    a fingerprint, never audio (hard-rules: Retention)."""
+    a = (src or {}).get("audio")
+    if not a:
+        return None, None
+    t0 = time.time()
+    fp = secs = None
+    try:
+        import verify as _V
+        fp = _V._fp_raw(a, length=24)
+        secs = float(E.duration_of(a) or 0) or None
+    except Exception:
+        fp = None
+    ok = fp is not None and len(fp) > 0 and bool(secs)
+    E.tlog("gate_print", time.time() - t0, ok=ok, n=(len(fp) if fp is not None else 0))
+    if not ok:
+        return None, None
+    return [int(v) for v in fp], round(float(secs), 2)
+
+
+def _gate_fp_keep(key, fp, secs):
+    now = time.time()
+    with _VID_LOCK:
+        for k, v in list(_GATE_FP.items()):
+            if now - v["t"] > _GATE_FP_TTL:
+                _GATE_FP.pop(k, None)
+        _GATE_FP[key] = {"fp": fp, "secs": secs, "t": now}
+
+
+def _gate_fp_note(key, src):
+    """CRATE_AUDIO_GATE: print a phone-fetched clip while its scan runs (a side thread)."""
+    fp, secs = _clip_print(src)
+    if fp:
+        _gate_fp_keep(key, fp, secs)
+
+
+def _gate_drop(vk, why="drop"):
+    with _VID_LOCK:
+        g = GATE_STORE.pop(vk, None)
+    if g is None:
+        return False
+    _disk_put("gate", vk, None)
+    E.tlog("gate_drop", 0.0, vkey=vk, why=why, kind=g.get("kind"))
+    return True
+
+
+def _gate_has(vk):
+    """A live gated answer waits for this reel (CRATE_AUDIO_GATE)."""
+    if not (AUDIO_GATE and VID_CACHE_ON and vk):
+        return False
+    with _VID_LOCK:
+        g = GATE_STORE.get(vk)
+    return g is not None and not VC.expired(g) and (g.get("kind") == "vid" or _bsf_on())
+
+
+def _gate_put(key, vk, r, base, kind, ttl, bsf=None):
+    """CRATE_AUDIO_GATE: keep an answer built on a phone-fetched clip beside that clip's print.
+    kind 'vid' (a confirmed answer) or 'soft' (a best-so-far one). -> True if kept."""
+    if not (AUDIO_GATE and VID_CACHE_ON and vk) or not ttl or ttl <= 0:
+        return False
+    with _VID_LOCK:
+        p = _GATE_FP.pop(key, None)
+    if not p or not p.get("fp"):
+        E.tlog("gate_skip", 0.0, url=key, vkey=vk, why="no_print", kind=kind)
+        return False
+    # phone-NAMED as well: the server's own vouch, judged as if it had read the clip itself
+    c = {k: v for k, v in r.items() if k != "_phone_fetched"}
+    phone = bool(_phone_unconfirmed(c))
+    pv = None
+    if phone:
+        if kind == "vid":
+            pok, pv = _phone_proven(c) if PROVEN_ON else (False, "off")
+            if not pok and pv == "not_proven" and PHONE_FIG90 and _fig90(c):
+                pok, pv = _crown_vouches(c)
+                pv = "fig90" if pok else pv
+            if not pok and pv != "mashup" and POOL_VOUCH and _pool_vouch(c)[0]:
+                pok, pv = True, "pool"
+        else:
+            pok, pv = _phone_name_vouched(c) if POOL_VOUCH else (False, "off")
+        if not pok:
+            E.tlog("gate_skip", 0.0, url=key, vkey=vk, why="phone_%s" % pv, kind=kind)
+            return False
+    keep = {k: v for k, v in c.items() if k not in _ROW_DROP and k not in VC.GATE_DISPLAY}
+    b = ({k: v for k, v in base.items() if k not in _BASE_DROP and k not in VC.GATE_DISPLAY}
+         if isinstance(base, dict) else None)
+    if phone:
+        keep["phone_proven"] = True
+        keep["phone_vouch"] = pv
+        _phone_scrub(keep)
+        _phone_scrub(b)
+    if kind != "vid":
+        keep["soft_cache"] = True
+        keep["bsf"] = bsf
+    now = time.time()
+    g = {"fp": p["fp"], "secs": p["secs"], "res": keep, "base": b, "kind": kind, "t": now,
+         "ttl": float(ttl)}
+    with _VID_LOCK:
+        old = GATE_STORE.get(vk)
+        if old is not None and not VC.expired(old) and VC.gate_match(
+                old.get("fp"), old.get("secs"), p["fp"], p["secs"], GATE_MIN, GATE_DSECS)[0]:
+            # the same audio: never downgrade (a confirmed row over a best-so-far one, else strength)
+            stands = (old.get("kind") == "vid" and kind != "vid") or (
+                old.get("kind") == kind and (not _may_replace(old.get("res"), keep) if kind == "vid"
+                                             else _strength(old.get("res")) > _strength(keep)))
+            if stands:
+                E.tlog("gate_skip", 0.0, url=key, vkey=vk, why="stored_stands", kind=kind)
+                return False
+        GATE_STORE[vk] = g          # (different audio: the newer read replaces a planted row)
+        if len(GATE_STORE) > GATE_MAX:
+            for _k, _ in sorted(GATE_STORE.items(),
+                                key=lambda kv: kv[1].get("t", 0))[:len(GATE_STORE) - GATE_MAX]:
+                GATE_STORE.pop(_k, None)
+    _disk_put("gate", vk, {k: g[k] for k in ("fp", "secs", "res", "base", "kind", "ttl")}, t=now)
+    E.tlog("gate_store", 0.0, url=key, vkey=vk, kind=kind, why=bsf or "confirmed",
+           frames=len(p["fp"]), ttl_h=round(float(ttl) / 3600.0, 1),
+           **({"phone_vouch": pv} if phone else {}))
+    return True
+
+
+def _gate_promote(key, vk, g):
+    """A SERVER read of the reel matched a gated answer: its audio is the reel's, so it joins the
+    normal store (kind 'vid' -> the video store, 'soft' -> the best-so-far hold) and leaves the gate."""
+    now = time.time()
+    keep = dict(g.get("res") or {})
+    keep["audio_proven"] = True
+    t = float(g.get("t") or now)           # created when first built: a promotion never renews it
+    e = {"res": keep, "base": g.get("base"), "meta": VC.summary(vk, keep, t, now), "t": t,
+         "tv": now, "td": now}
+    soft = g.get("kind") != "vid"
+    if soft:
+        if not _bsf_on():
+            return False
+        e.update(soft=True, ttl=g.get("ttl"), bsf=keep.get("bsf"))
+    with _VID_LOCK:
+        old = VID_CACHE.get(vk)
+        if old is not None and not VC.expired(old) and not (old.get("soft") and not soft):
+            return False                   # a live row stands (the early lookup serves it)
+        VID_CACHE[vk] = e
+    if soft:
+        _disk_put("soft", vk, {k: e.get(k) for k in ("res", "base", "meta", "tv", "td", "ttl", "bsf")},
+                  t=t)
+    else:
+        _vid_disk(vk, e)
+    _gate_drop(vk, "promoted")
+    E.tlog("gate_promote", 0.0, url=key, vkey=vk, kind=g.get("kind"))
+    return True
+
+
+def _gate_try(key, vk, src, res):
+    """CRATE_AUDIO_GATE: this scan's clip against the gated answer for its reel.
+    -> (answer to replay or None, (print, secs) computed here or None)."""
+    if not (AUDIO_GATE and VID_CACHE_ON and vk):
+        return None, None
+    with _VID_LOCK:
+        g = GATE_STORE.get(vk)
+    if g is None:
+        return None, None
+    if VC.expired(g):
+        _gate_drop(vk, "expired")
+        return None, None
+    if g.get("kind") != "vid" and not _bsf_on():
+        return None, None
+    fp, secs = _clip_print(src)
+    ok, sc = VC.gate_match(g.get("fp"), g.get("secs"), fp, secs, GATE_MIN, GATE_DSECS)
+    server_read = not (src or {}).get("phone_fetched")
+    E.tlog("gate_check", 0.0, url=key, vkey=vk, ok=ok, score=sc, kind=g.get("kind"),
+           server_read=server_read)
+    if not ok:
+        return None, ((fp, secs) if fp else None)
+    out = dict(g.get("res") or {})
+    for k in VC.GATE_DISPLAY:
+        out.pop(k, None)
+        if (res or {}).get(k) is not None:
+            out[k] = res[k]
+    out.update(replay=True, vkey=vk, gate_hit=True, url=key)
+    out["soft_hit" if g.get("kind") != "vid" else "vid_hit"] = True
+    if not server_read:
+        out["_phone_fetched"] = True      # this scan's clip came from its phone, as on any scan
+    base = dict(g.get("base") or {}) or None
+    if PROVEN_ON:
+        _recent_put(vk, out, base)         # a check mark on what this user saw can lock it
+    if server_read:
+        _gate_promote(key, vk, g)
+    return {"full": out, "base": base}, None
+
+
+def _hunt_cut_store(key, res, ctx, no_corr):
+    """The end of a hunt that is not cached as a finished answer: one the hunt budget cut short,
+    or a correction that was never downloaded (_phase2). vid_skip, and for a budget cut the name
+    row (CACHE 1217), the check-mark record (CRATE_RECENT_BUDGET) and the best-so-far hold of a
+    crowned answer (CRATE_BEST_SO_FAR)."""
+    ctx = ctx or {}
+    res["vid_ok"] = False
+    E.tlog("vid_skip", 0.0, url=key, vkey=res.get("vkey"),
+           why="hunt_budget" if res.get("hunt_budget") else "correction_transient")
+    rvk = res.get("vkey")
+    if RECENT_BUDGET and PROVEN_ON and VID_CACHE_ON and rvk and not _vid_replayed(res):
+        # CACHEBUSY 1218: what this scan answered, so an owner's check mark can lock it (every
+        # other finished answer gets this in _vid_put)
+        _recent_put(rvk, res, ctx.get("base_view"))
+    if res.get("hunt_budget") and no_corr and not ctx.get("forced"):
+        # CACHE 1217: the song was named on full evidence; only the edit hunt was cut.
+        # Keep the NAME (never this answer): the next scan names at once and hunts again.
+        _name_put(key, res, ctx.get("base_view"), "hunt_budget")
+        if _bsf_on() and rvk and not _vid_replayed(res):
+            # CACHEBUSY 1218: a crowned budget answer (figure >= BSF_BUDGET_FIG) is held whole
+            # for BSF_TTL_S; _bsf_why refuses the rest (vid_soft_skip)
+            _soft_put(key, rvk, res, ctx.get("base_view"))
+
+
+def _gate_reply(key, gh, t0):
+    """The answer a gated hit sends: on a /base, the /base payload (edits_pending) with the whole
+    answer parked in the replay slot for the page's /edits (the vid store's own /base replay,
+    _answer_get); otherwise the whole answer."""
+    full = gh["full"]
+    full["secs"] = round(time.time() - t0, 1)
+    E.tlog("gate_hit", time.time() - t0, url=key, vkey=full.get("vkey"),
+           hunted=bool(full.get("hunted")), base=bool(_IN_BASE.get()))
+    if _IN_BASE.get() and full.get("hunted"):
+        _replay_put(key, full)
+        bv = VC.base_view(full, gh.get("base"))
+        bv["edits_pending"] = True
+        for k in ("replay", "vid_hit", "soft_hit", "gate_hit", "vkey", "_phone_fetched",
+                  "secs") + VC.GATE_DISPLAY:
+            if full.get(k) is not None:
+                bv[k] = full[k]
+        return bv
+    return full
+
 
 def _fig90(res):
     """A finished, confirmed answer whose crown the server verified and prints figure >= 90."""
@@ -1084,7 +1453,10 @@ def _recent_put(vk, r, base=None):
         phone = True
     keep = {k: v for k, v in r.items()
             if k not in ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
-                         "vid_hit", "replay", "busy", "vid_ok", "held")}
+                         "vid_hit", "replay", "busy", "vid_ok", "held",
+                         # CACHEBUSY 1218: a check mark on a best-so-far / gated replay locks the
+                         # answer itself; a locked row carrying soft_cache would be replaceable
+                         "soft_cache", "bsf", "soft_hit", "gate_hit")}
     b = ({k: v for k, v in base.items()
           if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
                          "cached")}
@@ -1174,6 +1546,13 @@ def _check_lock(obj, owner=None):
             cands = [x for x in _RECENT.get(vk, []) if time.time() - x["t"] < CHECK_TTL_S
                      and seen(x["res"])]
         x = cands[-1] if cands else None
+        if x is None and _bsf_on() and e is not None and e.get("soft") and not VC.expired(e) \
+                and seen(e.get("res")):
+            # CACHEBUSY 1218: a best-so-far row survives a restart, _RECENT does not; it is what
+            # this user was shown (its phone text already scrubbed when it was held)
+            _sr = {k: v for k, v in (e.get("res") or {}).items() if k not in ("soft_cache", "bsf")}
+            x = {"res": _sr, "base": e.get("base"), "phone": bool(_sr.get("phone_vouch")),
+                 "pf": False}
         r = dict(x["res"]) if x else None
         if r is None:
             why = "not_seen"
@@ -1242,6 +1621,7 @@ def _x_drop(obj, owner=None):
             sids.add(_corr_sid(e.get("res")))
             dv = int(_vid_drop(vk, "owner_x" if owner and _owner_on() else "x_mark"))
         _name_drop(vk, "x_mark")         # CACHE 1217: any X on the reel, the name may be what was wrong
+        _gate_drop(vk, "owner_x" if owner and _owner_on() else "x_mark")   # CACHEBUSY 1218: any X
     for ck, r in list(CACHE.items()):
         if (ck == key or (vk and ((r or {}).get("vkey") == vk or VC.vkey_of(ck) == vk))) \
                 and (r or {}).get("result") == "found" and hit(r):
@@ -1316,6 +1696,10 @@ def _vid_put(key, res, base=None):
         if why in _SOFT_WHY and vk and not replayed:
             _soft_put(key, vk, r, base)
             _name_put(key, r, base, why)     # CACHE 1217: the name, for the next /base
+        elif why == "phone_named" and pwhy == "phone_fetched" and vk and not replayed and AUDIO_GATE:
+            # CACHEBUSY 1218: a confirmed answer kept out only because the PHONE read the clip:
+            # shared behind the audio gate (same audio, same answer)
+            _gate_put(key, vk, r, base, "vid", VC.VID_TTL_S)
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
@@ -1349,17 +1733,33 @@ def _vid_put(key, res, base=None):
                 VID_CACHE.pop(_k, None)
     _vid_disk(vk, e)
     _name_drop(vk, "stored")             # CACHE 1217: the full answer replaces the name row
+    _gate_drop(vk, "stored")             # CACHEBUSY 1218: a server-read answer replaces a gated one
     return True
 
 
 def _soft_put(key, vk, r, base=None):
     """CRATE_SOFT_CACHE: hold a finished no-crown answer for SOFT_TTL_S, RAM only. Never over
     a live entry that is not itself soft, never a phone-named answer the server cannot vouch for
-    (CACHE 1217: _phone_name_vouched, behind CRATE_PHONE_POOL_VOUCH). -> True if held."""
-    if not (SOFT_CACHE and VID_CACHE_ON and VC.SOFT_TTL_S > 0):
+    (CACHE 1217: _phone_name_vouched, behind CRATE_PHONE_POOL_VOUCH). -> True if held.
+    CACHEBUSY 1218, CRATE_BEST_SO_FAR on: the best-so-far store instead (_bsf_why picks what it
+    holds and for how long, on disk, never downgraded inside its window), and with CRATE_AUDIO_GATE
+    on a phone-fetched answer goes to the audio gate (_gate_put kind 'soft')."""
+    bsf = _bsf_on()
+    if not (SOFT_CACHE and VID_CACHE_ON and (VC.SOFT_TTL_S > 0 or bsf)):
         return False
     if r.get("result") != "found" or not r.get("base_song"):
         return False
+    bw, ttl = None, VC.SOFT_TTL_S
+    if bsf:
+        bw, ttl = _bsf_why(r)
+        if bw is None:
+            E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why=ttl)    # (ttl holds why_not here)
+            return False
+        if _phone_fetched(r):
+            if AUDIO_GATE:
+                return _gate_put(key, vk, r, base, "soft", ttl, bw)
+            E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why="phone_fetched")
+            return False
     phone = bool(_phone_unconfirmed(r))
     pv = None
     if phone:
@@ -1367,15 +1767,19 @@ def _soft_put(key, vk, r, base=None):
             return False
         _pok, pv = _phone_name_vouched(r)
         if not _pok:
+            if bsf:
+                E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why="phone_%s" % pv)
             return False
-    if any(r.get(k) for k in ("hunt_budget", "hunt_starved", "shazam_partial", "busy",
-                              "edits_pending", "base_uncertain", "listen")):
+    if not bsf and any(r.get(k) for k in ("hunt_budget", "hunt_starved", "shazam_partial", "busy",
+                                          "edits_pending", "base_uncertain", "listen")):
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
             if k not in ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
-                         "vid_hit", "replay", "busy", "vid_ok", "held")}
+                         "vid_hit", "replay", "busy", "vid_ok", "held", "soft_hit", "gate_hit")}
     keep["soft_cache"] = True
+    if bsf:
+        keep["bsf"] = bw
     b = None
     if isinstance(base, dict):
         b = {k: v for k, v in base.items()
@@ -1387,13 +1791,33 @@ def _soft_put(key, vk, r, base=None):
         _phone_scrub(b)
     e = {"res": keep, "base": b, "meta": VC.summary(vk, keep, now, now), "t": now, "tv": now,
          "td": now, "soft": True}
+    if bsf:
+        e.update(ttl=float(ttl), bsf=bw)
     with _VID_LOCK:
         _old = VID_CACHE.get(vk)
         if _old is not None and not _old.get("soft") and not VC.expired(_old):
             return False
+        if bsf and _old is not None and _old.get("soft") and not VC.expired(_old) \
+                and _strength(_old.get("res")) > _strength(keep):
+            # BEST SO FAR: a weaker answer inside the window never replaces a stronger held one
+            E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why="stronger_held")
+            return False
         VID_CACHE[vk] = e
-    E.tlog("vid_soft", 0.0, url=key, vkey=vk, why=next((k for k in _SOFT_WHY if r.get(k)), ""),
-           ttl=VC.SOFT_TTL_S, **({"phone_vouch": pv} if phone else {}))
+        _gone = []
+        if bsf:
+            soft = [(k_, e_) for k_, e_ in VID_CACHE.items() if e_.get("soft")]
+            if len(soft) > BSF_MAX:            # oldest held rows out first, never a stored one
+                for _k, _ in sorted(soft, key=lambda kv: kv[1].get("t", 0))[:len(soft) - BSF_MAX]:
+                    VID_CACHE.pop(_k, None)
+                    _gone.append(_k)
+    if bsf:
+        _disk_put("soft", vk, {k: e.get(k) for k in ("res", "base", "meta", "tv", "td", "ttl", "bsf")},
+                  t=now)
+        for _k in _gone:
+            _disk_put("soft", _k, None)
+    E.tlog("vid_soft", 0.0, url=key, vkey=vk,
+           why=(bw if bsf else next((k for k in _SOFT_WHY if r.get(k)), "")),
+           ttl=ttl, **({"phone_vouch": pv} if phone else {}), **({"disk": True} if bsf else {}))
     return True
 
 
@@ -1775,6 +2199,7 @@ def _admin_delete(raw):
     res = (e or {}).get("res") or {}
     had = _vid_drop(vk, "admin")
     had = _name_drop(vk, "admin") or had      # CACHE 1217
+    had = _gate_drop(vk, "admin") or had      # CACHEBUSY 1218
     du = 0
     for ck, r in list(CACHE.items()):
         if (r or {}).get("vkey") == vk or (VC.vkey_of(ck) == vk):
@@ -1874,9 +2299,15 @@ def _answer_get(key, link, half):
                    name_why=nm.get("why"))
             return out
         c = dict(ent["res"])
-        c["vid_hit"] = True
+        if ent.get("soft") and _bsf_on():
+            # CACHEBUSY 1218: a best-so-far replay is not a stored answer: soft_hit, never vid_hit
+            # (the page keeps no 90-day device copy of it), and the scan_path row says so
+            c["soft_hit"] = True
+            via = "soft"
+        else:
+            c["vid_hit"] = True
+            via = "vid"
         c["vkey"] = vk
-        via = "vid"
     c["replay"] = True
     out = c
     if half == "base":
@@ -1884,7 +2315,7 @@ def _answer_get(key, link, half):
             _replay_put(key, c)
             out = VC.base_view(c, (ent or {}).get("base"))
             out["edits_pending"] = True
-            for k in ("replay", "vid_hit", "vkey", "cached"):
+            for k in ("replay", "vid_hit", "soft_hit", "vkey", "cached"):
                 if c.get(k) is not None:
                     out[k] = c[k]
         E.tlog("scan_path", time.time() - t0, url=key, path="cache", via=via,
@@ -3507,7 +3938,10 @@ def _phase1(url, key, t0):
         return _hints_fut is None or _hints_fut.done()
 
     if (E.SPEED_EARLY_PROBES and not (src.get("sound_id") in SOUND_CACHE
-                                       and key not in _NO_SOUND_CACHE)):
+                                       and key not in _NO_SOUND_CACHE)
+            and not (key not in _NO_SOUND_CACHE and _gate_has(res.get("vkey")))):
+        # (CACHEBUSY 1218: like a known sound, a reel with a gated answer spends no Shazam call
+        # before its clip is checked against it below)
         _early_prev_hook = E.PROBE_HOOK
         E.PROBE_HOOK = lambda: _prog_probe(key, 42)
         try:
@@ -3612,6 +4046,30 @@ def _phase1(url, key, t0):
         _corr = None
     if _corr is not None:
         E.tlog("correction_match", 0.0, right=_corr["right_url"][:120])
+    # CACHEBUSY 1218, CRATE_AUDIO_GATE: the answer kept for this reel's audio (a phone-fetched scan
+    # built it); this clip must carry the same audio. Checked where the sound cache is, before a
+    # Shazam probe fires; a miss costs one chromaprint of the clip and the scan goes on as before.
+    _gfp = None
+    if AUDIO_GATE and VID_CACHE_ON and res.get("vkey") and not _forced and _corr is None:
+        _gh, _gfp = _gate_try(key, res["vkey"], src, res)
+        if _gh is not None:
+            if _early is not None:
+                _early.cancel("gate")
+                _early = None
+                E.PROBE_HOOK = _early_prev_hook
+            _prog_set(key, 44, "Known sound")
+            _creator_attach(_gh["full"], _cr, budget=2.0)
+            _fp_done_ev.set()
+            if _hints_ex is not None:
+                _hints_ex.shutdown(wait=False)
+            _cleanup(src.get("tmp"))
+            return _gate_reply(key, _gh, t0), None
+    if AUDIO_GATE and VID_CACHE_ON and src.get("phone_fetched"):
+        # this scan's own clip came from the phone: print it, so its answer can be gated
+        if _gfp and _gfp[0]:
+            _gate_fp_keep(key, _gfp[0], _gfp[1])
+        else:
+            threading.Thread(target=_gate_fp_note, args=(key, src), daemon=True).start()
     _sc = None if _forced else _sound_cache_get(src)
     if _sc and _corr is not None and \
             (_sc.get("correction") or {}).get("url") != _corr["right_url"]:
@@ -9144,13 +9602,7 @@ def _phase2(ctx, on_cand=None):
             _sound_cache_put(src, res)       # answer the SOUND, not just this clip
             _vid_put(key, res, ctx.get("base_view"))     # SPEED FIX 1: and the VIDEO
         else:
-            res["vid_ok"] = False
-            E.tlog("vid_skip", 0.0, url=key, vkey=res.get("vkey"),
-                   why="hunt_budget" if res.get("hunt_budget") else "correction_transient")
-            if res.get("hunt_budget") and _corr_res is None and not ctx.get("forced"):
-                # CACHE 1217: the song was named on full evidence; only the edit hunt was cut.
-                # Keep the NAME (never this answer): the next scan names at once and hunts again.
-                _name_put(key, res, ctx.get("base_view"), "hunt_budget")
+            _hunt_cut_store(key, res, ctx, _corr_res is None)
         return res
     finally:
         E.CAND_HOOK = _prev_cand_hook
@@ -9228,10 +9680,11 @@ def _p1(url, key, forced=False):
         # RESULT LADDER on the named path (no hunt): the original release when it plays, no
         # search here so naming is never slower; a card with nothing to play has the page ask
         # /versions, with the card's loading state in its place
-        if not r.get("version_card"):
+        if not r.get("version_card") and not r.get("gate_hit"):   # (a gated replay keeps its own)
             _version_ladder(r, label=_ladder_label(((ctx or {}).get("src") or {}).get("credit_title")),
                             search=False)
         _log_done(key, t0, "sound_cache" if r.get("from_sound_cache") else
+                  "gate" if r.get("gate_hit") else
                   r.get("result") if r.get("result") in
                   ("rate_limited", "no_match", "uncertain", "error") else "named")
     return res, ctx
@@ -9624,7 +10077,11 @@ def identify_base(url):
     old = SESSIONS.pop(key, None)
     if old:
         _cleanup((old.get("src") or {}).get("tmp"))
-    res, ctx = _p1(url, key, forced)   # APPLYALL 2026-09-29
+    _btok = _IN_BASE.set(True)           # CACHEBUSY 1218: a gated hit answers as a /base does
+    try:
+        res, ctx = _p1(url, key, forced)   # APPLYALL 2026-09-29
+    finally:
+        _IN_BASE.reset(_btok)
     if ctx and ctx.get("worth"):
         SESSIONS[key] = ctx              # /edits will finish it and free the audio
         # EARLY ORIGINAL (off by default): a copy of the reply carries it, the parked answer never
