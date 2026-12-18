@@ -30,6 +30,17 @@ NOTHING CHANGES BY DEFAULT. CRATE_PUSH is off unless set: /health carries no pus
 never sends pn, bind() returns None, /push/* answers 404. With the flag on but no key configured,
 /health says apns/fcm false and the page still shows nothing for that platform.
 
+ASK EARLY (CRATE_PUSH_ASK_EARLY, default off; Roham approved Fri 18 Dec 2026). Since app 1.1 the push
+reached 1 of 34 users who left a hunt: permission was only asked from "Go back to scrolling", and
+almost everyone swipes away instead, so their leave-time arm (no prompt) found nothing allowed. With
+this flag /health says push.ask_early and the page arms every hunt while the user is still watching,
+once the song card is on screen (leave:false; the iOS prompt at most once per phone when permission
+was never decided, silently when it is allowed, nothing when denied). A token armed that way is armed
+while the user may watch the end in the app, and finished() runs before the page can see the end. So
+with the flag on, every send waits EARLY_HOLD_S: a page that saw the end on screen POSTs /push/forget
+inside the hold and nothing goes out. A user who left sends no forget, so the push goes out
+EARLY_HOLD_S after the end. Flag off: no ask_early key, sends go out at once as before.
+
 Config (all env):
   CRATE_PUSH=1
   CRATE_PUSH_APNS_KEY      path to the AuthKey_<KEYID>.p8 file (Apple Developer > Keys)
@@ -40,6 +51,8 @@ Config (all env):
   CRATE_PUSH_AFTER_S       seconds into the hunt before the page offers to leave (default 15)
   CRATE_PUSH_TTL_S         slot / token life before a send (default 900)
   CRATE_PUSH_RESULT_TTL_S  how long a finished answer stays fetchable (default 7200)
+  CRATE_PUSH_ASK_EARLY     arm every hunt from the page once the song card shows (default off)
+  CRATE_PUSH_EARLY_HOLD_S  with ASK_EARLY, how long a send waits for the page's forget (default 5)
 """
 import base64, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
 
@@ -63,6 +76,8 @@ PROTOCOL = 1
 AFTER_S = float(os.environ.get("CRATE_PUSH_AFTER_S") or 15.0)
 TTL_S = float(os.environ.get("CRATE_PUSH_TTL_S") or 900.0)
 RESULT_TTL_S = float(os.environ.get("CRATE_PUSH_RESULT_TTL_S") or 7200.0)
+ASK_EARLY = _flag("CRATE_PUSH_ASK_EARLY", False)
+EARLY_HOLD_S = float(os.environ.get("CRATE_PUSH_EARLY_HOLD_S") or 5.0)
 APNS_KEY = os.environ.get("CRATE_PUSH_APNS_KEY") or ""
 APNS_KEY_ID = (os.environ.get("CRATE_PUSH_APNS_KEY_ID") or "").strip()
 APNS_TEAM_ID = (os.environ.get("CRATE_PUSH_APNS_TEAM_ID") or "").strip()
@@ -162,9 +177,13 @@ def fcm_ready():
 
 def health():
     """/health's push block (only sent when ON). The page offers "Go back to scrolling" only when
-    its own platform's sender is configured."""
-    return {"on": True, "v": PROTOCOL, "apns": apns_ready(), "fcm": fcm_ready(),
-            "after_s": AFTER_S}
+    its own platform's sender is configured. ask_early only when CRATE_PUSH_ASK_EARLY is on, so the
+    block is unchanged when it is off."""
+    h = {"on": True, "v": PROTOCOL, "apns": apns_ready(), "fcm": fcm_ready(),
+         "after_s": AFTER_S}
+    if ASK_EARLY:
+        h["ask_early"] = True
+    return h
 
 
 # ---------------------------------------------------------------- slots
@@ -225,7 +244,9 @@ def arm(body):
         send_now = s.res is not None    # the hunt ended while the app was getting its token
     _tlog("push_arm", 0.0, platform=platform, env=env, tok=tok_hint(token), done=send_now)
     if send_now:
-        _send_async(pn)
+        # ASK EARLY: an arm that lands after the end can be the page's early arm (the iOS prompt
+        # answered after the hunt ended on screen); the page takes it back inside the hold
+        (_send_held if ASK_EARLY else _send_async)(pn)
     return 200, {"ok": True}
 
 
@@ -237,10 +258,15 @@ def forget(body):
     with _LOCK:
         s = _SLOTS.get(pn)
         had = bool(s is not None and s.token)
+        done = bool(s is not None and s.res is not None)
         if s is not None:
             s.token = None
     if had:
-        _tlog("push_forget", 0.0)
+        if ASK_EARLY:
+            # done: the hunt had ended, so this forget took back a held send (the end seen on screen)
+            _tlog("push_forget", 0.0, done=done)
+        else:
+            _tlog("push_forget", 0.0)
     return 200, {"ok": True}
 
 
@@ -255,7 +281,8 @@ def finished(pn, res):
         s.res, s.t_done = res, time.time()
         go = bool(s.token) and not s.sent
     if go:
-        _send_async(pn)
+        # ASK EARLY: the token may have been armed while the user watches; wait for the page's forget
+        (_send_held if ASK_EARLY else _send_async)(pn)
     return go
 
 
@@ -471,6 +498,14 @@ def _send(pn):
 
 def _send_async(pn):
     threading.Thread(target=_send, args=(pn,), daemon=True).start()
+
+
+def _send_held(pn):
+    """ASK EARLY: the one send waits EARLY_HOLD_S. A /push/forget inside it drops the token and
+    _send then finds nothing to send. Two holds for one slot still send once (s.sent)."""
+    t = threading.Timer(max(0.0, EARLY_HOLD_S), _send, args=(pn,))
+    t.daemon = True
+    t.start()
 
 
 # ---------------------------------------------------------------- HTTP
