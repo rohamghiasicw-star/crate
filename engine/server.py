@@ -463,6 +463,10 @@ def _corr_sync(store):
         if want != (r.get("correction") or {}).get("url"):
             _vid_drop(vk, "correction")
             dv += 1
+    for vk, e in list(globals().get("NAMES", {}).items()):       # CACHE 1217: a corrected reel
+        if store.by_key.get(vk) is not None or _corr_want(store, (e or {}).get("url") or "", {}):
+            _name_drop(vk, "correction")                         # names from its correction scan
+            dv += 1
     E.tlog("corrections_sync", 0.0, entries=len(store.entries), urls=du, sounds=ds, vids=dv)
 
 
@@ -545,8 +549,11 @@ def _disk_open():
     # SPEED FIX 1: the url/sound rows keep their rule (code md5 + PERSIST_TTL). The video rows
     # ("vid": confirmed answers, "short": short link -> resolved link) carry VC.VID_EPOCH and
     # live VC.VID_TTL_S from when they were made, so a deploy no longer empties them.
-    db.execute("DELETE FROM kv WHERE kind NOT IN ('vid', 'short') AND (epoch != ? OR t < ?)",
+    db.execute("DELETE FROM kv WHERE kind NOT IN ('vid', 'short', 'name') AND (epoch != ? OR t < ?)",
                (_DISK["epoch"], time.time() - PERSIST_TTL))
+    # CACHE 1217: name rows carry VC.VID_EPOCH and live NAME_TTL_S from when they were made
+    db.execute("DELETE FROM kv WHERE kind = 'name' AND (epoch != ? OR t < ?)",
+               (VC.VID_EPOCH, time.time() - NAME_TTL_S))
     # OWNER LOCK: an owner-locked answer is written under epoch 'owner' (_disk_put) and is never
     # purged here, by age or by a CRATE_VID_EPOCH bump; only an owner's X, a correction or an
     # admin delete removes it (_vid_drop)
@@ -571,7 +578,7 @@ def _disk_put(kind, key, val, t=None):
             else:
                 # SPEED FIX 1: video rows carry their own epoch and their CREATED time, so a
                 # re-verify never extends the 90 days
-                ep = VC.VID_EPOCH if kind in ("vid", "short") else _DISK["epoch"]
+                ep = VC.VID_EPOCH if kind in ("vid", "short", "name") else _DISK["epoch"]
                 if kind == "vid" and _owner_held(val.get("res")):
                     ep = OWNER_EPOCH          # OWNER LOCK: kept for good (_disk_open)
                 db.execute("INSERT OR REPLACE INTO kv VALUES (?,?,?,?,?)",
@@ -626,7 +633,25 @@ def _disk_load():
                 nv += 1
     except Exception:
         pass
-    E.tlog("persist_cache_load", 0.0, urls=nu, sounds=ns, vids=nv, shorts=len(SHORT_MAP))
+    nn = 0
+    try:                        # CACHE 1217: the name rows, under the video epoch
+        with _DISK_LOCK:
+            db = _disk_open()
+            nrows = db.execute("SELECT k, t, v FROM kv WHERE kind = 'name' AND epoch = ? "
+                               "AND t >= ? ORDER BY t DESC LIMIT ?",
+                               (VC.VID_EPOCH, time.time() - NAME_TTL_S, VID_MAX)).fetchall()
+        for k, t, v in nrows:
+            try:
+                val = json.loads(v)
+            except Exception:
+                continue
+            if k not in NAMES and isinstance(val.get("base"), dict):
+                val["t"] = float(t)
+                NAMES[k] = val
+                nn += 1
+    except Exception:
+        pass
+    E.tlog("persist_cache_load", 0.0, urls=nu, sounds=ns, vids=nv, shorts=len(SHORT_MAP), names=nn)
     return nu, ns
 
 
@@ -1079,6 +1104,15 @@ def _said(r):
     return ((r.get("exact") or {}).get("url") or "", (r.get("base_song") or "").strip().lower())
 
 
+# OWNERS ONLY (owners' decision, Thu 17 Dec 2026, 9:01 PM ET). Only the two owners' check marks
+# may save or lock an answer for everyone. CRATE_CHECK_TRUSTED_ONLY (default on, with the owner
+# lock on): anyone else's check mark is feedback only (the feedback log keeps it) and never writes
+# or marks the shared store (check_lock why=feedback_only). Live 11-17 Dec it stored a stranger's
+# confident answer for 90 days 6 times (why locked_recent / locked_stored), so a stranger ticking a
+# wrong edit could make it stick. Off: the 2026-12-11 vote (user_locked, normal TTL, tiebreak).
+CHECK_TRUSTED_ONLY = E._speed_flag("CRATE_CHECK_TRUSTED_ONLY", True)
+
+
 def _check_lock(obj, owner=None):
     """A check mark ("right version?" yes: kind result, verdict right) on the answer that user
     saw: the reel's stored row when it is that answer, or else the matching answer this server
@@ -1088,7 +1122,8 @@ def _check_lock(obj, owner=None):
     expires, survives deploys, beats every other answer, only an owner's X, a correction or an
     admin delete clear it), whatever the store would think of it on its own: unsure, or a
     phone-named crown that does not vouch for the song (scrubbed like a proven one).
-    From anyone else (OWNER LOCK on) it is a vote (user_locked): it marks a stored row, or
+    From anyone else (OWNER LOCK on) it is feedback only (CRATE_CHECK_TRUSTED_ONLY, default on:
+    why=feedback_only, nothing written). With that flag off it is a vote (user_locked): it marks a stored row, or
     stores a confirmed answer (VC.confirmed; a phone-named one only when its crown vouches,
     _crown_vouches) for the normal VID_TTL_S, never over a stronger stored answer. With
     CRATE_OWNER_LOCK=0 anyone's check mark locks, as on 2026-12-10. Never over a different
@@ -1104,6 +1139,11 @@ def _check_lock(obj, owner=None):
     song = (o.get("guess_song") or "").strip().lower() if isinstance(o.get("guess_song"), str) else ""
     own = bool(owner) and _owner_on()
     gate = _owner_on()                   # the 2026-12-11 rule (else: anyone's mark locks)
+    if gate and not own and CHECK_TRUSTED_ONLY:
+        # OWNERS ONLY: a stranger's check mark is feedback, never a write to the shared store
+        E.tlog("check_lock", 0.0, url=url.split("?")[0], vkey=vk, crown=crown or None,
+               why="feedback_only")
+        return "feedback_only"
 
     def seen(r):
         cu, sg = _said(r)
@@ -1201,6 +1241,7 @@ def _x_drop(obj, owner=None):
         if e is not None and (hit(e.get("res")) or e.get("soft")):
             sids.add(_corr_sid(e.get("res")))
             dv = int(_vid_drop(vk, "owner_x" if owner and _owner_on() else "x_mark"))
+        _name_drop(vk, "x_mark")         # CACHE 1217: any X on the reel, the name may be what was wrong
     for ck, r in list(CACHE.items()):
         if (ck == key or (vk and ((r or {}).get("vkey") == vk or VC.vkey_of(ck) == vk))) \
                 and (r or {}).get("result") == "found" and hit(r):
@@ -1248,12 +1289,19 @@ def _vid_put(key, res, base=None):
             pok, pwhy = _crown_vouches(r)
             if pok:
                 pwhy = "fig90"
+        if not pok and pwhy != "mashup" and POOL_VOUCH:
+            # CACHE 1217: rows the server scored against the clip it fetched name the song
+            _vok, _vwhy = _pool_vouch(r)
+            if _vok:
+                pok, pwhy = True, "pool"
+            elif _vwhy not in ("no_row", "off"):
+                pwhy = "%s+pool_%s" % (pwhy, _vwhy)
         if _phone_fetched(r):
             # PHONE FETCH: the crown was verified against the phone's audio, so "proven" proves
             # nothing about the reel itself
             pok, pwhy = False, "phone_fetched"
         if pok:
-            phone, why = True, ("phone_fig90" if pwhy == "fig90" else "phone_proven")
+            phone, why = True, {"fig90": "phone_fig90", "pool": "phone_pool"}.get(pwhy, "phone_proven")
         else:
             ok, why = False, "phone_named"
     if ok and vk and not replayed and PROVEN_ON:
@@ -1267,6 +1315,7 @@ def _vid_put(key, res, base=None):
     if not ok:
         if why in _SOFT_WHY and vk and not replayed:
             _soft_put(key, vk, r, base)
+            _name_put(key, r, base, why)     # CACHE 1217: the name, for the next /base
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
@@ -1279,6 +1328,8 @@ def _vid_put(key, res, base=None):
                          "cached")}
     if phone:
         keep["phone_proven"] = True
+        if why == "phone_pool":
+            keep["phone_vouch"] = "pool"   # CACHE 1217: which proof let a phone-named answer in
         _phone_scrub(keep)
         _phone_scrub(b)
     e = {"res": keep, "base": b, "meta": VC.summary(vk, keep, now, now), "t": now, "tv": now,
@@ -1297,28 +1348,43 @@ def _vid_put(key, res, base=None):
                                  key=lambda kv: kv[1].get("t", 0))[:len(VID_CACHE) - VID_MAX]:
                 VID_CACHE.pop(_k, None)
     _vid_disk(vk, e)
+    _name_drop(vk, "stored")             # CACHE 1217: the full answer replaces the name row
     return True
 
 
 def _soft_put(key, vk, r, base=None):
     """CRATE_SOFT_CACHE: hold a finished no-crown answer for SOFT_TTL_S, RAM only. Never over
-    a live entry that is not itself soft, never a phone-named answer. -> True if held."""
+    a live entry that is not itself soft, never a phone-named answer the server cannot vouch for
+    (CACHE 1217: _phone_name_vouched, behind CRATE_PHONE_POOL_VOUCH). -> True if held."""
     if not (SOFT_CACHE and VID_CACHE_ON and VC.SOFT_TTL_S > 0):
         return False
-    if r.get("result") != "found" or not r.get("base_song") or _phone_unconfirmed(r):
+    if r.get("result") != "found" or not r.get("base_song"):
         return False
+    phone = bool(_phone_unconfirmed(r))
+    pv = None
+    if phone:
+        if not POOL_VOUCH:
+            return False
+        _pok, pv = _phone_name_vouched(r)
+        if not _pok:
+            return False
     if any(r.get(k) for k in ("hunt_budget", "hunt_starved", "shazam_partial", "busy",
                               "edits_pending", "base_uncertain", "listen")):
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
-            if k not in ("cached", "_phone_named", "_phone_nomatch", "phone", "joined",
+            if k not in ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
                          "vid_hit", "replay", "busy", "vid_ok", "held")}
     keep["soft_cache"] = True
     b = None
     if isinstance(base, dict):
         b = {k: v for k, v in base.items()
-             if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "phone", "cached")}
+             if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
+                         "cached")}
+    if phone:
+        keep["phone_vouch"] = pv
+        _phone_scrub(keep)
+        _phone_scrub(b)
     e = {"res": keep, "base": b, "meta": VC.summary(vk, keep, now, now), "t": now, "tv": now,
          "td": now, "soft": True}
     with _VID_LOCK:
@@ -1327,8 +1393,296 @@ def _soft_put(key, vk, r, base=None):
             return False
         VID_CACHE[vk] = e
     E.tlog("vid_soft", 0.0, url=key, vkey=vk, why=next((k for k in _SOFT_WHY if r.get(k)), ""),
-           ttl=VC.SOFT_TTL_S)
+           ttl=VC.SOFT_TTL_S, **({"phone_vouch": pv} if phone else {}))
     return True
+
+
+# ------------------------------------------------ CACHE 1217: A SCAN DONE ONCE, SHARED BY EVERYONE
+# Live 11-18 Dec (tlog, 320 finished scans): 47 stored, 273 not. Of those 273, 89 were phone-named
+# (vid_skip why=phone_named: 44 not_proven, 7 crown_not_song, 7 crown_not_artist, 2 mashup, 28
+# phone_fetched, 1 more) and 76 were cut by the hunt budget, and 98 unsure (75 of them
+# phone-named, so the 30 min soft hold refused them too). Two rules, each with its own switch:
+#
+# CRATE_PHONE_POOL_VOUCH (default on). The 2026-09-27 rule stands: one phone's word never reaches
+# the shared stores. But the server often proves the phone's song ITSELF: it downloaded uploads
+# whose own titles name that song, and scored their audio against the clip IT fetched (never a
+# phone-fetched clip). A row vouches when its raw chromaprint overlap is above E.FP_FLOOR (0.62:
+# over 576 labelled pairs every wrong pair read <= 0.613), its core is at E.CORE_EDIT or above, and
+# _closest_usable stands it (its title is the song's own words, it is not another song or texture
+# only, and below CORE_SAME the artist is named); between them the vouching rows must name EVERY
+# name in the artist credit (_crown_vouches needs only one). One song only (no mashup list), and the
+# phone's text must not carry a link (_phone_text_ok). A vouched answer is kept like a server-named
+# one: a confirmed answer goes in the video store (why=phone_pool), an unsure one gets the soft
+# hold, and the phone's links and art are scrubbed (_phone_scrub). It is never LOCKED (_proven still
+# needs figure 100), so any stronger answer replaces it and any X drops it.
+#
+# CRATE_NAME_CACHE (default on), CRATE_NAME_TTL_DAYS (default 7). A hunt the budget cut short
+# (hunt_budget) or one that ended unsure is never replayed as a final answer (Konnor item 4), but
+# the SONG was named on full evidence. Its name row answers the next /base for the reel at once
+# (the /base payload the first scan sent, scrubbed, edits_pending), and the page's /edits then
+# finds no parked session and runs the whole scan again (_edits_job / identify_edits: the cold path
+# a restart already uses), so the edit hunt always runs and its answer is saved by the normal
+# rules. Name rows live NAME_TTL_S from the last scan that named the song (each budget-cut or
+# unsure rescan writes it again), on disk under VC.VID_EPOCH (a deploy keeps them,
+# an epoch bump or a rollback to older code drops them), and go on any X on the reel, a correction
+# for it, an admin delete, a starved hunt, or a full answer stored for the reel.
+POOL_VOUCH = E._speed_flag("CRATE_PHONE_POOL_VOUCH", True)
+NAME_CACHE = E._speed_flag("CRATE_NAME_CACHE", True)
+NAME_TTL_S = float(os.environ.get("CRATE_NAME_TTL_DAYS", "7") or 0) * 86400.0
+NAMES = {}           # vkey -> {"base", "song", "artist", "url", "why", "t"}
+_NAME_WHY = ("hunt_budget",) + _SOFT_WHY
+_URLISH = re.compile(r"https?:|://|www\.|\.(?:com|net|org|io|ly|gg|me|co|app|link)(?:/|\b)", re.I)
+
+
+def _phone_text_ok(res):
+    """The phone's song and artist read like a title and a credit: short, no link, no control
+    characters. A scripted client cannot ride a vouched song with a URL in the artist slot."""
+    r = res or {}
+    for k, cap in (("base_song", 160), ("base_artist", 160)):
+        v = r.get(k) or ""
+        if not isinstance(v, str) or len(v) > cap or _URLISH.search(v) \
+                or any(ord(ch) < 32 for ch in v):
+            return False
+    return True
+
+
+def _pool_vouch(res):
+    """-> (ok, why). Rows the server downloaded and scored against the clip prove the phone's
+    song (see CRATE_PHONE_POOL_VOUCH above). Never for a phone-fetched clip."""
+    r = res or {}
+    if not POOL_VOUCH:
+        return False, "off"
+    if _phone_fetched(r):
+        return False, "phone_fetched"
+    if len(r.get("songs") or ()) > 1 or len(r.get("sections") or ()) > 1:
+        return False, "mashup"
+    if not _phone_text_ok(r):
+        return False, "phone_text"
+    sw = _closest_song_words(r.get("base_song"))
+    if not sw:
+        return False, "no_song"
+    aw = _closest_words(r.get("base_artist"))
+    an = _closest_artist_names(r.get("base_artist"))
+    rows = [x for x in [r.get("exact")] + list(r.get("candidates") or [])
+            if isinstance(x, dict) and x.get("url")]
+    good = []
+    for x in rows:
+        fp, core = x.get("fp_raw"), x.get("core")
+        if not isinstance(fp, (int, float)) or isinstance(fp, bool) or fp <= E.FP_FLOOR:
+            continue
+        if not isinstance(core, (int, float)) or core < E.CORE_EDIT:
+            continue
+        if _closest_usable(x, sw, aw, an):
+            good.append(x)
+    if not good:
+        return False, "no_row"
+    if an:
+        hay = set()
+        for x in good:
+            hay |= _closest_words("%s %s" % (x.get("title") or "", x.get("uploader") or ""))
+        if not all(n <= hay for n in an):
+            return False, "artist_unnamed"
+    return True, "pool"
+
+
+def _phone_name_vouched(res):
+    """-> (ok, why): the server stands behind a phone's song NAME (not the whole answer): the
+    crown vouches at any figure (_crown_vouches), or the pool does (_pool_vouch)."""
+    r = res or {}
+    if _phone_fetched(r):
+        return False, "phone_fetched"
+    if not _phone_text_ok(r):
+        return False, "phone_text"
+    if (r.get("exact") or {}).get("url") and _crown_vouches(r)[0]:
+        return True, "crown"
+    return _pool_vouch(r)
+
+
+def _name_ok(res):
+    """-> (ok, why). The song was named on full evidence, whatever the hunt then found."""
+    r = res or {}
+    if r.get("result") != "found" or not r.get("base_song"):
+        return False, "no_song"
+    for k in ("busy", "shazam_partial", "base_uncertain", "from_credit", "from_caption", "listen",
+              "edits_pending", "from_correction", "hunt_starved", "uncached"):
+        if r.get(k):
+            return False, k
+    if (r.get("correction") or {}) and not (r.get("correction") or {}).get("ok", True):
+        return False, "correction_refused"
+    if _phone_unconfirmed(r):
+        ok, why = _phone_name_vouched(r)
+        if not ok:
+            return False, "phone_" + why
+    return True, "ok"
+
+
+def _name_scrub_base(res, base):
+    """The /base payload a name row answers with: the one the first scan sent when it is at
+    hand, else the finished answer with its hunt half removed (VC.base_view). Phone-only and
+    per-scan keys out, phone links and art scrubbed."""
+    v = VC.base_view(res, base if isinstance(base, dict) else None)
+    for k in ("_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "cached",
+              "replay", "vid_hit", "vid_ok", "held", "joined", "soft_cache", "user_locked",
+              "owner_locked", "owner_by", "owner_t", "name_hit", "secs"):
+        v.pop(k, None)
+    if _phone_unconfirmed(res):
+        _phone_scrub(v)
+    return v
+
+
+def _name_put(key, res, base=None, why=""):
+    """Keep the song NAME of a finished answer the store did not keep (why in _NAME_WHY).
+    -> True if a name row was written. Logs name_store / name_skip."""
+    r = res if isinstance(res, dict) else {}
+    vk = r.get("vkey")
+    if not (NAME_CACHE and VID_CACHE_ON and NAME_TTL_S > 0 and vk) or _vid_replayed(r):
+        return False
+    if why not in _NAME_WHY:
+        return False
+    ok, nwhy = _name_ok(r)
+    if not ok:
+        E.tlog("name_skip", 0.0, url=key, vkey=vk, why=nwhy, cause=why)
+        return False
+    now = time.time()
+    b = _name_scrub_base(r, base)
+    e = {"base": b, "song": r.get("base_song"), "artist": r.get("base_artist"),
+         "url": key, "why": why, "t": now,
+         "phone": bool(_phone_unconfirmed(r))}
+    with _VID_LOCK:
+        NAMES[vk] = e
+        if len(NAMES) > VID_MAX:
+            for _k, _ in sorted(NAMES.items(), key=lambda kv: kv[1].get("t", 0))[:len(NAMES) - VID_MAX]:
+                NAMES.pop(_k, None)
+    _disk_put("name", vk, {k: e.get(k) for k in ("base", "song", "artist", "url", "why", "phone")},
+              t=now)
+    E.tlog("name_store", 0.0, url=key, vkey=vk, why=why, phone=e["phone"],
+           ttl_d=round(NAME_TTL_S / 86400.0, 1))
+    return True
+
+
+def _name_get(vk):
+    if not (NAME_CACHE and VID_CACHE_ON and vk):
+        return None
+    with _VID_LOCK:
+        e = NAMES.get(vk)
+    if e is None:
+        return None
+    if time.time() - float(e.get("t") or 0) > NAME_TTL_S:
+        _name_drop(vk, "expired")
+        return None
+    return e
+
+
+def _name_drop(vk, why="drop"):
+    with _VID_LOCK:
+        e = NAMES.pop(vk, None)
+    if e is None:
+        return False
+    _disk_put("name", vk, None)
+    E.tlog("name_drop", 0.0, vkey=vk, why=why)
+    return True
+
+
+def _name_answer(key, vk, e):
+    """A name row shaped as a real /base: the song, edits_pending, no hunt half. Not `replay`
+    or `cached`: the hunt that follows is a real one (the page counts the scan, and it does not
+    hold the name back as a believable replay)."""
+    out = dict(e.get("base") or {})
+    out["result"] = "found"
+    out["edits_pending"] = True
+    out["exact"] = None
+    out["candidates"] = []
+    out["decisive"] = False
+    out["name_hit"] = True
+    out["vkey"] = vk
+    for k in ("replay", "vid_hit", "cached", "hunted"):
+        out.pop(k, None)
+    return out
+
+
+# CACHE 1217 B (zero errors): THE HUNT AFTER A NAME HIT. The page's /edits after a name hit finds
+# no parked session and runs the whole scan (_name_hunt). It must not lose a route the first scan
+# had: the relays, the reel cache, the patience and the paid route live inside ig.get_reel and run
+# there as on any scan, and the phone's own read of the reel (?pf=, bound only on /base and /find)
+# is carried over from the /base the name answered (_NAME_HITS keeps its phone_fetch slot, the same
+# slot the phone POSTs its read into). And it must not end in an error card the first scan never
+# showed: when the whole scan cannot read the reel, is refused (busy, rate_limited, starved) or ends
+# with no song, the user keeps the name, as a finished named answer with no hunt (name_rescue, tlog
+# name_rescue), never stored anywhere. A song the new scan names, or the engine's own retraction
+# (base_uncertain), still stands.
+_NAME_HITS = {}       # scan key -> {"t", "vk", "slot", "base"}: a /base a name row answered
+_NAME_HUNTS = {}      # scan key -> that entry, while its hunt runs (the gate's starve guard reads it)
+_NAME_HIT_TTL = 300.0
+_NAME_FAILED = ("error", "rate_limited", "no_match", "engine_down", "busy", "aborted_server")
+
+
+def _name_hit_note(key, vk, e):
+    now = time.time()
+    with _VID_LOCK:
+        for k, v in list(_NAME_HITS.items()):
+            if now - v["t"] > _NAME_HIT_TTL:
+                _NAME_HITS.pop(k, None)
+        _NAME_HITS[key] = {"t": now, "vk": vk, "slot": PF.CUR.get(),
+                           "base": dict((e or {}).get("base") or {})}
+
+
+def _name_hit_take(key):
+    with _VID_LOCK:
+        v = _NAME_HITS.pop(key, None)
+    if v is not None and time.time() - v["t"] <= _NAME_HIT_TTL:
+        return v
+    return None
+
+
+def _name_hunt_failed(res):
+    """True for a hunt outcome that must not replace the name the user already has."""
+    if not isinstance(res, dict):
+        return True
+    if res.get("busy") or res.get("result") in _NAME_FAILED:
+        return True
+    return res.get("result") == "found" and not res.get("base_song") and not res.get("base_uncertain")
+
+
+def _name_rescue(nh, key, why):
+    """The name the user already has, as a finished named answer with no hunt. Never stored."""
+    out = _name_answer(key, nh["vk"], {"base": nh.get("base") or {}})
+    out.pop("name_hit", None)
+    out["edits_pending"] = False
+    out["name_rescue"] = (why or "failed")[:80]
+    out["uncached"] = True               # the page keeps no soft copy of it either
+    out["vid_ok"] = False
+    E.tlog("name_rescue", 0.0, url=key, vkey=nh["vk"], why=out["name_rescue"])
+    return out
+
+
+def _name_hunt(url, key, forced, nh, on_cand=None):
+    """The whole scan for the /edits that follows a name hit (identify_edits / _edits_job cold path),
+    with the /base's phone-fetch slot bound, and the name kept on any failure (see above)."""
+    _NAME_HUNTS[key] = nh
+    ctx = None
+    try:
+        tok = PF.CUR.set(nh.get("slot")) if nh.get("slot") is not None else None
+        try:
+            res, ctx = _p1(url, key, forced)
+        finally:
+            if tok is not None:
+                PF.CUR.reset(tok)
+        if ctx and ctx.get("worth"):
+            res = _p2(ctx, on_cand=on_cand)
+        elif ctx and not _name_hunt_failed(res):
+            _cache_put(key, res)                 # named, nothing to hunt: as _edits_job does
+            _sound_cache_put(ctx.get("src") or {}, res)
+            _vid_put(key, res)
+    except Exception as e:
+        return _name_rescue(nh, key, "error: %s" % type(e).__name__)
+    finally:
+        if ctx:
+            _cleanup((ctx.get("src") or {}).get("tmp"))
+        if GATE is None:
+            _NAME_HUNTS.pop(key, None)   # (the gated path pops it after its starve guard, _hunt_owner)
+    if _name_hunt_failed(res):
+        return _name_rescue(nh, key, (res or {}).get("result") or "failed")
+    return res
 
 
 def _replay_put(key, full):
@@ -1420,6 +1774,7 @@ def _admin_delete(raw):
         e = VID_CACHE.get(vk)
     res = (e or {}).get("res") or {}
     had = _vid_drop(vk, "admin")
+    had = _name_drop(vk, "admin") or had      # CACHE 1217
     du = 0
     for ck, r in list(CACHE.items()):
         if (r or {}).get("vkey") == vk or (VC.vkey_of(ck) == vk):
@@ -1437,9 +1792,10 @@ def _admin_delete(raw):
     return {"ok": True, "key": vk, "deleted": {"vid": had, "urls": du, "sounds": ds}}
 
 
-def _answer_peek(key, link):
+def _answer_peek(key, link, path=None):
     """True when _answer_get would answer (no dead check, no logging): the gate and the
-    limiter use it to decide that a request costs no slot."""
+    limiter use it to decide that a request costs no slot. CACHE 1217: a name row answers a
+    /base only (its /edits is the charged work)."""
     if key in _REPLAY:
         return True
     _c = _cache_get(key)
@@ -1451,6 +1807,8 @@ def _answer_peek(key, link):
     vk = _vkey_for(link)
     with _VID_LOCK:
         e = VID_CACHE.get(vk) if vk else None
+    if e is None and path == "/base" and vk:
+        return _name_get(vk) is not None
     return e is not None and not VC.expired(e)
 
 
@@ -1504,7 +1862,17 @@ def _answer_get(key, link, half):
         vk = _vkey_for(link)
         ent = _vid_get(vk) if vk else None
         if ent is None:
-            return None
+            # CACHE 1217: a name row answers /base only; /edits and /find never read it, so the
+            # hunt the page asks for next runs in full (no parked session: the cold path)
+            nm = _name_get(vk) if (vk and half == "base") else None
+            if nm is None:
+                return None
+            out = _name_answer(key, vk, nm)
+            _name_hit_note(key, vk, nm)          # its hunt keeps this /base's routes (_name_hunt)
+            E.tlog("scan_path", time.time() - t0, url=key, path="name", via="name",
+                   vkey=vk, oscore=None, total=round(time.time() - t0, 3), hunted=False,
+                   name_why=nm.get("why"))
+            return out
         c = dict(ent["res"])
         c["vid_hit"] = True
         c["vkey"] = vk
@@ -4240,6 +4608,12 @@ def _cand_row(c):
             # the audio evidence itself - carried so a result can be
             # audited without re-running the hunt
             "core": round(c.get("core"), 3) if c.get("core") is not None else None,
+            # CACHE 1217 (CRATE_PHONE_POOL_VOUCH): the row's raw chromaprint overlap against the
+            # clip, so a stored answer can show which rows the server itself proved are the same
+            # recording (fp above E.FP_FLOOR). A new key, not "fp": vidcache.confirmed and the
+            # page read exact.fp, and this change must not wake those checks.
+            "fp_raw": (round(float(c["fp"]), 4) if isinstance(c.get("fp"), (int, float))
+                       and not isinstance(c.get("fp"), bool) else None),
             "plays": c.get("plays", 0),
             "bass": round(c.get("bass_delta", 0.0), 1),
             # THE TEMPO RATIO, carried because its absence made the crown gates
@@ -8435,6 +8809,10 @@ def _phase2(ctx, on_cand=None):
             res["vid_ok"] = False
             E.tlog("vid_skip", 0.0, url=key, vkey=res.get("vkey"),
                    why="hunt_budget" if res.get("hunt_budget") else "correction_transient")
+            if res.get("hunt_budget") and _corr_res is None and not ctx.get("forced"):
+                # CACHE 1217: the song was named on full evidence; only the edit hunt was cut.
+                # Keep the NAME (never this answer): the next scan names at once and hunts again.
+                _name_put(key, res, ctx.get("base_view"), "hunt_budget")
         return res
     finally:
         E.CAND_HOOK = _prev_cand_hook
@@ -8930,6 +9308,9 @@ def identify_edits(url):
         return _c
     ctx = SESSIONS.pop(key, None)
     if not ctx:                      # no live session (expired / called cold) - do it all
+        nh = _name_hit_take(key)
+        if nh is not None:           # CACHE 1217 B: a name hit's hunt keeps its routes and its name
+            return _name_hunt(url, key, False, nh)
         return identify(url)
     try:
         return _p2(ctx)   # APPLYALL 2026-09-29
@@ -8954,6 +9335,9 @@ def _edits_job(url, on_cand):
         return _c
     ctx = SESSIONS.pop(key, None)
     if not ctx:
+        nh = None if forced else _name_hit_take(key)
+        if nh is not None:           # CACHE 1217 B: a name hit's hunt keeps its routes and its name
+            return _name_hunt(url, key, forced, nh, on_cand=on_cand)
         # No live session: either /base was never called or the server restarted under
         # the page (every .py edit does that). Do the whole job rather than answering
         # with an empty hunt - the same recovery identify_edits already performs.
@@ -9312,7 +9696,7 @@ def record_feedback(obj, owner=None):
     # thread (XALERT never blocks or fails this request).
     try:
         _x_drop(obj, owner)              # ONE REEL, ONE BEST ANSWER: an X'd stored crown goes,
-        _check_lock(obj, owner)          # and a check mark locks the answer that user saw
+        _check_lock(obj, owner)          # and an owner's check mark locks the answer that user saw
     except Exception:
         pass
     try:
@@ -12249,6 +12633,8 @@ def _unstore(key, res, sid=None):
     if _ve is not None and not (PROVEN_ON and ((res or {}).get("held")
                                                or not _same_answer(_ve.get("res"), res))):
         _vid_drop(_vk, "unstore")
+    if _vk and not (res or {}).get("held"):
+        _name_drop(_vk, "unstore")               # CACHE 1217: a starved hunt keeps no name row
     if isinstance(res, dict):
         res["vid_ok"] = False
         res["uncached"] = True     # SAME PHONE, SAME ANSWER: the phone keeps no soft copy either
@@ -12985,7 +13371,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(403, {"error": "origin not allowed"})
             if forced and not RL.forced_ok(self):
                 forced = False               # nocache evicts everyone's answer: testers only
-            if not forced and _answer_peek(_key, link):    # SPEED FIX 1: the video store too
+            if not forced and _answer_peek(_key, link, u.path):    # SPEED FIX 1: the video store too
                 _paid = "cache"
             elif u.path in ("/edits", "/edits/stream") and _key in SESSIONS:
                 _paid = "session"
@@ -13204,6 +13590,14 @@ class H(BaseHTTPRequestHandler):
             tok, why = GATE.acquire(hunt=(key in SESSIONS), path=path, key=key,
                                     batch=getattr(self, "_batch", False))
         if tok is None:
+            _nh = None if forced else _name_hit_take(key)
+            if _nh is not None:
+                # CACHE 1217 B: no slot for a name hit's hunt: the user keeps the name, no busy card
+                _nr = _name_rescue(_nh, key, "busy: %s" % (why or ""))
+                _flight_close(f, _nr)
+                if path == "/edits/stream":
+                    return self._sse(link, job=lambda oc, _r=_nr: _r)
+                return self._send(200, _nr)
             _bz = _busy_result(key, why)
             _flight_close(f, _bz)
             return self._send_busy(path, key, why, _bz)
@@ -13228,8 +13622,9 @@ class H(BaseHTTPRequestHandler):
                         on_cand(row)
                 res = _edits_job(link, oc) if path == "/edits/stream" else identify_edits(link)
                 starved, why, facts = _hunt_starved(tally, base_tally)
-                if (res or {}).get("held"):
+                if (res or {}).get("held") or (res or {}).get("name_rescue"):
                     starved = False      # ONE REEL, ONE BEST ANSWER: the stored answer, not this hunt's
+                                         # (CACHE 1217 B: nor a kept name, which is no hunt's answer)
                 found = (res or {}).get("result") == "found"
                 crown = ((res or {}).get("exact") or {}).get("title") or ""
                 if starved and found and crown:
@@ -13246,19 +13641,29 @@ class H(BaseHTTPRequestHandler):
                     E.tlog("hunt_starved_uncached", time.time() - t_h0, url=key, why=why, **facts)
                     _unstore(key, res, sid)
                 elif (STARVE_HUNT_S > 0 and time.time() - t_h0 > STARVE_HUNT_S
-                      and found and not res.get("exact") and not res.get("held")):
+                      and found and not res.get("exact") and not res.get("held")
+                      and not res.get("name_rescue")):
                     # A hunt this slow was short of CPU or memory (kyks on the 1 GB test box:
                     # find_edit 167 s, no crown; alone it crowned in 23 s). Its "no crown" is
                     # not a finding, so it is not kept: the next scan of the clip hunts again.
                     E.tlog("hunt_slow_uncached", time.time() - t_h0, url=key,
                            downloads=facts["downloads"], killed=facts["killed"])
                     _unstore(key, res, sid)
+                _nh = _NAME_HUNTS.get(key)
+                if _nh is not None and _name_hunt_failed(res):
+                    # CACHE 1217 B: a name hit's hunt the starve guard refused keeps the name
+                    res = _name_rescue(_nh, key, "starved")
                 _clip_ledger(link, res)           # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
                 return res
             except Exception as e:
                 res = _err_res(e)
+                _nh = _NAME_HUNTS.get(key)
+                if _nh is not None:
+                    res = _name_rescue(_nh, key, "error: %s" % type(e).__name__)
+                    return res
                 raise
             finally:
+                _NAME_HUNTS.pop(key, None)
                 E.SCAN_TALLY.reset(ttok)
                 _budget_log(key, "hunt", tally)
                 (_PROG.get(key) or {}).pop("cands", None)
