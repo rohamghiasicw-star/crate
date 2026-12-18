@@ -5888,6 +5888,8 @@ def _heard_note(hit, meta=None):
         if lst is not None and hit and hit.get("title"):
             lst.append({"title": hit.get("title"), "artist": hit.get("artist"),
                         "rate": (meta[1] if meta and len(meta) > 1 else None)})
+            if HEARD_LINE:                # CRATE_HEARD_LINE: the lone pair's speed check
+                lst[-1]["fskew"] = hit.get("freqskew")
     except Exception:
         pass
 
@@ -9399,6 +9401,774 @@ class _TargetSearch(object):
         return out, per, waited
 
 
+# ---- THE HEARD LINE (CRATE_HEARD_LINE, heard-1218, default off) ------------------------------
+# Roham's own way to find an edit (Telegram 9 to 18 Dec 2026): type the words you hear in the clip,
+# a voice-over or the edit's own line, with the song name into SoundCloud and YouTube, and let the
+# audio decide ("you seem beyond the limit, ski slopes"). Rule 1 of the target lane above searched two
+# single words and kept only uploads titled with the song name: live 11-18 Dec it ran on 309 hunts,
+# whisper heard words on 137 and it crowned 2 (telegram-asks-audit-2026-12-18.md, 1.2). A voice-line
+# edit is titled by its line ("Ur like me. U also see.. beyond the limit", "\"You Can Not Reason With
+# a Tiger When Your Head Is In It's Mouth\" x WE ON GO"), so that filter dropped exactly those.
+#  1. THE LINE. From whisper's words (the memoised run the lyric lane and rule 1 share), spoken words
+#     first (whisper wraps sung lines in note signs; a sung line counts only when LRCLIB can tell it is
+#     not the base song's), the window of HEARD_MIN_W..HEARD_MAX_W words with the most content (long
+#     words count more, up to HEARD_CONTENT_CAP), then a whole sentence, then earlier, then longer. A
+#     word whisper is unsure of (p < HEARD_WORD_P) breaks it. A window that is the base song's own
+#     lyrics (LRCLIB, when it has them) does not count, nor do the song's title words. Plus one short
+#     n-gram of it (3-5 words, content words at both ends).
+#  2. THE QUERIES. "<line> <song>", "<line>", "<n-gram> <song>" on SoundCloud (plain and short) and
+#     YouTube, and nothing else (HEARD_MAX_Q). SoundCloud and YouTube already match "cannot" to
+#     "Can Not" and "you're" to "youre" (measured 2026-12-18); the ranking folds them the same way
+#     (_heard_toks: "can not" / "can't" -> cannot, apostrophes, "u" / "ur", number words).
+#  3. THE ROWS need no song name in their title: one heard content word, every song word, or two
+#     words of the line in a row is enough. Up to HEARD_DL (HEARD_DL_YT of them YouTube) go to the
+#     HEAD of wave 1 when the search is back by then (wave 1 waits HEARD_W1_WAIT at most for it): main
+#     slots, section reads, the hunt's own evidence, kept through the parity strip. A later search gets an un-niced lane of its own ("hd") the moment it lands, joined
+#     at the ranking pass like the target lane. Every crown gate is unchanged: the audio decides.
+#  4. THE LONE SECOND SONG. target_plan pairs a second song only when Shazam heard it on 2+ probes.
+#     Live 11-18 Dec, 173 lone second titles in 97 hunts, near-chance speed agreement with the base
+#     (15 of 173 within 3%, 32 within 6%), and scans with 5 to 9 of them are noise (lone.py, heard-1218).
+#     ONE lone song is paired ("<A> <B>", "<A> x <B>") when another heard title carries its artist
+#     (Golden Brown + "The Stranglers Best Part (Looped ...)"), or its speed agrees with the base's
+#     within HEARD_PAIR_TEMPO, in a scan with at most HEARD_PAIR_MAX_LONE lone titles. Its rows skip the
+#     title filter too (HEARD_PAIR_DL of them).
+#  5. THE SPEAKER (Roham, 18 Dec: "why is naming voice overs not built?"). When the line is a spoken
+#     quote (outside whisper's note signs, mean p >= HEARD_SPK_P, and under HEARD_SPK_SONG_SHARE of its
+#     search titles carrying the song's title), the titles the quote alone brings back (the line's own
+#     SoundCloud + YouTube searches, plus ONE YouTube search of the clip's spoken opening when it is not
+#     the line) are read for a name: a frequency count of Title-Case spans across titles from different
+#     uploaders (2+ for a two- or three-word name, 3+ for one word), in at least one title next to a
+#     word of the quote, minus the song, its artist, the quote's own words (except names whisper
+#     capitalised: "Gordon Murray", "McLaren") and title boilerplate (_HEARD_GENERIC). No model. A name
+#     adds "<speaker> <song>" and "<speaker> x <song>" (2 queries), rows by the pair rule (no title
+#     filter, HEARD_SPK_DL).
+HEARD_LINE = _speed_flag("CRATE_HEARD_LINE", False)
+HEARD_MIN_W, HEARD_MAX_W = 3, 10     # 10: "you're like me, you also see beyond the limit" is 9 words, and
+                                     # SoundCloud finds jett's upload of that line only with all 9
+HEARD_WORD_P = 0.15           # a word whisper is less sure of than this breaks the line
+HEARD_LINE_P = 0.45           # mean word p a line needs
+HEARD_MIN_CONTENT = 2         # content words a line needs (not stopwords, not the song's title)
+HEARD_CONTENT_CAP = 4.0       # content worth (_heard_weight) past which a clean sentence beats a denser window
+HEARD_MAX_Q = 3
+HEARD_DL = 4
+HEARD_DL_YT = 2               # YouTube rows among them (live's cookie route allows 6 a scan)
+HEARD_PAIR_DL = 2
+HEARD_SPK_DL = 2
+HEARD_GROUP_YT = {"pair": 1, "speaker": 1}     # YouTube rows the pair / speaker groups may add
+HEARD_SPK_P = 0.6             # whisper's mean p on the line for it to count as a spoken quote
+HEARD_SPK_WAIT = 10.0         # most the speaker read waits for the quote's searches (YouTube search
+                              # queues behind the hunt's own: at 6 s the tiger reel read 4 titles)
+HEARD_QUOTE_W = 16            # words of the clip's opening searched alone for the speaker read
+HEARD_SPK_SONG_SHARE = 0.3    # this share of the quote's titles carrying the song's title = the song's lyric
+HEARD_W1_WAIT = 2.5           # most wave 1 waits for the heard search
+HEARD_WHISPER_S = 12.0
+HEARD_LATE_WAIT = 16.0        # the "hd" lane waits this long after the wave-1 look for searches still out
+HEARD_JOIN_WAIT = 6.0         # the ranking pass waits this long on the late lane's downloads
+HEARD_MAX_SECS = 420.0
+HEARD_PAIR_TEMPO = 0.04
+HEARD_PAIR_MAX_LONE = 4
+HEARD_LRC_TIMEOUT = 2.0
+_HEARD_NUM = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+              "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
+              "twenty": "20", "hundred": "100", "thousand": "1000"}
+_HEARD_SPEAK = {"u": "you", "ya": "you", "ur": "your", "youre": "your", "r": "are", "cant": "cannot",
+                "aint": "isnt", "cuz": "because", "cause": "because", "tho": "though", "thru": "through"}
+_HEARD_PUNCT_END = re.compile(r"^[\s.!?;:…]+$")
+_HEARD_PUNCT = re.compile(r"^[\s.,!?;:…\"'()\-]+$")
+_HEARD_LRC = {}
+_HEARD_LRC_LOCK = threading.Lock()
+# title boilerplate that is never a speaker (YouTube / SoundCloud title words, workout-video words)
+_HEARD_GENERIC = set("""official video audio lyrics lyric music full body remix remixed slowed reverb reverbed sped
+speed edit edits edited version scene scenes clip clips movie film trailer quote quotes speech speeches
+motivation motivational song songs feat featuring live new best top part episode season tiktok youtube
+shorts short reel reels sound sounds original extended loop looped bass boosted mashup cover instrumental
+karaoke compilation amv edm phonk hardstyle funk remastered remaster explicit radio mix intro outro famous
+english dub sub subtitles meme memes viral trend trending challenge reaction review tutorial podcast
+interview topic channel playlist minute minutes min mins edition poetry poem poems spoken word words
+workout workouts cardio hiit equipment calorie calories burn burning fat standing repeat repeats jumping
+beginners home weight loss abs arms legs diet routine eating eat training gym fitness exercise exercises
+lifestyle intense crazy secret insane ultimate epic tribute special hidden sign theme opening ending""".split())
+
+
+def _heard_toks(text):
+    """Folded words for matching: "You Can Not" == "you cannot" == "you can't"; "You're" -> "your";
+    "8,000" -> "8000"; "three" -> "3"; "u"/"ur" -> "you"/"your"."""
+    t = (text or "").replace("’", "'").replace("‘", "'").replace("`", "'")
+    t = (_ascii_fold(t) or "").lower()
+    t = re.sub(r"(\d),(\d{3})\b", r"\1\2", t)
+    t = t.replace("'", "")
+    t = re.sub(r"\bcan\s+not\b", "cannot", t)
+    return [_HEARD_SPEAK.get(w, _HEARD_NUM.get(w, w)) for w in re.findall(r"[a-z0-9]+", t)]
+
+
+def _heard_content(w):
+    """A word worth searching on: not a stopword, 3+ letters, not a bare number ("8,000 calories")."""
+    return bool(w) and w not in _TGT_STOP and len(w) >= 3 and not w.isdigit()
+
+
+def heard_words(segs):
+    """whisper.cpp segments -> [{raw, toks, p, start, brk, idx}]: tokens joined into words (a token
+    without a leading space continues the word: " Mad"+"am"), p = the word's mean token p, `start` =
+    a sentence starts here, `brk` = a hard break before it (an unsure word, a music sign, brackets),
+    `sung` = inside whisper's note signs (a sung line; a voice-over is not wrapped)."""
+    out, cur, ps = [], None, []
+    state = {"start": True, "brk": True, "depth": 0, "sung": False}
+
+    def flush():
+        if cur is not None and cur.strip():
+            p = sum(ps) / len(ps) if ps else 0.0
+            if p < HEARD_WORD_P:
+                state["brk"] = True
+                if out:
+                    out[-1]["end"] = True
+            else:
+                if state["brk"] and out:
+                    out[-1]["end"] = True
+                out.append({"raw": cur.strip(), "toks": _heard_toks(cur), "p": round(p, 3),
+                            "start": state["start"], "brk": state["brk"], "end": False, "idx": len(out),
+                            "sung": state["sung"]})
+                state["start"] = state["brk"] = False
+    for seg in segs or []:
+        toks = [tk for tk in (seg.get("tokens") or []) if not (tk.get("text") or "").startswith(("[_", "<|"))]
+        for ti, tk in enumerate(toks):
+            t = tk.get("text") or ""
+            if (t == "," and cur is not None and cur.strip().isdigit() and ti + 1 < len(toks)
+                    and re.match(r"^\d{3}\b", toks[ti + 1].get("text") or "")):
+                cur += t                       # " 8" "," "000" -> "8,000"
+                continue
+            if re.search(u"[♪♫]", t) or "[" in t or "(" in t:
+                flush(); cur, ps = None, []
+                for _n in range(len(re.findall(u"[♪♫]", t))):
+                    state["sung"] = not state["sung"]     # whisper wraps sung lines in note signs
+                state["depth"] += t.count("[") + t.count("(")
+                state["depth"] = max(0, state["depth"] - t.count("]") - t.count(")"))
+                state["brk"] = True
+                continue
+            if state["depth"] > 0:
+                state["depth"] = max(0, state["depth"] - t.count("]") - t.count(")"))
+                continue
+            if "]" in t or ")" in t:
+                state["brk"] = True
+                continue
+            if cur is not None and re.match(r"^[,.]\d", t):      # " 8" + ",000"
+                cur += t; ps.append(float(tk.get("p") or 0.0))
+                continue
+            if _HEARD_PUNCT.match(t):
+                flush(); cur, ps = None, []
+                if _HEARD_PUNCT_END.match(t.replace(",", "")) and "," not in t:
+                    state["start"] = True
+                    if out:
+                        out[-1]["end"] = True
+                continue
+            if cur is None or t.startswith(" "):
+                flush()
+                cur, ps = t, [float(tk.get("p") or 0.0)]
+            else:
+                cur += t; ps.append(float(tk.get("p") or 0.0))
+        flush(); cur, ps = None, []
+        state["start"] = True
+        state["sung"] = False
+        if out:
+            out[-1]["end"] = True
+    return out
+
+
+def _heard_weight(w):
+    """How much a content word is worth as a search key: a long word is rarer ("bodybuilding",
+    "mentality") than a short one ("day", "eat")."""
+    return 1.5 if len(w) >= 7 else (0.5 if len(w) <= 3 else 1.0)
+
+
+def _heard_lyrics(title, artist, timeout=HEARD_LRC_TIMEOUT):
+    """The base song's plain lyrics from LRCLIB (free, no key; only title and artist are sent):
+    text, "" (instrumental), or None (not found / down). Cached per song."""
+    key = ((title or "").strip().lower(), (artist or "").strip().lower())
+    if not key[0] or not key[1]:
+        return None
+    with _HEARD_LRC_LOCK:
+        if key in _HEARD_LRC:
+            return _HEARD_LRC[key]
+
+    def get(url):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Addify/1.0 (https://addify.app)",
+                                                       "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8", "replace"))
+        except Exception:
+            return None
+    t, a = urllib.parse.quote(_tgt_core(title)), urllib.parse.quote(artist.split(",")[0].strip())
+    d = get("https://lrclib.net/api/get?track_name=%s&artist_name=%s" % (t, a))
+    if not isinstance(d, dict):
+        found = get("https://lrclib.net/api/search?track_name=%s&artist_name=%s" % (t, a))
+        d = next((x for x in (found if isinstance(found, list) else [])[:5] if isinstance(x, dict)
+                  and _title_key(x.get("trackName") or "") == _title_key(_tgt_core(title))), None)
+    out = None
+    if isinstance(d, dict):
+        out = "" if d.get("instrumental") else (d.get("plainLyrics") or None)
+    with _HEARD_LRC_LOCK:
+        if len(_HEARD_LRC) > 2000:
+            _HEARD_LRC.clear()
+        _HEARD_LRC[key] = out
+    return out
+
+
+def _heard_is_lyric(toks, content, lyr_set, lyr_text):
+    """A window the base song itself sings: 80%+ of its content words are in the song's lyrics and
+    three of its words in a row are too."""
+    if not lyr_set or not content:
+        return False
+    if sum(1 for w in content if w in lyr_set) < 0.8 * len(content):
+        return False
+    return any(" %s " % " ".join(toks[i:i + 3]) in lyr_text for i in range(max(1, len(toks) - 2)))
+
+
+def _heard_qtext(words):
+    s = " ".join(w["raw"] for w in words).replace("’", "'")
+    s = re.sub(r"(\d),(\d{3})\b", r"\1\2", s)
+    s = re.sub(r"[^\w\s']+", " ", s)
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def heard_plan(segs, base_title, lyrics=None):
+    """-> {"line", "gram", "words", "p", "n_words", "why"} or None: the heard line (see HEARD_LINE)
+    and its short n-gram, from whisper's segments. Zero network."""
+    words = heard_words(segs)
+    if not words:
+        return None
+    title_w = set(_heard_toks(_tgt_core(base_title or "")))
+    lyr_set = set(_heard_toks(lyrics)) if lyrics else None
+    lyr_text = (" %s " % " ".join(_heard_toks(lyrics))) if lyrics else ""
+    runs, cur = [], []
+    for w in words:
+        if w["brk"] and cur:
+            runs.append(cur); cur = []
+        cur.append(w)
+    if cur:
+        runs.append(cur)
+    best, n_lyric, n_sung = None, 0, 0
+    for run in runs:
+        sung = any(w.get("sung") for w in run)
+        # a sung run counts only when it can be told apart from the base song: LRCLIB has the song's
+        # lyrics (the lyric check below then drops the base's own lines) or says it is instrumental
+        if sung and lyrics is None:
+            n_sung += 1
+            continue
+        for i in range(len(run)):
+            for j in range(i + HEARD_MIN_W, min(len(run), i + HEARD_MAX_W) + 1):
+                win = run[i:j]
+                toks = [t for w in win for t in w["toks"]]
+                content = [t for t in dict.fromkeys(toks) if _heard_content(t) and t not in title_w]
+                if len(content) < HEARD_MIN_CONTENT:
+                    continue
+                mp = sum(w["p"] for w in win) / len(win)
+                if mp < HEARD_LINE_P:
+                    continue
+                if lyr_set is not None and (_heard_is_lyric(toks, content, lyr_set, lyr_text) or (
+                        sung and sum(1 for w in content if w in lyr_set) >= 0.5 * len(content))):
+                    n_lyric += 1            # a sung line half made of the song's words is the song misheard
+                    continue
+                # most content words (up to HEARD_CONTENT_CAP), then a whole sentence (starts at one,
+                # ends at one), then earlier (a voice-over's hook is its first line), then longer
+                clean = int(bool(win[0]["start"])) + int(bool(win[-1].get("end")))
+                key = (not sung, min(sum(_heard_weight(t) for t in content), HEARD_CONTENT_CAP), clean,
+                       -win[0]["idx"], len(win))
+                if best is None or key > best[0]:
+                    best = (key, win, content, mp)
+    if best is None:
+        return None
+    _k, win, content, mp = best
+    while len(win) > HEARD_MIN_W and not any(_heard_content(t) for t in win[-1]["toks"]):
+        win = win[:-1]                       # no trailing "the" / "your"
+    if not win[0]["start"]:
+        while len(win) > HEARD_MIN_W and not any(_heard_content(t) for t in win[0]["toks"]):
+            win = win[1:]
+    line = _heard_qtext(win)
+    gram, gkey = None, None
+    for i in range(len(win)):
+        if not any(_heard_content(t) and t not in title_w for t in win[i]["toks"]):
+            continue
+        for j in range(i + 3, min(len(win), i + 5) + 1):
+            if not any(_heard_content(t) and t not in title_w for t in win[j - 1]["toks"]):
+                continue
+            sp = win[i:j]
+            cw = [t for t in dict.fromkeys(t for w in sp for t in w["toks"]) if _heard_content(t) and t not in title_w]
+            if len(cw) < 2:
+                continue
+            k = (len(cw), -len(sp), sum(len(t) for t in cw), -i)
+            if gkey is None or k > gkey:
+                gkey, gram = k, _heard_qtext(sp)
+    if gram == line:
+        gram = None
+    spoken = not any(w.get("sung") for w in win)
+    srun = next((r for r in runs if not any(w.get("sung") for w in r)), None)
+    opening = _heard_qtext(srun[:HEARD_QUOTE_W]) if srun else None
+    # names whisper itself capitalised mid-sentence ("Gordon Murray", "McLaren"): the speaker read may
+    # return them even though they are words of the quote
+    names = sorted({t for w in words if (w["raw"][:1].isupper() and not w["start"] and w["raw"] != "I")
+                    for t in w["toks"] if _heard_content(t)})
+    return {"line": line, "gram": gram, "words": content, "p": round(mp, 3), "n_words": len(words),
+            "lyric_windows": n_lyric, "sung_runs": n_sung, "spoken": spoken, "opening": opening,
+            "names": names}
+
+
+def heard_queries(plan, base_title):
+    """-> [(query, tier)]: "<line> <song>", "<line>", "<n-gram> <song>" (HEARD_MAX_Q)."""
+    if not plan or not plan.get("line"):
+        return []
+    core = _clean(_tgt_core(base_title or "")).lower()
+    out, seen = [], set()
+    for q, tier in ((("%s %s" % (plan["line"], core)) if core else None, "line_song"),
+                    (plan["line"], "line"),
+                    (("%s %s" % (plan["gram"], core)) if (core and plan.get("gram")) else None, "gram_song")):
+        if q and q.lower() not in seen:
+            seen.add(q.lower())
+            out.append((q, tier))
+    return out[:HEARD_MAX_Q]
+
+
+def _heard_eff(h):
+    try:
+        r = float(h.get("rate") or 1.0)
+        return r * (1.0 + float(h.get("fskew") or 0.0))
+    except (TypeError, ValueError):
+        return None
+
+
+def _heard_artist_words(a):
+    return {w for w in re.findall(r"[a-z0-9]+", fold_name(a or "").lower()) if _heard_content(w)}
+
+
+def _heard_compact(t):
+    return re.sub(r"[^a-z0-9]", "", fold_name(_tgt_core(t or "")).lower())
+
+
+def lone_pair_pick(heard, base_title, posted_rival=None, pair=None, base_artist=None):
+    """-> (song B title, why) or (None, why): the ONE second song heard on a single probe that is worth
+    a pair search (see HEARD_LINE, rule 4). Zero network."""
+    core = _tgt_core(base_title or "")
+    bk = _title_key(core)
+    if not bk:
+        return None, "no base"
+    bw = _tgt_words(core)
+    bc = _heard_compact(core)
+    hs = [h for h in (heard or []) if isinstance(h, dict) and h.get("title")]
+    baws = [w for w in [_heard_artist_words(base_artist)] + [
+        _heard_artist_words(h.get("artist")) for h in hs
+        if _title_key(h.get("title")) == bk or _key_alias(_title_key(h.get("title")), [bk]) == bk] if w]
+    covered = set()
+    for h in hs:
+        if int(h.get("n") or 1) >= 2:
+            covered.add(_title_key(h.get("title")))
+    for t in ([(posted_rival or {}).get("title")] if isinstance(posted_rival, dict) else []) + list(pair or []):
+        if t:
+            covered.add(_title_key(_tgt_core(t)))
+            covered.add(_title_key(t))
+    base_eff = [e for e in (_heard_eff(h) for h in hs
+                            if _title_key(h.get("title")) == bk or _key_alias(_title_key(h.get("title")), [bk]) == bk)
+                if e]
+    be = statistics.median(base_eff) if base_eff else None
+    lone = []
+    for h in hs:
+        t = h["title"]
+        k = _title_key(t)
+        if not k or k == bk or _key_alias(k, [bk]) == bk or int(h.get("n") or 1) >= 2:
+            continue
+        if k in covered or _title_key(_tgt_core(t)) in covered:
+            continue
+        if _junk_id(h) or not _tgt_words(t) or _MIXY.search(t) or re.search(r"\d", _tgt_core(t)):
+            continue
+        if _tgt_words(t) & bw:
+            continue
+        # the base song under another spelling ("STRICT" / "STRUCT", "I m G o d Screwed" / "I'm God") or
+        # an upload named after its artist ("Nick Jonas on my Wrist" on Jealous) is not a second song
+        tc = _heard_compact(t)
+        if bc and tc and (bc in tc or tc in bc or difflib.SequenceMatcher(None, bc, tc).ratio() >= 0.8):
+            continue
+        _tw_all = set(re.findall(r"[a-z0-9]+", fold_name(t).lower()))
+        if any(w <= _tw_all for w in baws):
+            continue
+        lone.append(h)
+    if not lone:
+        return None, "no lone title"
+    scored = []
+    for h in lone:
+        aw = _heard_artist_words(h.get("artist"))
+        tw = set(re.findall(r"[a-z0-9]+", fold_name(_tgt_core(h["title"])).lower()))
+        fam, cat = 1, False
+        for o in hs:
+            if o is h:
+                continue
+            ow = set(re.findall(r"[a-z0-9]+", fold_name(_tgt_core(o.get("title") or "")).lower()))
+            oa = _heard_artist_words(o.get("artist"))
+            if aw and aw <= ow:              # another title carries this song's artist
+                fam += int(o.get("n") or 1); cat = True
+            elif oa and oa <= tw:            # this title carries another song's artist
+                fam += int(o.get("n") or 1)
+        e = _heard_eff(h)
+        gap = abs(float(np.log(e / be))) if (e and be) else None
+        scored.append((h, fam, cat, gap))
+    # one song heard twice under two names counts once toward the noise guard
+    n_lone = len(scored) - sum(1 for _h, f, c, _g in scored if f >= 2 and not c)
+    ok = [s for s in scored if s[1] >= 2 or (s[3] is not None and s[3] <= HEARD_PAIR_TEMPO
+                                            and n_lone <= HEARD_PAIR_MAX_LONE)]
+    if not ok:
+        return None, "lone:%d;none passed" % n_lone
+    h, fam, cat, gap = sorted(ok, key=lambda s: (-s[1], not s[2], s[3] if s[3] is not None else 9.0))[0]
+    return _tgt_core(h["title"]), "fam:%d;cat:%d;gap:%s;lone:%d" % (
+        fam, int(cat), (None if gap is None else round(gap, 3)), n_lone)
+
+
+def _heard_url(u):
+    """A row's identity. _mash_url drops the query string, so every youtube.com/watch?v=<id> folds to
+    one key there (the target lane's YouTube lyric rows collapse into one and match any YouTube row
+    of the pool); here the video id stays."""
+    m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([A-Za-z0-9_-]{6,})", u or "")
+    return ("youtube:" + m.group(1)) if m else _mash_url(u)
+
+
+def _heard_has(w, tt):
+    """A heard word in a title's folded words, plural / tense tolerant ("see" in "seen", "limit" in
+    "limits")."""
+    return w in tt or any(len(w) >= 3 and len(x) <= len(w) + 2 and x.startswith(w) for x in tt)
+
+
+def _heard_run(line_toks, title_toks):
+    """Longest run of words, in order, the title shares with the line (stopwords count here:
+    "You are like me" shares "like me" with "you're like me, you also see beyond the limit")."""
+    best = 0
+    for i in range(len(title_toks)):
+        for j in range(len(line_toks)):
+            k = 0
+            while (i + k < len(title_toks) and j + k < len(line_toks)
+                   and title_toks[i + k] == line_toks[j + k]):
+                k += 1
+            best = max(best, k)
+    return best
+
+
+def _heard_title_runs(title, excl):
+    """Title-Case runs of a title ("Rich Piana", "Darkest Hour"), split at excluded words, as lists
+    of (lowercase, original) words. A possessive is dropped ("Jackman's" -> Jackman)."""
+    runs, cur = [], []
+    for w in re.findall(r"[A-Za-z][A-Za-z'\u2019]*", title or ""):
+        w = re.sub(r"['\u2019]s$", "", w).strip("'\u2019")
+        lw = w.lower()
+        ok = (len(w) >= 3 and w[0].isupper() and any(ch.islower() for ch in w[1:])
+              and lw not in _TGT_STOP and lw not in _HEARD_GENERIC and lw not in excl)
+        if ok:
+            cur.append((lw, w))
+        elif cur:
+            runs.append(cur); cur = []
+    if cur:
+        runs.append(cur)
+    return runs
+
+
+def heard_speaker(rows, plan, base_title, base_artist=None):
+    """-> (name, why): the speaker or source a spoken quote is credited to across search titles
+    (see HEARD_LINE, rule 5), or (None, why). Zero network."""
+    names = set((plan or {}).get("names") or [])
+    excl = set(re.findall(r"[a-z0-9]+", fold_name(" ".join([(plan or {}).get("line") or "",
+                                                            (plan or {}).get("opening") or ""])).lower()))
+    excl = (excl | set((plan or {}).get("words") or [])) - names
+    excl |= set(re.findall(r"[a-z0-9]+", fold_name(" ".join([base_title or "", base_artist or ""])).lower()))
+    # the quote's own content words: a name must sit in at least one title next to one of them
+    qw = set((plan or {}).get("words") or []) | {w for w in _heard_toks((plan or {}).get("opening") or "")
+                                                 if _heard_content(w)}
+    cands = {}
+    titles = []
+    for r in rows or []:
+        t = r.get("title") or ""
+        up = (r.get("uploader") or "").strip().lower() or (r.get("url") or "")
+        titles.append((re.findall(r"[a-z0-9]+", fold_name(re.sub(r"['\u2019]s\b", "", t)).lower()), up,
+                       any(_heard_has(w, set(_heard_toks(t))) for w in qw)))
+        for run in _heard_title_runs(t, excl):
+            for i in range(len(run)):
+                for j in range(i + 1, min(len(run), i + 3) + 1):
+                    k = tuple(x[0] for x in run[i:j])
+                    cands.setdefault(k, {})
+                    disp = " ".join(x[1] for x in run[i:j])
+                    cands[k][disp] = cands[k].get(disp, 0) + 1
+    best = None
+    for k, disps in cands.items():
+        ups, near = set(), False
+        for toks, up, has_q in titles:
+            if any(tuple(toks[i:i + len(k)]) == k for i in range(len(toks) - len(k) + 1)):
+                ups.add(up)
+                near = near or has_q
+        need = 3 if len(k) == 1 else 2
+        if len(ups) < need or not near:
+            continue
+        sc = (len(ups) + 0.5 * (len(k) - 1), len(k))
+        if best is None or sc > best[0]:
+            best = (sc, max(disps, key=disps.get), len(ups))
+    sw = [w for w in re.findall(r"[a-z0-9]+", fold_name(_tgt_core(base_title or "")).lower())
+          if w not in ORIGINAL_WORDS]
+    sw = [w for w in sw if len(w) >= 3] or sw
+    n_song = sum(1 for toks, _u, _q in titles if sw and all(w in toks for w in sw))
+    if titles and n_song >= HEARD_SPK_SONG_SHARE * len(titles):
+        return None, "titles:%d;the line is the song's (%d carry its title)" % (len(titles), n_song)
+    if best is None:
+        return None, "titles:%d;no name in 2+ uploaders next to the quote" % len(titles)
+    return best[1], "titles:%d;uploaders:%d" % (len(titles), best[2])
+
+
+def heard_rows(found, pool, skip, clip_secs, plan, base_title, pair_title=None, taken=(),
+               cap_h=HEARD_DL, cap_p=HEARD_PAIR_DL, cap_yt=HEARD_DL_YT, speaker=None, cap_s=HEARD_SPK_DL,
+               group_yt=None):
+    """The heard search's picks -> (rows, why). `found` = [(row, tier, tag, rank)]. No song name
+    needed in a title: a heard row needs one heard content word, OR every song word, OR two words of
+    the line in a row; a pair row needs nothing. Order: the line (2+ heard words or 3 of its words in a
+    row) AND the song, the line only, one heard word and the song, the song only, one heard word only;
+    then more of the heard words, then the line's own queries, then length nearest the clip, then
+    search order. Up to HEARD_DL heard rows (HEARD_DL_YT YouTube), HEARD_PAIR_DL pair rows and
+    HEARD_SPK_DL speaker rows (the pair rule: no filter; HEARD_GROUP_YT YouTube each). A row the hunt
+    already scored or is about to (in `skip`) is left alone."""
+    L = float(clip_secs or 0)
+    have = {_heard_url(c.get("url")): c for c in (pool or [])}
+    hw_all = list((plan or {}).get("words") or [])
+    line_toks = _heard_toks((plan or {}).get("line") or "")
+    sw = [w for w in _heard_toks(_tgt_core(base_title or "")) if w not in ORIGINAL_WORDS]
+    sw = [w for w in sw if len(w) >= 3] or sw
+    pw = [w for w in _heard_toks(pair_title or "") if _heard_content(w)]
+    spw = [w for w in _heard_toks(speaker or "") if len(w) >= 3]
+    torder = {"line_song": 0, "line": 1, "gram_song": 2, "quote": 3, "pair": 0, "speaker": 0}
+    gyt = dict(HEARD_GROUP_YT, **(group_yt or {}))
+    best = {}
+    for c, tier, tag, rank in found or []:
+        u = _heard_url(c.get("url"))
+        if not u or u in taken:
+            continue
+        t = c.get("title") or ""
+        d = _dur_s(c)
+        # _MIXY only when the length is unknown: with a length under HEARD_MAX_SECS a title word like
+        # "hour" is a name ("Darkest Hour x WE ON GO"), not a DJ set
+        if ((d and (d < MASHUP_MIN_SECS or d > HEARD_MAX_SECS)) or _is_compilation(c)
+                or (not d and _MIXY.search(fold_name(t)))):
+            continue
+        tl = _heard_toks(t + " " + (c.get("uploader") or "") if tier in ("pair", "speaker") else t)
+        tt = set(tl)
+        hit = [w for w in hw_all if _heard_has(w, tt)]
+        song_all = bool(sw) and all(w in tt for w in sw)
+        if tier == "pair":
+            cls = 0 if (song_all and pw and all(w in tt for w in pw)) else 1
+        elif tier == "speaker":
+            cls = 0 if (song_all and spw and all(w in tt for w in spw)) else 1
+        else:
+            run = _heard_run(line_toks, tl)
+            strong = len(hit) >= min(2, len(hw_all)) or run >= 3
+            weak = bool(hit) or run >= 2
+            if not weak and not song_all:
+                continue                     # no heard word, no song, no two words of the line in a row
+            # 0: the line AND the song ("<voice line> x WE ON GO"), 1: the line, 2: a heard word and the
+            # song ("Turkish Wings: Your New Grilling Addiction" on "wings" + addiction), 3: the song only,
+            # 4: one heard word or two words of the line only
+            cls = 0 if (strong and song_all) else 1 if strong else 2 if (weak and song_all) else 3 if song_all else 4
+        p = have.get(u)
+        if p is not None and (id(p) in skip or p.get("_done") or p.get("fast_carry") or p.get("path")):
+            continue
+        key = (cls, -round(len(hit) / float(max(1, len(hw_all))), 2), torder.get(tier, 3),
+               round(abs(float(np.log(max(d, 1.0) / L))), 1) if (L > 0 and d) else 9.0, tag, rank)
+        grp = tier if tier in ("pair", "speaker") else "heard"
+        if u not in best or key < best[u][0]:
+            best[u] = (key, grp, tier, c, p)
+    out, n_yt = [], 0
+    n = {"heard": 0, "pair": 0, "speaker": 0}
+    ny = {"heard": 0, "pair": 0, "speaker": 0}
+    caps = {"heard": cap_h, "pair": cap_p, "speaker": cap_s}
+    ycaps = {"heard": cap_yt, "pair": gyt.get("pair", 1), "speaker": gyt.get("speaker", 1)}
+    for key, grp, tier, c, p in sorted(best.values(), key=lambda x: (x[1] != "heard", x[0])):
+        yt = (c.get("source") == "youtube") or "youtube.com" in (c.get("url") or "")
+        if n[grp] >= caps[grp] or (yt and ny[grp] >= ycaps[grp]):
+            continue
+        n[grp] += 1
+        ny[grp] += int(yt)
+        n_yt += int(yt)
+        row = p if p is not None else dict(c, mashup_new=True)
+        row["recall_why"] = "heard:%s" % tier
+        row["heard_lane"] = True
+        out.append(row)
+    return out, "found:%d;ok:%d;heard:%d;pair:%d;speaker:%d;yt:%d" % (
+        len(found or []), len(best), n["heard"], n["pair"], n["speaker"], n_yt)
+
+
+class _HeardSearch(object):
+    """The heard line's searches (and the lone pair's), started at the hunt's start on their own
+    threads: the pair queries at once, the line's after whisper (memoised, HEARD_WHISPER_S at most)
+    and LRCLIB, then the speaker read and its 2 queries. Never fatal; read with collect() at wave 1
+    and by the late lane."""
+
+    def __init__(self, clip_audio, base_title, base_artist, heard=None, posted_rival=None, pair=None):
+        self.t0 = time.time()
+        self.base_title = base_title
+        self.lock = threading.Lock()
+        self.futs = []                  # [(query, tier, tag, future)]
+        self.plan = None
+        self.stt = None
+        self.lrc = None
+        self.err = None
+        self.searched_at = None
+        self.taken = set()
+        self.n = {"heard": 0, "pair": 0, "speaker": 0, "yt": 0, "yt_pair": 0, "yt_speaker": 0}
+        self.done = threading.Event()   # the line is known and its searches are out
+        self.spk_done = threading.Event()   # the speaker read is over (named or not)
+        self.speaker = None
+        self.speaker_why = None
+        self.base_artist = base_artist
+        try:
+            self.pair_title, self.pair_why = lone_pair_pick(heard, base_title, posted_rival, pair,
+                                                            base_artist)
+        except Exception as e:
+            self.pair_title, self.pair_why = None, "error:%s" % type(e).__name__
+        self.sx = ThreadPoolExecutor(max_workers=12, thread_name_prefix="heard-q")
+        core = _tgt_core(base_title or "")
+        if self.pair_title and core:
+            self._submit("%s %s" % (core, self.pair_title), "pair", yt=False)
+            self._submit("%s x %s" % (core, self.pair_title), "pair", yt=True)
+        ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="heard")
+        ex.submit(self._job, clip_audio, base_title, base_artist)
+        ex.shutdown(wait=False)
+
+    def _submit(self, q, tier, yt=True, sc=True, depth=8):
+        fns = [(_sc_api_search_short, 0), (_sc_api_search, 1)] if sc else []
+        if yt:
+            fns.append((lambda x, _d=depth: _run_search(("ytsearch%d:" % _d, "youtube", x)) or [], 2))
+        with self.lock:
+            for fn, tag in fns:
+                self.futs.append((q, tier, tag, self.sx.submit(fn, q)))
+
+    def _job(self, clip_audio, base_title, base_artist):
+        try:
+            lf = self.sx.submit(_heard_lyrics, base_title, base_artist)
+            t = time.time()
+            segs = whisper_segs(clip_audio, 30, timeout=HEARD_WHISPER_S)
+            self.stt = round(time.time() - t, 2)
+            try:
+                lyr = lf.result(timeout=max(0.05, HEARD_LRC_TIMEOUT - (time.time() - t)))
+            except Exception:
+                lyr = None
+            self.lrc = "none" if lyr is None else ("instrumental" if lyr == "" else "lyrics")
+            self.plan = heard_plan(segs or [], base_title, lyr)
+            for q, tier in heard_queries(self.plan, base_title):
+                self._submit(q, tier)
+            # rule 5: a spoken quote's opening, searched alone on YouTube (the one extra search), when
+            # it is not the line itself (the line's own YouTube search is read either way)
+            quote = bool(self.plan and self.plan.get("spoken") and (self.plan.get("p") or 0) >= HEARD_SPK_P)
+            op = (self.plan or {}).get("opening")
+            if quote and op and op != self.plan.get("line"):
+                self._submit(op, "quote", sc=False, depth=10)
+            self.searched_at = round(time.time() - self.t0, 2)
+            self.done.set()
+            if quote:
+                self._speaker(base_title)
+            else:
+                self.speaker_why = ("sung line" if (self.plan and not self.plan.get("spoken")) else
+                                    "no spoken quote" if self.plan else "no line")
+        except Exception as e:
+            self.err = type(e).__name__
+        finally:
+            self.done.set()
+            self.spk_done.set()
+            self.sx.shutdown(wait=False)
+
+    def _speaker(self, base_title):
+        """Rule 5: read the quote searches' titles for a name, then search "<speaker> <song>" and
+        "<speaker> x <song>"."""
+        with self.lock:
+            fs = [(tier, f) for _q, tier, _t, f in self.futs if tier in ("line", "quote")]
+        _cf_wait([f for _t, f in fs], timeout=HEARD_SPK_WAIT)
+        rows = []
+        for _t, f in fs:
+            if f.done():
+                try:
+                    rows += list(f.result() or [])
+                except Exception:
+                    pass
+        self.speaker, self.speaker_why = heard_speaker(rows, self.plan, base_title, self.base_artist)
+        core = _tgt_core(base_title or "")
+        if self.speaker and core:
+            self._submit("%s %s" % (self.speaker, core), "speaker", yt=False)
+            self._submit("%s x %s" % (self.speaker, core), "speaker", yt=True)
+
+    def wait(self, until):
+        """Wait (never past `until`, a time.time()) for the plan and then for every search. -> True
+        when all of them are back."""
+        self.done.wait(max(0.0, until - time.time()))
+        if not self.done.is_set():
+            return False
+        self.spk_done.wait(max(0.0, until - time.time()))
+        if not self.spk_done.is_set():
+            return False
+        with self.lock:
+            fs = [f for *_x, f in self.futs]
+        pend = [f for f in fs if not f.done()]
+        if pend:
+            _cf_wait(pend, timeout=max(0.0, until - time.time()))
+        return all(f.done() for f in fs)
+
+    def collect(self):
+        """-> (found, per): every finished search's rows now, and a [query, tier, tag, n] per search
+        (n None = still running)."""
+        with self.lock:
+            futs = list(self.futs)
+        found, per = [], []
+        for q, tier, tag, f in futs:
+            if not f.done():
+                per.append([q, tier, tag, None])
+                continue
+            try:
+                r = f.result() or []
+            except Exception as e:
+                per.append([q, tier, tag, type(e).__name__])
+                continue
+            per.append([q, tier, tag, len(r)])
+            found += [(dict(x, query=q), tier, tag, i + 1) for i, x in enumerate(r)]
+        return found, per
+
+    def pick(self, pool, skip, clip_secs):
+        found, per = self.collect()
+        rows, why = heard_rows(found, pool, skip, clip_secs, self.plan, self.base_title,
+                               self.pair_title, self.taken, cap_h=HEARD_DL - self.n["heard"],
+                               cap_p=HEARD_PAIR_DL - self.n["pair"], cap_yt=HEARD_DL_YT - self.n["yt"],
+                               speaker=self.speaker, cap_s=HEARD_SPK_DL - self.n["speaker"],
+                               group_yt={g: HEARD_GROUP_YT[g] - self.n["yt_" + g] for g in HEARD_GROUP_YT})
+        for c in rows:
+            self.taken.add(_heard_url(c.get("url")))
+            g = {"heard:pair": "pair", "heard:speaker": "speaker"}.get(c.get("recall_why"), "heard")
+            self.n[g] += 1
+            if c.get("source") == "youtube" or "youtube.com" in (c.get("url") or ""):
+                self.n["yt" if g == "heard" else "yt_" + g] += 1
+        return rows, why, per
+
+    def info(self):
+        p = self.plan or {}
+        return dict(line=p.get("line"), gram=p.get("gram"), words=p.get("words"), p=p.get("p"),
+                    lyric_windows=p.get("lyric_windows"), stt=self.stt, lrc=self.lrc,
+                    pair=self.pair_title, pair_why=self.pair_why, speaker=self.speaker,
+                    speaker_why=self.speaker_why, err=self.err, searched_at=self.searched_at,
+                    planned=self.done.is_set(), speaker_read=self.spk_done.is_set())
+
+    def launch_late(self, lane, pool, skip, clip_secs, deadline):
+        """The late path: wait (at most until `deadline`) for the search, pick from a snapshot of the
+        pool, start `lane`. -> its future (number of rows started)."""
+        def run():
+            self.wait(deadline)
+            rows, why, per = ([], "lane dead", [])
+            if not lane.dead:
+                rows, why, per = self.pick(pool, skip, clip_secs)
+                if rows:
+                    lane.start(rows)
+            tlog("heard_rows", time.time() - self.t0, where="lane", why=why, started=bool(rows and lane.jobs),
+                 queries=per, rows=[[(c.get("title") or "")[:60], c.get("url"), _dur_s(c), c.get("recall_why")]
+                                    for c in rows], **self.info())
+            return len(rows)
+        ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="heard-late")
+        f = ex.submit(run)
+        ex.shutdown(wait=False)
+        return f
+
+
 # ---- THE TEMPO LANE (CRATE_TEMPO_LANE, wave 3, 2026-12-13) -----------------------------------
 # Live 12-07..12-13, 46 hunts (42 reels) ended "closest upload, not crowned (tempo)": the audio
 # tied an upload to the recording (core 1.000) and the tempo gate refused it, every one 4.8-33.5%
@@ -9655,9 +10425,9 @@ class _RecallLane(object):
         # CRATE_SECT_RECALL (sect-1218): the recall and target lanes' rows get the section read a
         # wave row gets. Not the tempo lane ("tp"): it starts after seek_settle, which would never
         # see its readings. The run is the find_edit thread's own (captured here, on that thread).
-        self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg"))
+        self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd"))
                      else None)
-        self.idx0 = {"rc": 700000, "tg": 720000}.get(prefix, 740000)
+        self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000}.get(prefix, 740000)
 
     @property
     def dead(self):
@@ -9727,7 +10497,8 @@ class _RecallLane(object):
     def one(self, snap, i):
         t0 = time.time()
         inf = {}
-        self._yield_cpu(inf)
+        if self.prefix != "hd":         # CRATE_HEARD_LINE's late rows keep full priority
+            self._yield_cpu(inf)
         try:
             return self._one(snap, i, inf, t0)
         except Exception as e:
@@ -9748,7 +10519,7 @@ class _RecallLane(object):
         # FIX 7: a mashup lane row keeps its fetch alive past wave 1 (MASHUP_DL_TIMEOUT): at the
         # lane's priority it gets CPU only once wave 1 is done, and dl_clip's 15 s ran out first
         # on all three mashup rows of the nuts scan (15.8-16.6 s, test box, 2026-11-02)
-        mx = str(snap.get("recall_why") or "").startswith(("mashup", "target"))
+        mx = str(snap.get("recall_why") or "").startswith(("mashup", "target", "heard"))
         got = dl_clip(snap["url"], dst, seconds=RECALL_DL_SECS, abort=self,
                       **({"timeout": MASHUP_DL_TIMEOUT} if mx else {}))
         inf["dl"] = round(time.time() - t0, 2)
@@ -14958,6 +15729,14 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         except Exception as e:
             tlog("target_lane", 0.0, setup_error=type(e).__name__)
             _tg_search = None
+    # CRATE_HEARD_LINE: the heard line's searches (whisper first) and the lone pair's, started now
+    _hd_search = None
+    if HEARD_LINE and base_title and clip_audio:
+        try:                        # NEVER FATAL: no search = the hunt exactly as without it
+            _hd_search = _HeardSearch(clip_audio, base_title, base_artist, heard, posted_rival, pair)
+        except Exception as e:
+            tlog("heard_rows", 0.0, setup_error=type(e).__name__)
+            _hd_search = None
     _hm_q = _hint_mash_queries(hints, base_title)
     _hm_lanes = [_LaneSearch([q], 6) for q in _hm_q]
     # ROOTFIX A/D lanes (CRATE_POSTED_LANE / CRATE_MASHUP_HALVES): nothing unless a flag is on
@@ -15263,6 +16042,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _rc_lane = None                 # FIX 3: the recall lane, when it starts (with wave 1)
     _tg_lane = None                 # CRATE_TARGET_LANE's own downloads (with wave 1)
     _tg_launch = None               # ...and the thread that picks and starts them
+    _hd_x, _hd_late, _hd_len = [], False, 0     # CRATE_HEARD_LINE: rows at the head of wave 1
+    _hd_lane = _hd_launch = None    # ...and the late lane, when the search came back after wave 1
     if cands:
         # carried fast-path rows never take a head slot: they are appended below, the
         # same rule as the creator lane and the comment links, so the 14-row head is the
@@ -15280,6 +16061,33 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 _style_x = _style_extra(_style_pool, wave1, core_title)
             tlog("style_quota", 0.0, n=len(_style_x), why=_style_why,
                  titles=[(c.get("title") or "")[:60] for c in _style_x])
+        # CRATE_HEARD_LINE: the heard line's rows (and the lone pair's) go to the HEAD of wave 1 when
+        # their search is back, waited for HEARD_W1_WAIT at most; a later search gets the "hd" lane
+        if _hd_search is not None:
+            try:                    # NEVER FATAL: no rows = the hunt exactly as without them
+                _hdw = time.time()
+                _hd_all = _hd_search.wait(_hdw + max(0.0, _hb_left(_hb, HEARD_W1_WAIT) or 0.0))
+                try:
+                    _hd_len = duration_of(clip_audio) or 0
+                except Exception:
+                    _hd_len = 0
+                _hd_x, _hd_why, _hd_per = _hd_search.pick(cands, {id(c) for c in wave1 + _style_x},
+                                                          _hd_len)
+                for _c in _hd_x:
+                    if _c.get("mashup_new") and not any(_c is x for x in cands):
+                        _term_hits([_c])
+                        cands.append(_c)
+                if _hd_x:
+                    _hd_ids = {id(c) for c in _hd_x}
+                    wave1 = _hd_x + [c for c in wave1 if id(c) not in _hd_ids]
+                _hd_late = not _hd_all          # a search still out: the "hd" lane takes what it brings
+                tlog("heard_rows", time.time() - _hd_search.t0, where="wave1",
+                     waited=round(time.time() - _hdw, 2), why=_hd_why, late=_hd_late, queries=_hd_per,
+                     rows=[[(c.get("title") or "")[:60], c.get("url"), _dur_s(c), c.get("recall_why")]
+                           for c in _hd_x], **_hd_search.info())
+            except Exception as e:
+                tlog("heard_rows", 0.0, error=type(e).__name__)
+                _hd_x, _hd_late = [], False
         # FIX 3: THE RECALL LANE (RECALL_LANE) starts WITH wave 1 on its own slots (its own
         # executor: the wave-1 batch below is release-next's, row for row) and stops the moment
         # a wave-1 row settles the clip (recall_settles: its yt-dlp is killed, its rows never
@@ -15344,10 +16152,25 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 if _tg_lane is not None:
                     _tg_lane.close()
                 _tg_lane = None
+        # CRATE_HEARD_LINE: a search still running at the wave-1 look starts its own un-niced lane the
+        # moment it lands (HEARD_LATE_WAIT at most); its rows join at the ranking pass
+        if _hd_search is not None and _hd_late:
+            try:
+                _hd_lane = _RecallLane(clip_audio, clip_ctx, tmp, _hb, prefix="hd")
+                if _closers is not None:
+                    _closers.append(_hd_lane)
+                _hd_launch = _hd_search.launch_late(
+                    _hd_lane, list(cands), {id(c) for c in wave1 + _style_x + _rc_x}, _hd_len,
+                    time.time() + HEARD_LATE_WAIT)
+            except Exception as e:
+                tlog("heard_rows", 0.0, where="lane", error=type(e).__name__)
+                if _hd_lane is not None:
+                    _hd_lane.close()
+                _hd_lane = None
         _tw1 = time.time()
         n = _download_and_score(wave1 + _style_x, clip_audio, tmp, 0,
-                                max_dl + len(_style_x), clip_ctx=clip_ctx, on_scored=_w1_hit,
-                                wave="dl_wave1")
+                                max_dl + len(_style_x) + len(_hd_x), clip_ctx=clip_ctx,
+                                on_scored=_w1_hit, wave="dl_wave1")
         tlog("dl_wave1", time.time() - _tw1, n=n)
         if _early is not None:              # CRATE_EARLY_WAVE1: its rows are wave-1 rows
             _ewj = time.time()
@@ -15630,7 +16453,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
               + _rx_extra + _hm_extra + _style_x + _xl_extra):
         if id(c) not in _seen_head:
             _seen_head.add(id(c)); _appended.append(c)
-    head = head + _appended
+    # CRATE_HEARD_LINE: the heard rows wave 1 scored are listed in the head too, so the parity strip
+    # below keeps their scores; they take no main-wave slot (already _done, and not counted)
+    _hd_app = [c for c in _hd_x if id(c) not in _seen_head]
+    _seen_head.update(id(c) for c in _hd_app)
+    head = head + _appended + _hd_app
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),
                              clip_ctx=clip_ctx, on_scored=_hit, wave="dl_main")
@@ -16041,6 +16868,56 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         except Exception as e:
             tlog("target_lane_end", 0.0, error=type(e).__name__)
             _tg_lane.close()
+
+    # CRATE_HEARD_LINE: the late lane's rows join like the target lane's (HEARD_JOIN_WAIT, never past
+    # a live cap), then one line with every heard row's scores
+    if _hd_lane is not None:
+        _hd_t = time.time()
+        try:
+            _hd_w = HEARD_JOIN_WAIT
+            if _hb is not None:
+                _rem = _hb.remaining()
+                _hd_w = 0.0 if _hb.dead else (_hd_w if _rem is None else min(_hd_w, _rem))
+            if _hd_launch is not None and not _hd_launch.done() and _hd_w > 0:
+                concurrent.futures.wait([_hd_launch], timeout=_hd_w)
+            _hd_w = max(0.0, _hd_w - (time.time() - _hd_t))
+            _hd_pend = [f for _c, f in list(_hd_lane.jobs) if not f.done()]
+            if _hd_pend and _hd_w > 0:
+                concurrent.futures.wait(_hd_pend, timeout=_hd_w)
+            _hd_took = []
+            for c, f in list(_hd_lane.jobs):
+                if not f.done() or f.cancelled():
+                    continue
+                try:
+                    r = f.result()
+                except Exception:
+                    r = None
+                if not r or c.get("_done") or c.get("path"):
+                    continue
+                c.update(r)
+                c["_done"] = True
+                if c.get("mashup_new") and not any(c is x for x in cands):
+                    _term_hits([c])
+                    cands.append(c)
+                _hd_took.append(c)
+            _hd_lane.close()
+            tlog("heard_lane_end", time.time() - _hd_t, n=len(_hd_lane.jobs), took=len(_hd_took),
+                 since_start=round(time.time() - (_hd_lane.t0 or time.time()), 2),
+                 rows=[[(c.get("title") or "")[:50], c.get("recall_why"), c.get("core"),
+                        c.get("fp"), c.get("vspeed"), _hd_lane.info.get(c.get("url"))]
+                       for c, _f in _hd_lane.jobs])
+        except Exception as e:
+            tlog("heard_lane_end", 0.0, error=type(e).__name__)
+            _hd_lane.close()
+    if _hd_search is not None:
+        try:                        # NEVER FATAL: the log line only
+            tlog("heard_end", time.time() - _hd_search.t0, wave1=len(_hd_x),
+                 lane=(len(_hd_lane.jobs) if _hd_lane is not None else None),
+                 rows=[[(c.get("title") or "")[:60], c.get("url"), c.get("recall_why"), c.get("core"),
+                        c.get("fp"), c.get("vspeed"), bool(c.get("path"))]
+                       for c in cands if c.get("heard_lane")])
+        except Exception:
+            pass
 
     if SEEK_MOFF:
         _skr = _seek_run()
