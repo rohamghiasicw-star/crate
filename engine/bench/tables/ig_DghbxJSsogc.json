@@ -1,0 +1,99 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "I'm Never Looking Back",
+"artist": "PureSnow",
+"shazam_id": "819269787",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/819269787?timeSkew=-0.00028187037",
+"t_total": 0.5,
+"offset_seconds": 15.63187207
+},
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "I'm Never Looking Back",
+"artist": "PureSnow",
+"shazam_id": "819269787",
+"frequency_skew": -0.00020134449005126953,
+"web_url": "https://www.shazam.com/track/819269787?timeSkew=0.00022757053",
+"t_total": 0.5,
+"offset_seconds": 21.626205077999998
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Goggins Motivation 3 (Slowed)",
+"artist": "Daciva",
+"shazam_id": "844537727",
+"frequency_skew": -0.03800243139266968,
+"web_url": "https://www.shazam.com/track/844537727?timeSkew=-0.04291916",
+"t_total": 0.5,
+"offset_seconds": 31.673115234
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Looking Back (Slowed)",
+"artist": "SXNTIS & DJ Bernar",
+"shazam_id": "890234473",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/890234473?timeSkew=-0.00024330616",
+"t_total": 0.5,
+"offset_seconds": 19.603070312
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Looking Back (Slowed)",
+"artist": "SXNTIS & DJ Bernar",
+"shazam_id": "890234473",
+"frequency_skew": -0.03792494535446167,
+"web_url": "https://www.shazam.com/track/890234473?timeSkew=-0.037751377",
+"t_total": 0.5,
+"offset_seconds": 19.608558593
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": true,
+"reason": "match",
+"title": "Goggins Motivation 3 (Ultra Slowed)",
+"artist": "Daciva",
+"shazam_id": "844091127",
+"frequency_skew": 0.03298139572143555,
+"web_url": "https://www.shazam.com/track/844091127?timeSkew=0.027764797",
+"t_total": 0.5,
+"offset_seconds": 41.308792968
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Looking Back (Speed Up)",
+"artist": "SXNTIS & DJ Bernar",
+"shazam_id": "889967252",
+"frequency_skew": 0.04538130760192871,
+"web_url": "https://www.shazam.com/track/889967252?timeSkew=0.04487431",
+"t_total": 0.5,
+"offset_seconds": 14.256273436999999
+}
+}

@@ -1,0 +1,101 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Hans Kazan (feat. Russ Millions & ArrDee) [Remix]",
+"artist": "Dopebwoy",
+"shazam_id": "876637303",
+"frequency_skew": -0.013122916221618652,
+"web_url": "https://www.shazam.com/track/876637303?timeSkew=-0.012979627",
+"t_total": 0.5,
+"offset_seconds": 35.41659375
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Right Now, Na Na Na (slowed + reverb)",
+"artist": "Tidiet & slowed + reverb songs",
+"shazam_id": "625113786",
+"frequency_skew": 0.013052582740783691,
+"web_url": "https://www.shazam.com/track/625113786?timeSkew=0.01275444",
+"t_total": 0.5,
+"offset_seconds": 149.84409375
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Right Now (Na Na Na)",
+"artist": "Akon",
+"shazam_id": "672654613",
+"frequency_skew": 0.01121830940246582,
+"web_url": "https://www.shazam.com/track/672654613?timeSkew=0.011136651",
+"t_total": 0.5,
+"offset_seconds": -3.14435083
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Right Now (Na Na Na)",
+"artist": "Akon",
+"shazam_id": "46760955",
+"frequency_skew": -0.02450340986251831,
+"web_url": "https://www.shazam.com/track/46760955?timeSkew=-0.024314165",
+"t_total": 0.5,
+"offset_seconds": 122.882546875
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Hans Kazan (Slowed)",
+"artist": "Dopebwoy",
+"shazam_id": "867849410",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/867849410?timeSkew=0.0010356903",
+"t_total": 0.5,
+"offset_seconds": 1.681105102
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Hans Kazan (feat. Russ Millions & ArrDee) [Remix]",
+"artist": "Dopebwoy",
+"shazam_id": "876637303",
+"frequency_skew": -0.012884438037872314,
+"web_url": "https://www.shazam.com/track/876637303?timeSkew=-0.013222516",
+"t_total": 0.5,
+"offset_seconds": 41.339300781
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Hans Kazan (feat. Russ Millions & ArrDee) [Remix]",
+"artist": "Dopebwoy",
+"shazam_id": "876637303",
+"frequency_skew": -0.01260608434677124,
+"web_url": "https://www.shazam.com/track/876637303?timeSkew=-0.013219416",
+"t_total": 0.5,
+"offset_seconds": 47.261523437
+},
+"30.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Hans Kazan (feat. Russ Millions & ArrDee) [Remix]",
+"artist": "Dopebwoy",
+"shazam_id": "876637303",
+"frequency_skew": -0.013162672519683838,
+"web_url": "https://www.shazam.com/track/876637303?timeSkew=-0.013269305",
+"t_total": 0.5,
+"offset_seconds": 37.77184375
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Hans Kazan (feat. Russ Millions & ArrDee) [Remix]",
+"artist": "Dopebwoy",
+"shazam_id": "876637303",
+"frequency_skew": -0.013122916221618652,
+"web_url": "https://www.shazam.com/track/876637303?timeSkew=-0.013305068",
+"t_total": 0.5,
+"offset_seconds": 31.849597656
+}
+}

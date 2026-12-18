@@ -1,0 +1,46 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Poster Boy",
+"artist": "Floxe",
+"shazam_id": "852466376",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/852466376?timeSkew=-5.5611134e-05",
+"t_total": 0.5,
+"offset_seconds": 17.441736327999998
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Bailando Amor",
+"artist": "NY Latino Lounge Band",
+"shazam_id": "383742737",
+"frequency_skew": 0.029421567916870117,
+"web_url": "https://www.shazam.com/track/383742737?timeSkew=0.023488283",
+"t_total": 0.5,
+"offset_seconds": 40.891625
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Plakat Dreng",
+"artist": "Bastian G",
+"shazam_id": "811657354",
+"frequency_skew": -0.017326951026916504,
+"web_url": "https://www.shazam.com/track/811657354?timeSkew=-0.016426146",
+"t_total": 0.5,
+"offset_seconds": 14.206253906
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "poster boy",
+"artist": "x10s",
+"shazam_id": "836514616",
+"frequency_skew": 0.0023654699325561523,
+"web_url": "https://www.shazam.com/track/836514616?timeSkew=0.0027445555",
+"t_total": 0.5,
+"offset_seconds": 20.507787109000002
+}
+}

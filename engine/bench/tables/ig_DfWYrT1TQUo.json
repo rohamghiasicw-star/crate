@@ -1,0 +1,39 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Painnn",
+"artist": "PainnKriss",
+"shazam_id": "532414497",
+"frequency_skew": -0.0004831552505493164,
+"web_url": "https://www.shazam.com/track/532414497?timeSkew=0.0006469488",
+"t_total": 0.5,
+"offset_seconds": 12.217432617
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Always can be thinner, look better (Patrick Bateman)",
+"artist": "Marcopetric",
+"shazam_id": "661614583",
+"frequency_skew": -0.0001932978630065918,
+"web_url": "https://www.shazam.com/track/661614583?timeSkew=-0.007961273",
+"t_total": 0.5,
+"offset_seconds": -0.926840515
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

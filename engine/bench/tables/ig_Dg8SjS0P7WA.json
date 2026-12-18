@@ -1,0 +1,105 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Dont Give up",
+"artist": "Burden Ghost",
+"shazam_id": "905182708",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/905182708?timeSkew=0.0002733469",
+"t_total": 0.5,
+"offset_seconds": 1.459395141
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Come Back",
+"artist": "TOLUWIN",
+"shazam_id": "679276226",
+"frequency_skew": 0.02925574779510498,
+"web_url": "https://www.shazam.com/track/679276226?timeSkew=0.029585958",
+"t_total": 0.5,
+"offset_seconds": 1.3119753410000001
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Questions (Speedup)",
+"artist": "Teddy Cash",
+"shazam_id": "678267777",
+"frequency_skew": 0.00231170654296875,
+"web_url": "https://www.shazam.com/track/678267777?timeSkew=-0.0031017065",
+"t_total": 0.5,
+"offset_seconds": 160.73403125
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Main Chala - Lofi Song (Slowed & Reverb)",
+"artist": "HYPE BROTHER'S & Jiojimi",
+"shazam_id": "708313836",
+"frequency_skew": -0.04621940851211548,
+"web_url": "https://www.shazam.com/track/708313836?timeSkew=-0.055327237",
+"t_total": 0.5,
+"offset_seconds": 1.495291381
+},
+"0.00|0.900": {
+"matched": true,
+"reason": "match",
+"title": "Main Chala - Lofi Song (Slowed & Reverb)",
+"artist": "HYPE BROTHER'S & Jiojimi",
+"shazam_id": "708313836",
+"frequency_skew": 0.009834527969360352,
+"web_url": "https://www.shazam.com/track/708313836?timeSkew=0.0013507605",
+"t_total": 0.5,
+"offset_seconds": 1.484483276
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "\u5c0f\u4eba\u7269",
+"artist": "Jack\u656c\u5091",
+"shazam_id": "815366140",
+"frequency_skew": 0.04998040199279785,
+"web_url": "https://www.shazam.com/track/815366140?timeSkew=0.053798556",
+"t_total": 0.5,
+"offset_seconds": 1.0894025870000001
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Questions (Speedup)",
+"artist": "Teddy Cash",
+"shazam_id": "678267777",
+"frequency_skew": -0.039827167987823486,
+"web_url": "https://www.shazam.com/track/678267777?timeSkew=-0.04624647",
+"t_total": 0.5,
+"offset_seconds": 160.745109375
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "Questions (Speedup)",
+"artist": "Teddy Cash",
+"shazam_id": "678267777",
+"frequency_skew": -0.014167070388793945,
+"web_url": "https://www.shazam.com/track/678267777?timeSkew=-0.020906568",
+"t_total": 0.5,
+"offset_seconds": 160.740921875
+}
+}

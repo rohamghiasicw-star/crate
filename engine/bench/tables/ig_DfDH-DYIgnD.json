@@ -1,0 +1,168 @@
+{
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Wonder",
+"artist": "Richard Filtter",
+"shazam_id": "846437006",
+"frequency_skew": -0.021040022373199463,
+"web_url": "https://www.shazam.com/track/846437006?timeSkew=-0.022965848",
+"t_total": 0.5,
+"offset_seconds": 123.7954375
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Wonder",
+"artist": "Richard Filtter",
+"shazam_id": "453537693",
+"frequency_skew": 0.0184251070022583,
+"web_url": "https://www.shazam.com/track/453537693?timeSkew=0.016307235",
+"t_total": 0.5,
+"offset_seconds": 123.784109375
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "814311247",
+"frequency_skew": -0.06621181964874268,
+"web_url": "https://www.shazam.com/track/814311247?timeSkew=-0.067819476",
+"t_total": 0.5,
+"offset_seconds": 64.93089843700001
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "814311247",
+"frequency_skew": -0.03154951333999634,
+"web_url": "https://www.shazam.com/track/814311247?timeSkew=-0.033297002",
+"t_total": 0.5,
+"offset_seconds": 64.92815234300001
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "814311247",
+"frequency_skew": -0.005502283573150635,
+"web_url": "https://www.shazam.com/track/814311247?timeSkew=-0.007493198",
+"t_total": 0.5,
+"offset_seconds": 64.93214843700001
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "814311247",
+"frequency_skew": 0.020628690719604492,
+"web_url": "https://www.shazam.com/track/814311247?timeSkew=0.01837182",
+"t_total": 0.5,
+"offset_seconds": 64.933210937
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "814311247",
+"frequency_skew": 0.03778862953186035,
+"web_url": "https://www.shazam.com/track/814311247?timeSkew=0.035846114",
+"t_total": 0.5,
+"offset_seconds": 64.9265
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "341750164",
+"frequency_skew": -0.020172297954559326,
+"web_url": "https://www.shazam.com/track/341750164?timeSkew=-0.021658659",
+"t_total": 0.5,
+"offset_seconds": 51.983539062000006
+},
+"0.00|1.500": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "341750164",
+"frequency_skew": 0.04989588260650635,
+"web_url": "https://www.shazam.com/track/341750164?timeSkew=0.04811251",
+"t_total": 0.5,
+"offset_seconds": 51.978
+},
+"8.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "814311247",
+"frequency_skew": -0.03158849477767944,
+"web_url": "https://www.shazam.com/track/814311247?timeSkew=-0.033548594",
+"t_total": 0.5,
+"offset_seconds": 71.838882812
+},
+"8.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"8.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "It Ain't Me",
+"artist": "Kygo & Selena Gomez",
+"shazam_id": "814311247",
+"frequency_skew": -0.005902767181396484,
+"web_url": "https://www.shazam.com/track/814311247?timeSkew=-0.0063418746",
+"t_total": 0.5,
+"offset_seconds": 71.835429687
+}
+}

@@ -1,0 +1,107 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Oak Avenue Blues",
+"artist": "Suckboomin",
+"shazam_id": "554430847",
+"frequency_skew": 0.026881933,
+"web_url": "https://www.shazam.com/track/554430847?timeSkew=0.025542736",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "'Die Herdplatte' - 100\u00b0 (2013 Remastered Version)",
+"artist": "Timo Maas & Gary D.",
+"shazam_id": "49160357",
+"frequency_skew": 0.010037899,
+"web_url": "https://www.shazam.com/track/49160357?timeSkew=0.008485794",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Be3teeny Leh | Red Bull Mazzika Salonat (feat. Red Bull Sika)",
+"artist": "Amr Mostafa, ZIAD ZAZA & Moataz Mady",
+"shazam_id": "850640645",
+"frequency_skew": -0.0056758523,
+"web_url": "https://www.shazam.com/track/850640645?timeSkew=-0.01918447",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Humpty Dumpty Jive",
+"artist": "Jumpin Jamz",
+"shazam_id": "800263463",
+"frequency_skew": -0.049734056,
+"web_url": "https://www.shazam.com/track/800263463?timeSkew=-0.053991735",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": true,
+"reason": "match",
+"title": "Dreaming in the Night (Instrumental Jamaica Mix)",
+"artist": "Boris Zhivago",
+"shazam_id": "331236929",
+"frequency_skew": 0.026251912,
+"web_url": "https://www.shazam.com/track/331236929?timeSkew=0.01745522",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": true,
+"reason": "match",
+"title": "Road to Nowhere",
+"artist": "Kaosklap",
+"shazam_id": "436912642",
+"frequency_skew": -0.00042951107,
+"web_url": "https://www.shazam.com/track/436912642?timeSkew=-0.04292071",
+"t_total": 0.5
+}
+}

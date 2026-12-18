@@ -1,0 +1,83 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "The End Of The World (From \u201cAvengers: Doomsday\u201d)",
+"artist": "SIENNA SPIRO",
+"shazam_id": "912718365",
+"frequency_skew": -0.00016111135482788086,
+"web_url": "https://www.shazam.com/track/912718365?timeSkew=0.00033342838",
+"t_total": 0.5,
+"offset_seconds": 110.211765625
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "The End Of The World (From \u201cAvengers: Doomsday\u201d)",
+"artist": "SIENNA SPIRO",
+"shazam_id": "912718365",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/912718365?timeSkew=-5.954504e-05",
+"t_total": 0.5,
+"offset_seconds": 104.214296875
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "The End Of The World (From \u201cAvengers: Doomsday\u201d)",
+"artist": "SIENNA SPIRO",
+"shazam_id": "912718365",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/912718365?timeSkew=-0.00037014484",
+"t_total": 0.5,
+"offset_seconds": 128.214210937
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "The End Of The World (From \u201cAvengers: Doomsday\u201d)",
+"artist": "SIENNA SPIRO",
+"shazam_id": "912718365",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/912718365?timeSkew=8.070469e-05",
+"t_total": 0.5,
+"offset_seconds": 122.212203125
+},
+"36.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "The End Of The World (From \u201cAvengers: Doomsday\u201d)",
+"artist": "SIENNA SPIRO",
+"shazam_id": "912718365",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/912718365?timeSkew=0.00022411346",
+"t_total": 0.5,
+"offset_seconds": 140.212390625
+},
+"42.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "The End Of The World (From \u201cAvengers: Doomsday\u201d)",
+"artist": "SIENNA SPIRO",
+"shazam_id": "912718365",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/912718365?timeSkew=0.0007747412",
+"t_total": 0.5,
+"offset_seconds": 146.214296875
+}
+}

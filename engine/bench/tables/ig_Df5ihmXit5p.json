@@ -1,0 +1,153 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Mungkin hari ini",
+"artist": "Felix Luna Pacheco",
+"shazam_id": "866408336",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/866408336?timeSkew=-1.1026859e-05",
+"t_total": 0.5,
+"offset_seconds": 120.02515625
+},
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Mungkin hari ini",
+"artist": "Felix Luna Pacheco",
+"shazam_id": "866408336",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/866408336?timeSkew=-2.8967857e-05",
+"t_total": 0.5,
+"offset_seconds": 126.025101562
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "We are Gonna Die Young",
+"artist": "Kulz",
+"shazam_id": "671721854",
+"frequency_skew": -0.0004601478576660156,
+"web_url": "https://www.shazam.com/track/671721854?timeSkew=-0.030126154",
+"t_total": 0.5,
+"offset_seconds": 68.9653125
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Die Young (Remix)",
+"artist": "fallakami",
+"shazam_id": "638365809",
+"frequency_skew": -0.0016096234321594238,
+"web_url": "https://www.shazam.com/track/638365809?timeSkew=-0.032983005",
+"t_total": 0.5,
+"offset_seconds": 2.368196044
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Mungkin hari ini",
+"artist": "Felix Luna Pacheco",
+"shazam_id": "866408336",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/866408336?timeSkew=0.0006902218",
+"t_total": 0.5,
+"offset_seconds": 132.01959375
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Levels",
+"artist": "Avicii",
+"shazam_id": "873485468",
+"frequency_skew": 0.02754390239715576,
+"web_url": "https://www.shazam.com/track/873485468?timeSkew=0.018027782",
+"t_total": 0.5,
+"offset_seconds": 5.557621093
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Die Young",
+"artist": "Kesha",
+"shazam_id": "878718597",
+"frequency_skew": -0.00989830493927002,
+"web_url": "https://www.shazam.com/track/878718597?timeSkew=-0.033078134",
+"t_total": 0.5,
+"offset_seconds": 98.799640625
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "\u6211\u6570\u52303\u5c31\u5f00\u70ae\u4e86\u554a(\u55e8\u66f2\uff09",
+"artist": "DJ\u5c0f\u8f9e & \u80e1\u4e49\u658c",
+"shazam_id": "510735489",
+"frequency_skew": 0.007803082466125488,
+"web_url": "https://www.shazam.com/track/510735489?timeSkew=-0.025705338",
+"t_total": 0.5,
+"offset_seconds": 61.349535155999995
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "Still Into You",
+"artist": "10SoSG",
+"shazam_id": "696555079",
+"frequency_skew": 0.023798584938049316,
+"web_url": "https://www.shazam.com/track/696555079?timeSkew=0.029082775",
+"t_total": 0.5,
+"offset_seconds": 157.466078125
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "verified twitter ragebaiter vs. delusional rapcaviar listener",
+"artist": "fakeob",
+"shazam_id": "902425139",
+"frequency_skew": -0.006663143634796143,
+"web_url": "https://www.shazam.com/track/902425139?timeSkew=-0.0029948354",
+"t_total": 0.5,
+"offset_seconds": -1.4222852780000002
+},
+"0.00|1.300": {
+"matched": true,
+"reason": "match",
+"title": "verified twitter ragebaiter vs. delusional rapcaviar listener",
+"artist": "fakeob",
+"shazam_id": "902425139",
+"frequency_skew": 0.03336179256439209,
+"web_url": "https://www.shazam.com/track/902425139?timeSkew=0.03740239",
+"t_total": 0.5,
+"offset_seconds": -1.433243408
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

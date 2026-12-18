@@ -1,0 +1,1408 @@
+{
+ "built": "2026-12-17",
+ "days": 14.0,
+ "clips": [
+  {
+   "id": "ig_DgTc3DmInob",
+   "url": "https://www.instagram.com/reel/DgTc3DmInob/",
+   "vote": "wrong",
+   "voted": "2026-12-04",
+   "live_crown": "nuts (slowed ~0.80x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgeYUDgxsKk",
+   "url": "https://www.instagram.com/reel/DgeYUDgxsKk/",
+   "vote": "wrong",
+   "voted": "2026-12-04",
+   "live_crown": "STRUCT (Tiktok Version) (the original, slowed ~0.80x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgQTKPKBtJ4",
+   "url": "https://www.instagram.com/reel/DgQTKPKBtJ4/",
+   "vote": "wrong",
+   "voted": "2026-12-04",
+   "live_crown": "JUST DANCE (HARDTEKK EXTREMELY SLOWED) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DggBeVqtnuu",
+   "url": "https://www.instagram.com/reel/DggBeVqtnuu/",
+   "vote": "right",
+   "voted": "2026-12-04",
+   "live_crown": "Life Is Real (slowed ~0.90x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Life Is Real",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgEN5TPBTUJ",
+   "url": "https://www.instagram.com/reel/DgEN5TPBTUJ/",
+   "vote": "wrong",
+   "voted": "2026-12-05",
+   "live_crown": "JUST DANCE (HARDTEKK EXTREMELY SLOWED) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "tt_ZSsWhSTDN",
+   "url": "https://vt.tiktok.com/ZSsWhSTDN/",
+   "vote": "right",
+   "voted": "2026-12-05",
+   "live_crown": "Saxophones Getting Louder (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Saxophones Getting Louder",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Df7QegyTUbe",
+   "url": "https://www.instagram.com/reel/Df7QegyTUbe/",
+   "vote": "wrong",
+   "voted": "2026-12-06",
+   "live_crown": "Yeah! (slowed ~0.84x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Dgq8HM0Rsiw",
+   "url": "https://www.instagram.com/reel/Dgq8HM0Rsiw/",
+   "vote": "wrong",
+   "voted": "2026-12-08",
+   "live_crown": "E.T. (sped up ~1.22x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgqpuH7S9WM",
+   "url": "https://www.instagram.com/reel/DgqpuH7S9WM/",
+   "vote": "right",
+   "voted": "2026-12-08",
+   "live_crown": "Iggy Azalea - Fancy (Bass Boosted + Distorted)(Slowed & Reverb)",
+   "live_crown_url": "https://www.youtube.com/watch?v=brCtipN_3Qs",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=brCtipN_3Qs"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Dgrxr4phkuH",
+   "url": "https://www.instagram.com/reel/Dgrxr4phkuH/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "Hot 'n' Cold (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DfXJacTIygO",
+   "url": "https://www.instagram.com/reel/DfXJacTIygO/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "Paparazzi (slowed ~0.70x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Df75cVISnh2",
+   "url": "https://www.instagram.com/reel/Df75cVISnh2/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "Don't Stop the Music (slowed ~0.90x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DfsEBXwBWaQ",
+   "url": "https://www.instagram.com/reel/DfsEBXwBWaQ/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "IMPULSIVE (Slowed + Reverbed) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Dd_-YMDu1v4",
+   "url": "https://www.instagram.com/reel/Dd_-YMDu1v4/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "International Love (slowed ~0.80x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DdZijQ6i_j6",
+   "url": "https://www.instagram.com/reel/DdZijQ6i_j6/",
+   "vote": "right",
+   "voted": "2026-12-09",
+   "live_crown": "White Walls (feat. Hollis & ScHoolboy Q) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "White Walls (feat. Hollis & ScHoolboy Q)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgrN5i0R4e7",
+   "url": "https://www.instagram.com/reel/DgrN5i0R4e7/",
+   "vote": "pick",
+   "voted": "2026-12-09",
+   "live_crown": "FOCUS II (Slowed) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/arvion-479553130/beyond-the-years-4"
+    ],
+    "how": "the voter picked this upload"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgtEYiUoLEp",
+   "url": "https://www.instagram.com/reel/DgtEYiUoLEp/",
+   "vote": "right",
+   "voted": "2026-12-09",
+   "live_crown": "Two Different Worlds (Ultra Slowed) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Two Different Worlds (Ultra Slowed)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DewW-59tQD9",
+   "url": "https://www.instagram.com/reel/DewW-59tQD9/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "HIGHEST IN THE ROOM (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgtiueRxjzt",
+   "url": "https://www.instagram.com/reel/DgtiueRxjzt/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "Break the Rules (slowed ~0.81x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgtpyacpOlR",
+   "url": "https://www.instagram.com/reel/DgtpyacpOlR/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "LV Sandals x House Of Balloons",
+   "live_crown_url": "https://soundcloud.com/1-400169436/lv-sandals-x-house-of-balloons",
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgttsMUBz04",
+   "url": "https://www.instagram.com/reel/DgttsMUBz04/",
+   "vote": "right",
+   "voted": "2026-12-09",
+   "live_crown": "Txkumoon - Moonlight Jersey club REMIX version (Slowed + Reverb)",
+   "live_crown_url": "https://soundcloud.com/sollm99/txkumoon-moonlight-remix",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/sollm99/txkumoon-moonlight-remix"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Dd1ukvoqw_H",
+   "url": "https://www.instagram.com/reel/Dd1ukvoqw_H/",
+   "vote": "pick",
+   "voted": "2026-12-09",
+   "live_crown": "\"Misery\" Sped Bass Boosted Tiktok Version",
+   "live_crown_url": "https://soundcloud.com/syfronic/misery-sped-bass-boosted",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/severedrecords1/pupsies-misery-sped-up"
+    ],
+    "how": "the voter picked this upload"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgtmzTUtOrX",
+   "url": "https://www.instagram.com/reel/DgtmzTUtOrX/",
+   "vote": "right",
+   "voted": "2026-12-09",
+   "live_crown": "Pocketful of Sunshine (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Pocketful of Sunshine",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DeNnAkcs2_Y",
+   "url": "https://www.instagram.com/reel/DeNnAkcs2_Y/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "Ransom (Remix) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgtBuvmhblY",
+   "url": "https://www.instagram.com/reel/DgtBuvmhblY/",
+   "vote": "right",
+   "voted": "2026-12-09",
+   "live_crown": "I Want You To Know (feat. Selena Gomez)",
+   "live_crown_url": "https://soundcloud.com/zedd/i-want-you-to-know",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/zedd/i-want-you-to-know"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgvkZGeSJtI",
+   "url": "https://www.instagram.com/reel/DgvkZGeSJtI/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "Roses (slowed ~0.93x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgoR2cvhN52",
+   "url": "https://www.instagram.com/reel/DgoR2cvhN52/",
+   "vote": "wrong",
+   "voted": "2026-12-09",
+   "live_crown": "Just Dance (Hardstyle Slowed) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "unknown: no verified upload yet"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Dgt_4yINZ5f",
+   "url": "https://www.instagram.com/reel/Dgt_4yINZ5f/",
+   "vote": "right",
+   "voted": "2026-12-10",
+   "live_crown": "UdieNnx - AKAI (Super Slowed + Reverb)",
+   "live_crown_url": "https://www.youtube.com/watch?v=Y9PFExaF1xY",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=Y9PFExaF1xY"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgwDQglNIR1",
+   "url": "https://www.instagram.com/reel/DgwDQglNIR1/",
+   "vote": "right",
+   "voted": "2026-12-10",
+   "live_crown": "vexsyn, syxxsec - AINSI BAS LA VIDA HARDTEKK (Super Slowed Best )",
+   "live_crown_url": "https://soundcloud.com/mirko-zhou-439219227/vexsyn-syxxsec-ainsi-bas-la",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/mirko-zhou-439219227/vexsyn-syxxsec-ainsi-bas-la"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DeXagCbtScT",
+   "url": "https://www.instagram.com/reel/DeXagCbtScT/",
+   "vote": "right",
+   "voted": "2026-12-10",
+   "live_crown": "As It Was (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "As It Was",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DeCgir-uU1i",
+   "url": "https://www.instagram.com/reel/DeCgir-uU1i/",
+   "vote": "right",
+   "voted": "2026-12-10",
+   "live_crown": "Sailor Song (slowed ~0.87x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Sailor Song",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_Dgp5arhRssS",
+   "url": "https://www.instagram.com/reel/Dgp5arhRssS/",
+   "vote": "right",
+   "voted": "2026-12-10",
+   "live_crown": "SLOWED (sped up ~1.12x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "SLOWED",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": false
+  },
+  {
+   "id": "ig_DgxKLPYRpaM",
+   "url": "https://www.instagram.com/reel/DgxKLPYRpaM/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "STRUCT (Tiktok Version) (slowed ~0.71x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found: every \"STRUCT (Tiktok Version)\" upload reads 0.803x (fp 0.86), so the clip is a further-slowed TikTok version; 0.71x vs the original STRUCT is consistent (0.80 x 0.89)",
+    "why_missed": "no upload at the clip speed exists in SC search"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dgv_1NvxTwC",
+   "url": "https://www.instagram.com/reel/Dgv_1NvxTwC/",
+   "vote": "right",
+   "voted": "2026-12-11",
+   "live_crown": "Levels x Good Time (Slowed)",
+   "live_crown_url": "https://soundcloud.com/user-150154928/levels-x-good-time-slowed",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/user-150154928/levels-x-good-time-slowed"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgoRj7poKPc",
+   "url": "https://www.instagram.com/reel/DgoRj7poKPc/",
+   "vote": "pick",
+   "voted": "2026-12-11",
+   "live_crown": "'Die Herdplatte' - 100° (2013 Remastered Version) (slowed ~0.93x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=rQHz0kvndDI"
+    ],
+    "how": "the voter picked this upload",
+    "why_missed": "in pool, refused by the tempo gate; closest card needs the song words \"Die Herdplatte\" in the title"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dgmh3vPoFEE",
+   "url": "https://www.instagram.com/reel/Dgmh3vPoFEE/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "Cinnamon Girl (slowed ~0.84x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DghbxJSsogc",
+   "url": "https://www.instagram.com/reel/DghbxJSsogc/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "Looking Back (Slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/purestsnow/im-never-looking-back"
+    ],
+    "how": "verified by the live correction of 2026-12-13 (at 11 s core 1.000 fp 0.838)",
+    "why_missed": "match sits past the 20 s head; live correction added after the vote"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgxgDx4s7pi",
+   "url": "https://www.instagram.com/reel/DgxgDx4s7pi/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "STRUCT (Slowed) (slowed ~0.88x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/user-491180053/udiennx-struct-tiktok-version"
+    ],
+    "how": "verified: core 1.000, best section fp 0.857 at 8 s, speed 1.000, reversed fp 0.560",
+    "why_missed": "downloaded, refused by the tilt gate (17.1 dB: clip thinner than the upload)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DfWYrT1TQUo",
+   "url": "https://www.instagram.com/reel/DfWYrT1TQUo/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "Always can be thinner, look better (Patrick Bateman) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgxpYCrtPI5",
+   "url": "https://www.instagram.com/reel/DgxpYCrtPI5/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "STRUCT (Tiktok Version) (slowed ~0.71x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found: same as DgxKLPYRpaM (TikTok version at 0.803x, fp 0.864)",
+    "why_missed": "no upload at the clip speed"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dgq1Bg4yh8A",
+   "url": "https://www.instagram.com/reel/Dgq1Bg4yh8A/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "hot girl bummer (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgwWYWLA1Wz",
+   "url": "https://www.instagram.com/reel/DgwWYWLA1Wz/",
+   "vote": "right",
+   "voted": "2026-12-11",
+   "live_crown": "onimanxd - Struggle - Slowed",
+   "live_crown_url": "https://soundcloud.com/bylxmroagvf5/onimanxd-struggle-slowed-2",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/bylxmroagvf5/onimanxd-struggle-slowed-2"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg0R5Haz8av",
+   "url": "https://www.instagram.com/reel/Dg0R5Haz8av/",
+   "vote": "wrong",
+   "voted": "2026-12-11",
+   "live_crown": "STRUCT (Slowed) (slowed ~0.88x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/user-491180053/udiennx-struct-tiktok-version"
+    ],
+    "how": "verified: best fp 0.900 at 9 s, speed 1.000, reversed fp 0.556",
+    "why_missed": "never searched/downloaded (named \"Good Time\" first, then STRUCT (Slowed) via posted_wins; pool held other STRUCT edits)"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSGjvcKuv",
+   "url": "https://vt.tiktok.com/ZSGjvcKuv/",
+   "vote": "wrong",
+   "voted": "2026-12-12",
+   "live_crown": "Never Be Like You (feat. Kai) (slowed ~0.80x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgyGYWtN4F0",
+   "url": "https://www.instagram.com/reel/DgyGYWtN4F0/",
+   "vote": "pick",
+   "voted": "2026-12-12",
+   "live_crown": "Airplanes (Screwed and Chopped) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=Nmg--iomY6A"
+    ],
+    "how": "the voter picked this upload",
+    "why_missed": "in pool, below the fp floor on its head"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Df5ihmXit5p",
+   "url": "https://www.instagram.com/reel/Df5ihmXit5p/",
+   "vote": "right",
+   "voted": "2026-12-12",
+   "live_crown": "Die Young x Levels (Tiktok Remix)",
+   "live_crown_url": "https://www.youtube.com/watch?v=MbeQ507rSvA",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=MbeQ507rSvA"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgxtcortenY",
+   "url": "https://www.instagram.com/reel/DgxtcortenY/",
+   "vote": "right",
+   "voted": "2026-12-12",
+   "live_crown": "Got Dat (from GTAVI: The Album) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Got Dat (from GTAVI: The Album)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgWwPEAI2Xq",
+   "url": "https://www.instagram.com/reel/DgWwPEAI2Xq/",
+   "vote": "wrong",
+   "voted": "2026-12-12",
+   "live_crown": "STRUCT (Slowed) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/user-491180053/udiennx-struct-tiktok-version"
+    ],
+    "how": "probable: best fp 0.717 at 15 s, speed 1.000, reversed fp 0.619 (gap 0.098); sargon \"Slowed + Reverb Intro omitted\" reads fp 0.913 but at 0.918x",
+    "why_missed": "never downloaded on live"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Df4QHQrA1t1",
+   "url": "https://www.instagram.com/reel/Df4QHQrA1t1/",
+   "vote": "pick",
+   "voted": "2026-12-12",
+   "live_crown": "nilxro - UNDERJUMP ( Slowed + Anabolic Version)",
+   "live_crown_url": "https://soundcloud.com/badea-gabriele-sorin/nilxro-underjump-slowed",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/user-970054469-430152085/nilxpro-underjump-slowed"
+    ],
+    "how": "the voter picked this upload",
+    "why_missed": "ranked second: core 0.879 vs 1.000, raw fp 0.648 vs 0.664"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_De3sCG3IZ9p",
+   "url": "https://www.instagram.com/reel/De3sCG3IZ9p/",
+   "vote": "right",
+   "voted": "2026-12-12",
+   "live_crown": "White Walls (feat. Hollis & ScHoolboy Q) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "White Walls (feat. Hollis & ScHoolboy Q)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DdYJNdghF15",
+   "url": "https://www.instagram.com/reel/DdYJNdghF15/",
+   "vote": "right",
+   "voted": "2026-12-12",
+   "live_crown": "Omens - EsDeeKid - slowed + reverb + bass",
+   "live_crown_url": "https://soundcloud.com/user-450513715/omens-esdeekid-slowed-reverb",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/user-450513715/omens-esdeekid-slowed-reverb"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgzZKQmIsbq",
+   "url": "https://www.instagram.com/reel/DgzZKQmIsbq/",
+   "vote": "wrong",
+   "voted": "2026-12-12",
+   "live_crown": "Thunder (slowed ~0.94x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dfkph2LzCXk",
+   "url": "https://www.instagram.com/reel/Dfkph2LzCXk/",
+   "vote": "wrong",
+   "voted": "2026-12-12",
+   "live_crown": "Yeah! (slowed ~0.70x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found; SPEED LABEL WRONG: 4 Deezer + 3 Apple previews of the official master all read 0.842-0.844x (fp 0.80, reversed 0.64, confirm_ref True, consensus 18 win / 6 ref, spread 0.002); live said 0.70x",
+    "why_missed": "all 9 YouTube edits failed to download on live; label measured off reference heads"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg0QfLHCOHk",
+   "url": "https://www.instagram.com/reel/Dg0QfLHCOHk/",
+   "vote": "wrong",
+   "voted": "2026-12-12",
+   "live_crown": "Love Sosa (slowed ~0.91x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgspvoFKhDQ",
+   "url": "https://www.instagram.com/reel/DgspvoFKhDQ/",
+   "vote": "right",
+   "voted": "2026-12-12",
+   "live_crown": "Animals (slowed + Reverb) - Maroon 5",
+   "live_crown_url": "https://soundcloud.com/user-347083200/animals-slowed-reverb-maroon-5",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/user-347083200/animals-slowed-reverb-maroon-5"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSGhu6dJN",
+   "url": "https://vt.tiktok.com/ZSGhu6dJN/",
+   "vote": "right",
+   "voted": "2026-12-13",
+   "live_crown": "Don't Let Me Down (feat. Daya) (slowed ~0.87x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Don't Let Me Down (feat. Daya)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSGhufPgK",
+   "url": "https://vt.tiktok.com/ZSGhufPgK/",
+   "vote": "right",
+   "voted": "2026-12-13",
+   "live_crown": "devil eyes (sped up) (sped up)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "devil eyes (sped up)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Df7_7vwixwB",
+   "url": "https://www.instagram.com/reel/Df7_7vwixwB/",
+   "vote": "wrong",
+   "voted": "2026-12-13",
+   "live_crown": "We Could Be Heroes X Levels (Best Part)",
+   "live_crown_url": "https://soundcloud.com/aurelia26452/we-could-be-heroes-x-levels",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/aurelia26452/we-could-be-heroes-x-levels-1"
+    ],
+    "how": "verified on the release: Deezer preview of aurelia \"We Could Be Heroes X Levels (Super Slowed)\" head core 1.000 fp 0.937 speed 1.000 (best 0.981, reversed 0.662); the SoundCloud copy serves only a 30 s snippet (dur 29.8 s) without the clip section (slide best fp 0.631)",
+    "why_missed": "in pool, scored on its 30 s snippet (head core 0.13); live crowned \"(Best Part)\" as source at 0.758x"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DgaeCM_NqEb",
+   "url": "https://www.instagram.com/reel/DgaeCM_NqEb/",
+   "vote": "wrong",
+   "voted": "2026-12-13",
+   "live_crown": "FRIENDS (Slowed & Reverb) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DfDH-DYIgnD",
+   "url": "https://www.instagram.com/reel/DfDH-DYIgnD/",
+   "vote": "wrong",
+   "voted": "2026-12-13",
+   "live_crown": "It Ain't Me (slowed ~0.70x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found; SPEED LABEL RIGHT: 2 Deezer previews of the official read 0.702x (fp 0.886-0.921, reversed 0.580-0.588)",
+    "why_missed": "only one 0.70x-ish upload (T3JAS flip) exists in the pool"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dgp3HJ6ohu-",
+   "url": "https://www.instagram.com/reel/Dgp3HJ6ohu-/",
+   "vote": "right",
+   "voted": "2026-12-15",
+   "live_crown": "The End Of The World (From “Avengers: Doomsday”) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "The End Of The World (From “Avengers: Doomsday”)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg8SjS0P7WA",
+   "url": "https://www.instagram.com/reel/Dg8SjS0P7WA/",
+   "vote": "right",
+   "voted": "2026-12-15",
+   "live_crown": "QUESTIONS - TEDDY CASH",
+   "live_crown_url": "https://www.youtube.com/watch?v=OvXZr1FLFAs",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=OvXZr1FLFAs"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DfXu3B2skGM",
+   "url": "https://www.instagram.com/reel/DfXu3B2skGM/",
+   "vote": "pick",
+   "voted": "2026-12-15",
+   "live_crown": "Melô de Maverick (Reggae Remix) (slowed ~0.90x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=TPU8hI9sb3k"
+    ],
+    "how": "the voter picked this upload",
+    "why_missed": "scored on the wrong 20 s"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg8BLWUyk0l",
+   "url": "https://www.instagram.com/reel/Dg8BLWUyk0l/",
+   "vote": "wrong",
+   "voted": "2026-12-16",
+   "live_crown": "MEGA THE MONSTER (slowed ~0.87x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found: 10 SoundCloud \"monster\" rows all fp <= 0.60; Deezer preview of DELEY \"MEGA THE MONSTER\" does not overlap the 13 s clip (fp 0.54)",
+    "why_missed": "hunt budget: wave 1 skipped past T, 0 of 344 found rows downloaded"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg96p0mIZM6",
+   "url": "https://www.instagram.com/reel/Dg96p0mIZM6/",
+   "vote": "right",
+   "voted": "2026-12-16",
+   "live_crown": "VUKEINE - SKORN (Ultra Slowed)",
+   "live_crown_url": "https://soundcloud.com/nobody_nbd/vukeine-skorn-ultra-slowed",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/nobody_nbd/vukeine-skorn-ultra-slowed"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DfzaWMwMZjk",
+   "url": "https://www.instagram.com/reel/DfzaWMwMZjk/",
+   "vote": "pick",
+   "voted": "2026-12-16",
+   "live_crown": "Noche de Luna (slowed ~0.91x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=gNDDUb39KlA"
+    ],
+    "how": "the voter picked this upload",
+    "why_missed": "scored on the head only, YouTube"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg9LLXAxDn4",
+   "url": "https://www.instagram.com/reel/Dg9LLXAxDn4/",
+   "vote": "right",
+   "voted": "2026-12-16",
+   "live_crown": "50 Cent - Just A Lil Bit (Wanuboi Remix)",
+   "live_crown_url": "https://soundcloud.com/wanu-boi/50-cent-just-a-lil-bit-nnb-flip",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/wanu-boi/50-cent-just-a-lil-bit-nnb-flip"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSGmDgGeP",
+   "url": "https://vt.tiktok.com/ZSGmDgGeP/",
+   "vote": "wrong",
+   "voted": "2026-12-16",
+   "live_crown": "nuts (feat. rainy bear) (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg_zoHIRRPn",
+   "url": "https://www.instagram.com/reel/Dg_zoHIRRPn/",
+   "vote": "wrong",
+   "voted": "2026-12-16",
+   "live_crown": "addiction (Slowed)",
+   "live_crown_url": "https://www.youtube.com/watch?v=Xj-28WoO914",
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg-cZILPvdb",
+   "url": "https://www.instagram.com/reel/Dg-cZILPvdb/",
+   "vote": "wrong",
+   "voted": "2026-12-16",
+   "live_crown": "Hans Kazan (Remix)",
+   "live_crown_url": "https://www.youtube.com/watch?v=6SvQqnP7LcI",
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dgn-LIRs6xf",
+   "url": "https://www.instagram.com/reel/Dgn-LIRs6xf/",
+   "vote": "right",
+   "voted": "2026-12-16",
+   "live_crown": "IMPULSIVE' By Thekidszn (Edit Audio)",
+   "live_crown_url": "https://soundcloud.com/fayfun/impulsive-by-thekidszn-edit",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/fayfun/impulsive-by-thekidszn-edit"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg8rHCuh2pN",
+   "url": "https://www.instagram.com/reel/Dg8rHCuh2pN/",
+   "vote": "wrong",
+   "voted": "2026-12-16",
+   "live_crown": "Glad You Came (sped up ~1.10x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DTqaw-uDxqE",
+   "url": "https://www.instagram.com/reel/DTqaw-uDxqE/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "All Y'All (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "All Y'All",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSGuMyt44",
+   "url": "https://vt.tiktok.com/ZSGuMyt44/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "seja diferente",
+   "live_crown_url": "https://www.youtube.com/watch?v=YkduvUOfETk",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=YkduvUOfETk"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DXbuDsIk_l2",
+   "url": "https://www.instagram.com/reel/DXbuDsIk_l2/",
+   "vote": "wrong",
+   "voted": "2026-12-17",
+   "live_crown": "Oliver Walker - Clay Pigeons",
+   "live_crown_url": "https://www.youtube.com/watch?v=NYsr1hgigRU",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/yandrypereira/michael-cera-clay-pigeons-blaze-foley-cover"
+    ],
+    "how": "verified: Apple preview of Michael Cera \"Clay Pigeons\" best fp 0.714 at 1.000 (clip window 10 s); live crown \"Oliver Walker - Clay Pigeons\" (YouTube NYsr1hgigRU, fp 0.700 at 1.000) reads as the same recording under another name; the correctly titled Michael Cera upload fp 0.696 at 1.000",
+    "why_missed": "naming: posted Michael Cera (5 windows, exact n=4 < POSTED_HOLD_N 5) lost to the sweep \"Boingy\"; the crown is a mislabeled copy, so the card named Oliver Walker"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZPFBkS53q",
+   "url": "https://www.tiktok.com/t/ZPFBkS53q/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "LONOWN, Asenssia - addiction (sped up version)",
+   "live_crown_url": "https://soundcloud.com/davis-tonyokwe-622907339/lonown-asenssia-addiction-sped",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/davis-tonyokwe-622907339/lonown-asenssia-addiction-sped"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZT542Bu92",
+   "url": "https://www.tiktok.com/t/ZT542Bu92/",
+   "vote": "wrong",
+   "voted": "2026-12-17",
+   "live_crown": "Diamonds in My Mouth (slowed ~0.84x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found: SoundCloud rows fp <= 0.63 (reversed 0.62), Sincere of LBP Deezer preview fp 0.60",
+    "why_missed": "hunt budget: wave 1 skipped past T, 0 of 311 found rows downloaded"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg4wu0aRdBw",
+   "url": "https://www.instagram.com/reel/Dg4wu0aRdBw/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "Ты и я (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Ты и я",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DdhRdUoKZxP",
+   "url": "https://www.instagram.com/reel/DdhRdUoKZxP/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "Gata Only (Slowed) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Gata Only (Slowed)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSG9b275Y",
+   "url": "https://vt.tiktok.com/ZSG9b275Y/",
+   "vote": "pick",
+   "voted": "2026-12-17",
+   "live_crown": "do I wanna know? • slowed + reverb • artic monkeys",
+   "live_crown_url": "https://soundcloud.com/moonlitdare/do-i-wanna-know-o-slowed",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/k-ng-f-re/do-i-wanna-know-best-part"
+    ],
+    "how": "the voter picked this upload",
+    "why_missed": "crown is at the clip speed, pick is 6% off"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSG9bgsoB",
+   "url": "https://vt.tiktok.com/ZSG9bgsoB/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "s3lf-d3struct1on (Slowed)",
+   "live_crown_url": "https://soundcloud.com/stzmecha/s3lf-d3struct1on-slowed",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/stzmecha/s3lf-d3struct1on-slowed"
+    ],
+    "how": "right vote on this crown"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSG9vnK8o",
+   "url": "https://vt.tiktok.com/ZSG9vnK8o/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "ON THE FLOOR X HARDTEKK (Ultra Slowed) (slowed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "ON THE FLOOR X HARDTEKK (Ultra Slowed)",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DfngXhMgspS",
+   "url": "https://www.instagram.com/reel/DfngXhMgspS/",
+   "vote": "wrong",
+   "voted": "2026-12-17",
+   "live_crown": "Firework (sped up ~1.23x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DhBZUlkgKzC",
+   "url": "https://www.instagram.com/reel/DhBZUlkgKzC/",
+   "vote": "wrong",
+   "voted": "2026-12-17",
+   "live_crown": "Janji - Heroes Tonight (feat. Johnning)[NCS Release]",
+   "live_crown_url": "https://soundcloud.com/nocopyrightsounds/janji-heroes-tonight-feat-johnningncs-release",
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found: Apple \"Janji & Johnning - Heroes Tonight (Slowed)\" preview fp 0.677 at 0.963x; the clip reads 8-10 dB more bass than every release; live pool \"[Bass Boosted]\" core 1.000 fp 0.804 at 0.900x (tempo refused)",
+    "why_missed": "no bass-boosted upload at the clip speed"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dfn9zIRyEh3",
+   "url": "https://www.instagram.com/reel/Dfn9zIRyEh3/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "Poster Boy (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "Poster Boy",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DhDiISKto3t",
+   "url": "https://www.instagram.com/reel/DhDiISKto3t/",
+   "vote": "wrong",
+   "voted": "2026-12-17",
+   "live_crown": "Killer (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZPFSW7qP5",
+   "url": "https://www.tiktok.com/t/ZPFSW7qP5/",
+   "vote": "pick",
+   "voted": "2026-12-17",
+   "live_crown": "onda andar - cachalot #2016 (slowed)",
+   "live_crown_url": "https://soundcloud.com/prttyav3boi/onda-andar-cachalot-2016",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/shimo-162561634/cachalot-2016-sped-up-glitchy"
+    ],
+    "how": "the voter picked this upload",
+    "why_missed": "crown is at the clip speed, pick is 25% off"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZPFS798od",
+   "url": "https://www.tiktok.com/t/ZPFS798od/",
+   "vote": "right",
+   "voted": "2026-12-17",
+   "live_crown": "help_urself (normal speed)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "song": "help_urself",
+    "crown_urls": [],
+    "how": "right vote on the song card (no crown)"
+   },
+   "table": true
+  },
+  {
+   "id": "tt_ZSGxkSQoB",
+   "url": "https://vt.tiktok.com/ZSGxkSQoB/",
+   "vote": "wrong",
+   "voted": "2026-12-17",
+   "live_crown": "FUNK DO UNTITLED(SUPER SLOWED)",
+   "live_crown_url": "https://soundcloud.com/denis-kulesh-63447405/funk-do-untitled-super-slowed",
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "verified, VOTE DISAGREES WITH AUDIO: Apple + Deezer previews of DJ XGD und DJ Madix \"FUNK DO UNTITLED(SUPER SLOWED)\" read speed 1.000 fp 0.759-0.764 (reversed 0.61-0.65); plain 0.892x, (SLOWED) 0.944x, (SPEED UP) 0.842x; Sigur Ros Untitled #9 fp 0.638. The live crown is a copy of that release (fp 0.80 at 1.000)",
+    "why_missed": "live crown matches the release the audio names; the vote may want the official release or another layer"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DhECVqINCMe",
+   "url": "https://www.instagram.com/reel/DhECVqINCMe/",
+   "vote": "wrong",
+   "voted": "2026-12-18",
+   "live_crown": "La Ciudad del Sol (slowed ~0.86x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": false,
+    "crown_urls": [],
+    "how": "not found (no ground-truth run reached an upload at fp >= 0.70)"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_Dg_l0atyrti",
+   "url": "https://www.instagram.com/reel/Dg_l0atyrti/",
+   "vote": "wrong",
+   "voted": "2026-12-18",
+   "live_crown": "Clarity! (slowed ~0.96x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=eSWQf3w9ITI"
+    ],
+    "how": "probable, not audio-verified: YouTube \"clarity!\" by \"b4rn - Topic\" (oEmbed) is the exact release Shazam named; YouTube is walled on the test box and the Mac; no SoundCloud row and no Apple/Deezer preview of it found",
+    "why_missed": "hunt cap killed all 14 wave-1 downloads in flight (this row among them), both scans"
+   },
+   "table": true
+  },
+  {
+   "id": "ig_DhBDMZoyB9R",
+   "url": "https://www.instagram.com/reel/DhBDMZoyB9R/",
+   "vote": "none",
+   "voted": null,
+   "live_crown": "Moonlight (Speed) (slowed ~0.82x)",
+   "live_crown_url": null,
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://soundcloud.com/tokumoon/moonlight-jerseyclub",
+     "https://soundcloud.com/phonkxz/moonlight-jerseyclub"
+    ],
+    "how": "acc-1217 ground truth (coordinator-flagged, unvoted): TXKUMOON own upload, head core 1.000 fp 0.777 speed 1.000",
+    "why_missed": "naming (tempo-titled copy took the name from 6 as-posted windows) + tilt gate (clip 15 dB thinner)"
+   },
+   "table": true
+  }
+ ],
+ "extra": [
+  "ig_DhBDMZoyB9R: not voted, flagged by the coordinator 2026-12-17"
+ ]
+}

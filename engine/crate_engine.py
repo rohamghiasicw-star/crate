@@ -649,6 +649,23 @@ try:
     POSTED_HOLD_N = max(3, int(os.environ.get("CRATE_POSTED_HOLD_N") or 5))
 except ValueError:
     POSTED_HOLD_N = 5
+# CRATE_POSTED_REUP (acc-1217, reel DhBDMZoyB9R). The as-posted read named TXKUMOON "Moonlight
+# #jerseyclub" on all 6 windows (0-54 s, |timeskew| <= 0.0008) but Shazam gave no track offset for
+# that entry, so POSTED_HOLD's exactness test (_posted_agree) had nothing to count, and the rival,
+# Ren's "Moonlight (Speed)", heard only at the 1.18/1.20/1.25 counter-speeds, named the clip
+# "slowed ~0.82x". A sped-up copy heard 0.82x slower is the original playing: TXKUMOON's own upload
+# (soundcloud.com/tokumoon/moonlight-jerseyclub) verifies on its first 20 s at speed 1.000, fp 0.777.
+# POSTED_HOLD skips every tempo-word rival on purpose (the re-upload case), so this is the one
+# re-upload shape it cannot see: the rival's own tempo word points one way and every rate it was
+# heard at undoes it (a "sped up"/"speed"/"nightcore" copy heard only at rates > 1, a "slowed"/
+# "daycore" copy only at rates < 1), the posted title carries no tempo word and holds every word of
+# the rival's song key, and POSTED_REUP_N+ as-posted windows name the posted track at |timeskew| <=
+# POSTED_EXACT_SKEW (no track offset needed). Then the as-posted song keeps the name. Live
+# 12-10..12-18: the only posted_rival rows with a tempo-word rival are this reel's 3 scans.
+POSTED_REUP = _speed_flag("CRATE_POSTED_REUP", True)
+POSTED_REUP_N = 5
+_REUP_UP = re.compile(r"\b(sped|speed|speed ?up|nightcore|faster)\b", re.I)
+_REUP_DOWN = re.compile(r"\b(slowed|slow|slowed ?down|daycore)\b", re.I)
 TEMPO_KEPT = _speed_flag("CRATE_TEMPO_KEPT", True)   # gated 2026-09-30: docfix/posted/POSTED.md, #17 x2 + reg x2 + no_match 44/45 ON vs OFF
 # CRATE_YT_WALL (K30 dontlike, 2026-09-30; live 16:43-17:10, default OFF again: see the flag line). YouTube bot-walls this Mac:
 # live /tmp/tlog.jsonl holds 643 failed YouTube candidate downloads against 5 good ones, the last
@@ -5341,6 +5358,50 @@ def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
             "rival_rates": len({round(float(h.get("rate", 1.0)), 3) for h in rival_hits})}
 
 
+def _posted_reup(posted_hit, raw, rival_hits):
+    """CRATE_POSTED_REUP (see the flag). `raw` = every as-posted window's hit carrying the posted
+    key, `rival_hits` = the hits the vote keyed to the rival. -> a dict for the tlog when the rival
+    is a tempo-titled copy of the posted song heard only at the rates that undo its own tempo word,
+    else None. Pure: no probes, no network."""
+    if not (POSTED_REUP and posted_hit and rival_hits) or _junk_id(posted_hit):
+        return None
+    pt = _ascii_fold(posted_hit.get("title") or "")
+    if _TEMPO_WORDS.search(pt) or _REUP_UP.search(pt) or _REUP_DOWN.search(pt):
+        return None
+    rt = _ascii_fold(rival_hits[0].get("title") or "")
+    up, down = bool(_REUP_UP.search(rt)), bool(_REUP_DOWN.search(rt))
+    if up == down:
+        return None                       # no direction in the rival's title, or both
+    try:
+        rates = [float(h.get("rate") or 1.0) for h in rival_hits]
+    except (TypeError, ValueError):
+        return None
+    if not rates or not all((r > 1.03) if up else (r < 0.97) for r in rates):
+        return None                       # heard as posted, or at a rate that does not undo it
+    sid = posted_hit.get("key")
+    n = 0
+    for h in raw or []:
+        try:
+            if not h or float(h.get("rate") or 1.0) != 1.0:
+                continue
+            if sid is not None and h.get("key") != sid:
+                continue
+            ts = h.get("timeskew")
+            if ts is None or abs(float(ts)) > POSTED_EXACT_SKEW:
+                continue
+        except (TypeError, ValueError):
+            continue
+        n += 1
+    if n < POSTED_REUP_N:
+        return None
+    rk = _REUP_DOWN.sub(" ", _REUP_UP.sub(" ", _TEMPO_WORDS.sub(" ", _vk(rt) or ""))).split()
+    pk = set((_vk(pt) or "").split())
+    if not rk or not all(w in pk for w in rk):
+        return None                       # not the same song: the vote decides
+    return {"n": n, "dir": "up" if up else "down",
+            "rates": sorted({round(r, 3) for r in rates})}
+
+
 def _norm_name(s):
     return re.sub(r"[^a-z0-9]", "", _ascii_fold(s or "").lower())
 
@@ -6513,6 +6574,18 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             # toward the name a real catalogue actually carries - the skill's step 4 -
             # and is deliberately ranked BELOW nrates so it cannot overrule the audio.
             return _vote_key(k, groups, hw)
+
+        def _reup_block(rival_hits):
+            # CRATE_POSTED_REUP: a tempo-titled copy of the posted song, heard only at the rates
+            # that undo its own tempo word, does not take the name from the as-posted read.
+            try:
+                _rp = _posted_reup(hits[0], _posted_raw, rival_hits)
+            except Exception:
+                _rp = None               # never fatal: the vote runs as before
+            if _rp:
+                tlog("posted_reup", 0.0, posted=(hits[0].get("title") or "")[:80],
+                     rival=((rival_hits or [{}])[0].get("title") or "")[:80], **_rp)
+            return bool(_rp)
         if groups:
             key_posted = _key(posted)
             # NEVER use max(groups, key=_key) to find a rival - on a tie it silently
@@ -6534,6 +6607,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 if _hold:
                     tlog("posted_hold", 0.0, posted=(hits[0].get("title") or "")[:80],
                          rival=((groups.get(best) or [{}])[0].get("title") or "")[:80], **_hold)
+                    best = posted
+                elif _reup_block(groups.get(best)):
                     best = posted
             if best != posted and _key(best) > key_posted:
                 win = dict(_consensus_id(groups[best], hints) or groups[best][0])
@@ -6569,7 +6644,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                     best = max(rivals, key=_key) if rivals else posted
                     tlog("tie_confirm", time.time() - _hc0,
                          broke=bool(_key(best) != key_posted))
-                if best != posted and _key(best) > key_posted:
+                if (best != posted and _key(best) > key_posted
+                        and not _reup_block(groups.get(best))):
                     win = dict(_consensus_id(groups[best], hints) or groups[best][0])
                     win["at"] = off0
                     rest = [h for h in hits
@@ -6594,7 +6670,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 # agreement can never credit (see the note in _vote_key)
                 pick = _consensus_id(clean or pool, hints, offset=False)
                 pk = _vk(pick.get("title"), groups) if pick else None
-                if pick and pk and pk != posted:
+                if pick and pk and pk != posted and not _reup_block(
+                        [h for h in (clean or pool) if _vk(h.get("title"), [pk]) == pk]):
                     win = dict(pick); win["at"] = off0
                     rest = [h for h in hits
                             if _vk(h.get("title"), groups) not in (posted, pk)]
@@ -12607,6 +12684,19 @@ HUNT_EXTEND = _speed_flag("CRATE_HUNT_EXTEND", True)
 HUNT_EXTEND_S = float(os.environ.get("CRATE_HUNT_EXTEND_S", 15.0))
 HUNT_EXTEND_MIN = 4
 HUNT_EXTEND_MARGIN = 10.0     # what ranking, gates and the null control take after the cap
+# CRATE_HUNT_W1 (acc-1217). Rule 1 and the cap were measured on hunts whose wave 1 ran. On 19 of
+# 304 live hunts 12-10..12-18 it never did: the fast lane's 12 rows (two queries, six YouTube cookie
+# downloads at 9-24 s each) and a 20-33 s broad search used up T, so wave 1 was skipped
+# (MEGA THE MONSTER Dg8BLWUyk0l, Diamonds In My Mouth ZT542Bu92: 0 of 311-344 found rows ever
+# downloaded), or the cap killed all 14 of its downloads in flight 10-15 s after they started
+# (Konnor's Clarity Dg_l0atyrti, twice: 14 of 14 abandoned). "No exact version" was then said
+# without one row of the main pool scored. Now wave 1 always gets one look: past T it may still
+# start, and the cap gives it HUNT_W1_S from where it stands while not one of its downloads has
+# landed. Once, never past the scan deadline (HUNT_EXTEND's `deadline`), only while no evidence and
+# before the cap has fired. Every other wave keeps rule 1. tlog `hunt_w1`.
+HUNT_W1 = _speed_flag("CRATE_HUNT_W1", True)
+HUNT_W1_S = float(os.environ.get("CRATE_HUNT_W1_S", 15.0))
+HUNT_W1_MIN = 8.0          # less than this left before the deadline: not worth a wave
 HUNT_EVID_CORE = 0.62      # = CORE_EDIT: "a real edit match, not a coincidence"
 HUNT_EVID_FP = 0.62        # raw fp strictly above: all 504 false matcher pairs read <= 0.613
 _HB_TLS = threading.local()
@@ -12676,9 +12766,30 @@ class _HuntBudget(object):
         self.abandoned = self.cancelled = self.dropped = 0
         self.fired_at = None
         self.procs = set()
+        self.w1_running = False           # HUNT_W1: wave 1 is downloading
+        self.w1_ext = None                # HUNT_W1: the one grant, for the log
 
     def elapsed(self):
         return self.clock() - self.t0
+
+    def _w1_grant(self, why):
+        """HUNT_W1. Caller holds `lock`. Move C (never T) so wave 1 has HUNT_W1_S
+        from now, never past the deadline. -> True when granted."""
+        if not HUNT_W1 or self.w1_ext is not None or self.evidence or self.dead:
+            return False
+        tried, failed = self.dl.get("dl_wave1", [0, 0])
+        if tried - failed > 0:
+            return False                  # a wave-1 row landed: the main pool was looked at
+        now = self.elapsed()
+        top = now + HUNT_W1_S
+        if self.deadline is not None:
+            top = min(top, self.deadline - self.t0)
+        if top - now < HUNT_W1_MIN:
+            return False
+        self.w1_ext = {"why": why, "at": round(now, 2), "T": round(self.T, 2), "C": round(self.C, 2),
+                       "to": round(max(self.C, top), 2)}
+        self.C = max(self.C, top)         # T stays: no other wave starts on this grant
+        return True
 
     def remaining(self):
         """None while the rule is off (evidence), else seconds left to the cap (>= 0)."""
@@ -12694,9 +12805,21 @@ class _HuntBudget(object):
             if not ok:
                 n[1] += 1
 
+    def w1_spare(self):
+        """HUNT_W1: the cap reached a running wave 1 that has not landed one download. -> True
+        when the cap moved (the batch keeps waiting), else False (the cap cuts, as before)."""
+        with self.lock:
+            if not self.w1_running or not self._w1_grant("cap_in_wave1"):
+                return False
+            _g = dict(self.w1_ext)
+        tlog("hunt_w1", 0.0, **_g)
+        return True
+
     def wave_done(self, wave):
         """HUNT_EXTEND: after wave 1, when half or more of its downloads failed, T and C move
         HUNT_EXTEND_S later (never past `deadline`). -> the extension in s, or None."""
+        if wave == "dl_wave1":
+            self.w1_running = False
         if not HUNT_EXTEND or self.extended is not None:
             return None
         with self.lock:
@@ -12737,6 +12860,19 @@ class _HuntBudget(object):
         if self.evidence:
             return True
         if not self.dead and self.elapsed() <= self.T:
+            if wave == "dl_wave1":
+                self.w1_running = True
+            return True
+        with self.lock:
+            if self.evidence:
+                return True
+            if wave == "dl_wave1" and self._w1_grant("late_start"):
+                self.w1_running = True
+                _g = dict(self.w1_ext)
+            else:
+                _g = None
+        if _g is not None:
+            tlog("hunt_w1", 0.0, **_g)
             return True
         with self.lock:
             if self.evidence:
@@ -12854,6 +12990,8 @@ class _HuntBudget(object):
             while pending:
                 done, pending = _cf_wait(pending, timeout=self.remaining())
                 if pending and self.remaining() is not None:
+                    if self.remaining() <= 0 and self.w1_spare():
+                        continue              # HUNT_W1: wave 1 keeps its one look
                     running = sum(1 for f in pending if f.running())
                     if self.abandon(what, running, len(pending) - running):
                         gone = True
@@ -12870,6 +13008,7 @@ class _HuntBudget(object):
 
     def summary(self):
         return {"at": self.fired_at, "T": self.T, "C": self.C, "extended": self.extended,
+                "w1": self.w1_ext,
                 "dl": {k: list(v) for k, v in self.dl.items()},
                 "cap": bool(self.cut), "waves_skipped": list(self.skipped),
                 "cut": list(self.cut), "inflight_abandoned": self.abandoned,

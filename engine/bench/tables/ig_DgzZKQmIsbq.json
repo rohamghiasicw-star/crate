@@ -1,0 +1,107 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "Thunder",
+"artist": "Swattrex, YOUNG AND BROKE & Lofi By Swattrex",
+"shazam_id": "646268369",
+"frequency_skew": 0.016485572,
+"web_url": "https://www.shazam.com/track/646268369?timeSkew=0.019242167",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "Thunder (Live) [Acoustic]",
+"artist": "Imagine Dragons",
+"shazam_id": "367998321",
+"frequency_skew": -0.0009661317,
+"web_url": "https://www.shazam.com/track/367998321?timeSkew=-0.02794373",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Thunder",
+"artist": "Imagine Dragons",
+"shazam_id": "351092982",
+"frequency_skew": -0.04035735,
+"web_url": "https://www.shazam.com/track/351092982?timeSkew=-0.03979361",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "Thunder",
+"artist": "Imagine Dragons",
+"shazam_id": "351092982",
+"frequency_skew": -0.00016111135,
+"web_url": "https://www.shazam.com/track/351092982?timeSkew=5.7935715e-05",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": true,
+"reason": "match",
+"title": "Thunder",
+"artist": "Imagine Dragons",
+"shazam_id": "351092982",
+"frequency_skew": 0.039671063,
+"web_url": "https://www.shazam.com/track/351092982?timeSkew=0.03992772",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": true,
+"reason": "match",
+"title": "Good Goodbye",
+"artist": "Dj Tendencia",
+"shazam_id": "555997360",
+"frequency_skew": 0.009305954,
+"web_url": "https://www.shazam.com/track/555997360?timeSkew=0.008665919",
+"t_total": 0.5
+}
+}

@@ -1,0 +1,138 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Clay Pigeons",
+"artist": "Michael Cera",
+"shazam_id": "148390179",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/148390179?timeSkew=-0.00015223026",
+"t_total": 0.5,
+"offset_seconds": 15.893262694999999
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Clay Pigeons",
+"artist": "Michael Cera",
+"shazam_id": "148390179",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/148390179?timeSkew=0.00017952919",
+"t_total": 0.5,
+"offset_seconds": 9.888625
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Boingy",
+"artist": "RTVIBES",
+"shazam_id": "865186682",
+"frequency_skew": 0.03216147422790527,
+"web_url": "https://www.shazam.com/track/865186682?timeSkew=0.032299757",
+"t_total": 0.5,
+"offset_seconds": -1.025773559
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Clay Pigeons",
+"artist": "Michael Cera",
+"shazam_id": "148390179",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/148390179?timeSkew=0.0003439188",
+"t_total": 0.5,
+"offset_seconds": 27.887730468
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Clay Pigeons",
+"artist": "Michael Cera",
+"shazam_id": "148390179",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/148390179?timeSkew=4.172325e-06",
+"t_total": 0.5,
+"offset_seconds": 21.890443359000002
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Clay Pigeons",
+"artist": "Michael Cera",
+"shazam_id": "148390179",
+"frequency_skew": -8.0525875e-05,
+"web_url": "https://www.shazam.com/track/148390179?timeSkew=0.00064229965",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "Boingy",
+"artist": "RTVIBES",
+"shazam_id": "865186682",
+"frequency_skew": -0.004660844802856445,
+"web_url": "https://www.shazam.com/track/865186682?timeSkew=-0.004471183",
+"t_total": 0.5,
+"offset_seconds": -1.024197753
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

@@ -1,0 +1,62 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "gelly (Live)",
+"artist": "Hvnblvd",
+"shazam_id": "885493504",
+"frequency_skew": 0.010851860046386719,
+"web_url": "https://www.shazam.com/track/885493504?timeSkew=0.00923872",
+"t_total": 0.5,
+"offset_seconds": 24.213648437
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Alma Oscura",
+"artist": "CAMEO ANTOINETTE KRIBBS",
+"shazam_id": "870144155",
+"frequency_skew": 0.06227266788482666,
+"web_url": "https://www.shazam.com/track/870144155?timeSkew=0.062962174",
+"t_total": 0.5,
+"offset_seconds": 143.483796875
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Tiktok Version)",
+"artist": "UdieNnx",
+"shazam_id": "817815076",
+"frequency_skew": -0.040092289447784424,
+"web_url": "https://www.shazam.com/track/817815076?timeSkew=-0.040223956",
+"t_total": 0.5,
+"offset_seconds": 7.334426757
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Shot",
+"artist": "Meechie Alexander",
+"shazam_id": "859322159",
+"frequency_skew": -0.06677573919296265,
+"web_url": "https://www.shazam.com/track/859322159?timeSkew=-0.066138566",
+"t_total": 0.5,
+"offset_seconds": 151.20071875
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "gelly (Live)",
+"artist": "Hvnblvd",
+"shazam_id": "885493504",
+"frequency_skew": 0.011449098587036133,
+"web_url": "https://www.shazam.com/track/885493504?timeSkew=0.012553453",
+"t_total": 0.5,
+"offset_seconds": 75.263617187
+}
+}

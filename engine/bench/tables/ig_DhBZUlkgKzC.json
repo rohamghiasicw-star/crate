@@ -1,0 +1,40 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Heroes Tonight (Slowed)",
+"artist": "Janji & Johnning",
+"shazam_id": "715658532",
+"frequency_skew": -0.039976298809051514,
+"web_url": "https://www.shazam.com/track/715658532?timeSkew=-0.04015714",
+"t_total": 0.5,
+"offset_seconds": 21.145458984
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Heroes Tonight",
+"artist": "Janji & Johnning",
+"shazam_id": "269512499",
+"frequency_skew": 0.007965445518493652,
+"web_url": "https://www.shazam.com/track/269512499?timeSkew=0.007703662",
+"t_total": 0.5,
+"offset_seconds": 19.720833984000002
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Dj Heroo x Tangkis dang Brekbeat",
+"artist": "RASSID 05",
+"shazam_id": "625297273",
+"frequency_skew": -0.04240900278091431,
+"web_url": "https://www.shazam.com/track/625297273?timeSkew=-0.04665351",
+"t_total": 0.5,
+"offset_seconds": 10.792810546
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}
