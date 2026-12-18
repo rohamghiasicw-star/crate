@@ -83,6 +83,12 @@ jobs:
           - id: round5e-cr
             name: 'Round 5e bad network (Chromium)'
             run: PW_BROWSER=chromium python -u engine/test_round5e.py
+          - id: xvote-wk
+            name: 'X counts at the tap, pick list once (WebKit)'
+            run: python -u engine/test_xvote1218.py --shots out/xvote --tag after
+          - id: xvote-cr
+            name: 'X counts at the tap, pick list once (Chromium)'
+            run: PW_BROWSER=chromium python -u engine/test_xvote1218.py
           - id: r5b-a11y-wk
             name: 'Round 5b accessibility and naming (WebKit)'
             run: python -u engine/test_round5b_a11y.py

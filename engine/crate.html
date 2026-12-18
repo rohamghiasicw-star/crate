@@ -879,6 +879,10 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
 .vpick.anim{animation:vpin .28s var(--ease) both}
 @keyframes vpin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 .vpick .vpl{display:flex;flex-direction:column}
+/* XVOTE 1218: the list's own label ("Which one was it?"), in the card's section-label voice, lined up with the
+   line's text and the rows' rank numbers (6 + 8 = 14 px, the row's own left padding) */
+.vpick .vph{margin:4px 8px 2px;font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);line-height:1.3}
 .vpick .vpr{width:100%;text-align:left;cursor:pointer}
 .vpick .vpr:active{background:var(--raise2)}
 .vpick .lvtag{background:var(--raise2);color:var(--muted)}
@@ -3482,6 +3486,7 @@ function draw(ts){var G=geom(),g=G.g,w=G.w,h=G.h,t=(ts||0)/1000; g.clearRect(0,0
   if(waveState!=='locked') raf=requestAnimationFrame(draw);}
 function setState(s){waveState=s;
   document.getElementById('app').setAttribute('data-state',s);
+  if(s!=='locked') VF_OPEN='';   // XVOTE 1218: leaving the card ends the visit, so its "Which one was it?" list never comes back
   // ROUND 9C (CHAOS-R9-01): a not-a-clip toast still on over the scan screen's tip goes with the scan to its card (clipNote)
   if(s==='locked'){var cn=document.getElementById('scannote'), ch=document.querySelector('#s-match .hd');
     if(cn&&ch&&cn.parentNode&&cn.parentNode.id==='tip'&&cn.classList.contains('on')){cn.textContent=clipShort(cn.textContent); ch.appendChild(cn);}}
@@ -5114,7 +5119,7 @@ function vfTrack(row,b,p){row._fbOut=(row._fbOut||0)+1; vfLine(row);
 function vfSend(row,b){return vfTrack(row,b,fbPost(b));}
 function vfLine(row){
   var q=document.getElementById('vfq'); if(!q||!row.contains(q)) return;
-  var rb=document.getElementById('vfretry'), asking=!!document.getElementById('vfpick');
+  var rb=document.getElementById('vfretry');
   if(row._fbBad&&row._fbBad.length){
     q.textContent=FB_FAIL;
     if(!rb){rb=document.createElement('button'); rb.type='button'; rb.id='vfretry'; rb.className='vfretry'; rb.textContent='Try again';
@@ -5123,7 +5128,6 @@ function vfLine(row){
       row.insertBefore(rb,document.getElementById('vfpick'));}
     return;}
   if(rb) rb.remove();
-  if(asking){q.textContent=VF_ASK; return;}
   if(row._fbOut>0){q.textContent='Sending…'; return;}
   if(row.classList.contains('done')) q.textContent=row.classList.contains('is-right')?VF_THX_OK:VF_THX_NO;}
 /* TRACKER 2026-09-29: true from the song being named until the exact edit lands, so a card
@@ -5165,7 +5169,12 @@ function huntTracker(){
    one tap each, plus "Not in the list". The tap goes to /feedback as kind "correction":
    verdict "pick" with pick_title + pick_url, or verdict "none". One correction per clip
    (addify-vfpicks), never asked after a check, and never in the way: it is inline, every
-   other control on the card keeps working, and an unanswered X asks again on a revisit.
+   other control on the card keeps working.
+   XVOTE 1218 (Roham, Fri 18 Dec 2026: "when someone clicks x, just take the x and count it, dont keep pestering
+   them ... the whole not in the list is a bonus"): the X is the vote. The line goes straight to its post-vote words
+   (vfLine: "Sending…", then "We’re on it", or "Couldn't send that." with Try again), and "Which one was it?" is the
+   list's own small label, never the line. The list opens once, on the X: a redraw of the same card on the same
+   visit keeps it (VF_OPEN), and Back, another screen or a relaunch never brings it back.
    Every X also parks the clip in addify-pending-fixes ({url, song, asked_at}), so when the
    fix lands the app can say so (vfFixCheck below). Parked on the X itself, not only after
    the "Which one" answer: the X alone reaches the fix queue, so skipping the question must
@@ -5176,6 +5185,7 @@ var VF_FIRST=6;   // choices shown before "Show N more": the pick plus five
 var VF_THX_OK='Thanks. Glad we nailed it.', VF_ASK='Which one was it?',
     VF_THX_NO='We’re on it. We’ll tell you when we find the version you heard.';
 var VF_PEND='addify-pending-fixes';
+var VF_OPEN='';   // XVOTE 1218: the clip whose "Which one was it?" list is open on this visit to its card (setState clears it)
 /* ---------- NO CROWN: THE SONG AT ITS MEASURED SPEED IS THE ANSWER (RF2 2026-09-30) ----------
    xfix2 REPORT item 9 and ledger T61: with no crown the card still headed an UPLOAD row "Our
    pick" in the crown's gradient with a "39% version match" chip (Boom Clap on the live cache:
@@ -5515,9 +5525,11 @@ function vfHead(u){
   return '';}
 function vfAsk(row,d,url,rows,anim){
   if(document.getElementById('vfpick')) return;
+  VF_OPEN=url;
   var pk=vfPick(d), heads=rows.map(function(c){return vfHead(c.url);});
   row.insertAdjacentHTML('beforeend',
-    '<div class="vpick'+(anim?' anim':'')+'" id="vfpick" role="group" aria-label="'+VF_ASK+'"><div class="vpl">'+
+    '<div class="vpick'+(anim?' anim':'')+'" id="vfpick" role="group" aria-labelledby="vfph">'+
+    '<div class="vph" id="vfph">'+VF_ASK+'</div><div class="vpl">'+
     rows.map(function(c,i){var src=(c.source||'').toLowerCase();
       return '<button type="button" class="trk vpr" data-i="'+i+'"'+(i>=VF_FIRST?' hidden':'')+'>'+
         '<span class="rkn">'+(i+1)+'</span>'+rowThumb(c)+
@@ -5529,7 +5541,7 @@ function vfAsk(row,d,url,rows,anim){
   row.classList.add('asking');
   // RF2: with no crown no upload was our pick. ROUND 4: no row is tagged "Our pick" any more; a row the card draws
   // under "The closest version we found" with no crown carries that heading, and the rest carry none.
-  var q=document.getElementById('vfq'); if(q) q.textContent=VF_ASK;
+  // XVOTE 1218: the line is not touched here; it keeps the vote's own words (vfLine)
   var box=document.getElementById('vfpick'), busy=false;
   box.addEventListener('click',function(e){
     var b=e.target.closest&&e.target.closest('button'); if(!b||busy||b.disabled) return;
@@ -5538,7 +5550,7 @@ function vfAsk(row,d,url,rows,anim){
       b.remove(); return;}
     var c=b.classList.contains('vpr')?rows[+b.getAttribute('data-i')]:null;
     if(!c&&b.id!=='vfnone') return;
-    busy=true;
+    busy=true; VF_OPEN='';
     var o={kind:'correction',url:url,verdict:c?'pick':'none',guess_song:d.base_song||'',
       guess_artist:d.base_artist||'',crown_title:(pk&&pk.title)||'',crown_url:(pk&&pk.url)||''};
     if(c){o.pick_title=c.title||''; o.pick_url=c.url||'';}
@@ -5566,7 +5578,9 @@ function vfWire(d){
     st.out.forEach(function(b){if(FB_FLY[b.id]) vfTrack(row,b,FB_FLY[b.id]); else (row._fbBad=row._fbBad||[]).push(b);});
     if(st.v==='wrong'){
       if(st.sent==='wrong') vfPendAdd(url,d.base_song||'');
-      if(!st.p){var rs0=vfRows(d); if(rs0.length) vfAsk(row,d,url,rs0,false);}}
+      // XVOTE 1218: no asking again on a revisit. Only a redraw of this same card, on the visit the X was tapped,
+      // keeps the list that was open (a late /versions answer or an upgrade rebuilds the card under the user).
+      if(!st.p&&VF_OPEN===url){var rs0=vfRows(d); if(rs0.length) vfAsk(row,d,url,rs0,false);}}
     vfLine(row);
     return;}
   var vote=function(v){
