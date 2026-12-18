@@ -846,13 +846,13 @@ def _vid_replayed(res):
 
 # ------------------------------------------------ ONE REEL, ONE BEST ANSWER (2026-12-10)
 # ig:Dgt_4yINZ5f (UdieNnx - AKAI super slowed) crowned SoundCloud arala1320 at figure 100
-# ("Matched - exact version") at 23:18 UTC 12-09, then crowned YouTube Y9PFExaF1xY at figure
+# ("Matched - exact version", now "Matched, exact version") at 23:18 UTC 12-09, then crowned YouTube Y9PFExaF1xY at figure
 # 90 ("closest version") for another user at 00:06 UTC 12-10. Both scans logged
 # vid_skip why=phone_named: the phone's ShazamKit named the song, so _vid_put and _cache_put
 # kept the answer out of every shared store and the second scan hunted from nothing (the
 # hunt races its downloads, so it landed on a weaker row). The deploy between them was not
 # what lost it: it was never saved.
-#   1. A PROVEN crown (_proven: the crown prints figure 100, the page's own "Matched - exact
+#   1. A PROVEN crown (_proven: the crown prints figure 100, the page's own "Matched, exact
 #      version", and VC.confirmed passes) goes in the video store (kind 'vid', survives
 #      deploys) even when a phone named the song, when the crowned upload's own title (fetched
 #      by the server, audio-verified against the clip by the server) names that song and its
@@ -901,7 +901,7 @@ _PROVEN_LINK_HOSTS = ("shazam.com", "apple.com")
 def _proven(res):
     """True for a proven exact crown: a found, confirmed answer whose crown prints figure 100
     (_row_figure: exact, never gated, never the source recording), the same flag the page's
-    "Matched - exact version" chip reads."""
+    "Matched, exact version" chip reads."""
     r = res or {}
     if r.get("result") != "found" or not r.get("base_song") or r.get("crown_is_source"):
         return False
@@ -9029,7 +9029,7 @@ def _phase2(ctx, on_cand=None):
             res["base_song"] = None
             res["base_artist"] = None
             res["speed"] = None
-            res["note"] = ("Couldn't confidently ID this one - Shazam matched a likely-wrong "
+            res["note"] = ("Couldn't confidently ID this one. Shazam matched a likely-wrong "
                            "cover, and nothing in the caption or comments named the real track.")
 
         # GRADED #36 (CRATE_LYRIC_NOCROWN, default "after" since 2026-09-30). The lane's own gate needs mashup

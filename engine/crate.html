@@ -3895,7 +3895,7 @@ function huntPctVT(t){ var h=pgHuntNow, x=t+'%';
   else x+=', searching for edits';
   return x; }
 /* WAVE 2026-09-30: THE FINISH, PART 1 (Konnor: "the wave fades out, the tile turns into the album art
-   (corner radius softens, tile scales up slightly), and the song title, artist and a 'Matched - exact
+   (corner radius softens, tile scales up slightly), and the song title, artist and a 'Matched, exact
    version' chip fade in below. It should feel like one continuous motion"; his table: radius 92 to
    about 62, scale up 8%, the text about 1.5 to 2.1 s after 100). A shared element: a copy of the tile
    (.wvm, on <body>) grows 8% in place while the wave, number and status fade and the cover crossfades
@@ -6136,12 +6136,12 @@ function renderResult(d,partial){
   if(!partial) badge=badge.replace(/^<span class="badge( orig)?">/, function(m){return m+IC.tick;});
   var _mparts=(d.sections&&d.sections.length>1)?d.sections:((d.songs&&d.songs.length>1)?d.songs:null);
   if(!hunting && _mparts) badge='<span class="badge mash">'+IC.layers+'Mashup · '+_mparts.length+' songs</span>';
-  /* WAVE 2026-09-30: Konnor's "Matched - exact version" chip, ONLY when the crown is one this page
+  /* WAVE 2026-09-30: Konnor's "Matched, exact version" chip (no dash as punctuation, Roham's rule: was "Matched - exact version"), ONLY when the crown is one this page
      itself calls exact (exExact: the crown's own figure reads Exact, the same flag the heading, the
      save line and the play label read). Every other result keeps the honest badge it had. */
   var _rsl=(!hunting && !partial)?rspLine(d):'';
   if(_rsl) badge='<span class="badge">'+IC.tick+esc(_rsl)+'</span>';
-  if(!hunting && !partial && exExact) badge='<div class="hchips"><span class="badge xchip">'+IC.tick+'Matched - exact version</span>'+badge+'</div>';
+  if(!hunting && !partial && exExact) badge='<div class="hchips"><span class="badge xchip">'+IC.tick+'Matched, exact version</span>'+badge+'</div>';
   /* ---------- PREVIEW ON THE COVER (layout spec item 7) ----------
      Two honesty guards, both of them real failure modes:
      1. WHAT IS PLAYING. The sleeve is the BASE song's cover while the thing this button
@@ -7323,7 +7323,7 @@ function dayOf(ts){if(!ts) return 'Earlier'; var d=new Date(ts), n=new Date();
    handler but with the song share bridge gets the same text through it. A plain browser
    keeps the download. */
 function exportFinds(){var a=loadCrate(); if(!a.length) return;
-  var txt=a.map(function(x){return (x.title||x.song)+' - '+(x.by||x.artist||'')+(x.url?'  '+x.url:'');}).join('\n');   // REVIEWER RUNS 2: the card's name
+  var txt=a.map(function(x){return (x.title||x.song)+' · '+(x.by||x.artist||'')+(x.url?'  '+x.url:'');}).join('\n');   // REVIEWER RUNS 2: the card's name
   var H=window.webkit&&window.webkit.messageHandlers, N=window.ADDIFY_NATIVE;
   try{
     if(H&&H.exportFinds){var r=H.exportFinds.postMessage({filename:'addify.txt', mimeType:'text/plain', text:txt});

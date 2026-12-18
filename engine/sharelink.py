@@ -185,7 +185,7 @@ def page(s):
     e = lambda x: html.escape(x or "", quote=True)
     title, by, link, art = s["title"], s["by"], s["link"], s["art"]
     tag = TAGS.get(s["kind"], TAGS["song"])
-    name = title + (" - " + by if by else "")
+    name = title + (" \u00b7 " + by if by else "")   # no dash as punctuation (Roham's rule)
     src, hgt = embed(link)
     svc = service(link)
     og_img = art or BASE + "/og.png?v=2"
@@ -212,7 +212,7 @@ def page(s):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>%(name)s - found with Addify</title>
+<title>%(name)s \u00b7 found with Addify</title>
 <meta name="description" content="%(tag)s, found with Addify.">
 <meta property="og:type" content="music.song">
 <meta property="og:site_name" content="Addify">
