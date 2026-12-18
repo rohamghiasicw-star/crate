@@ -7541,6 +7541,158 @@ def _fast_original_finish(ctx, d):
     return res
 
 
+# ------------------------------------------------ EARLY ORIGINAL (fastorig-1217, owner 17 Dec 2026)
+# "a lot of the scans people did were just normal songs, so the speed might be annoying for those
+# guys, but when we say we find exact edits that is our USP." When phase 1 shows strong evidence the
+# clip is the plain official recording (earlyorig.py: named at 1.0x in 3+ Shazam windows spanning
+# 4+ s, every skew under 0.6 %, offsets advancing 1 s per clip second, no edit word in the title,
+# credit, caption, comments or the creator's tags, no second song, no correction, and no bass boost
+# if the studio check has already landed), /base answers "Original version" with the official card
+# and links at once, and the edit hunt STILL RUNS (the page asks /edits/stream as today): an exact
+# edit it finds replaces the early answer on the card, its own answer is what gets saved.
+# The early answer is never cached anywhere: it rides only on this /base reply (a copy, never the
+# parked answer, never base_view), so no replay, URL / sound / video row or phone copy can carry it.
+# Not skipped, because 2 of 30 firing hunts live (11-18 Dec) crowned a 1.0x bass-boosted edit that
+# every phase-1 signal passed (Shazam ignores EQ by design): earlyorig.py's docstring has the data.
+# CRATE_EARLY_ORIGINAL=off (default): nothing runs. =measure: decide and log (early_orig at /base,
+# early_orig_check at the hunt's end: did the hunt agree), the reply is unchanged. =on: the reply
+# carries `early_original` too. CRATE_EARLY_ORIG_WAIT_S (default 2.0): only on a clip the rule already
+# fires on, how long /base may wait for a studio check (bass veto) or creator lookup (its tags) still
+# running; every other clip's /base never waits. 0 = only what has landed. In measure mode the
+# decision runs on its own thread, so /base never waits at all.
+import earlyorig as EOR
+EARLY_ORIGINAL = (os.environ.get("CRATE_EARLY_ORIGINAL") or "off").strip().lower()
+if EARLY_ORIGINAL not in ("on", "measure", "off"):
+    EARLY_ORIGINAL = "off"               # an unknown value never turns the early answer on
+EARLY_ORIG_WAIT_S = max(0.0, float(os.environ.get("CRATE_EARLY_ORIG_WAIT_S", "2.0") or 0))
+
+
+def _early_inputs(ctx, deadline=None):
+    """fastorig's inputs for a parked hunt, plus the studio check and the creator evidence when
+    they have landed (by `deadline`, a time.time(); None = only what has landed now). Reads ctx,
+    never pops from it: the hunt still collects the same futures. -> (x, pending) where pending
+    names what was still running when it was read."""
+    def left():
+        return 0.0 if deadline is None else max(0.0, deadline - time.time())
+    x = _orig_inputs(ctx)
+    pending = []
+    f = ctx.get("oref_fut")
+    if f is not None:
+        try:
+            x["ref"] = f.result(timeout=left()) or {}
+        except Exception:
+            x["ref"] = {"why": "pending" if not f.done() else "error"}
+            if not f.done():
+                pending.append("ref")
+    else:
+        x["ref"] = {"why": "none"}
+    ev = (ctx.get("res") or {}).get("creator")
+    ch = ctx.get("creator_h")
+    if not ev and ch is not None:
+        ev = _creator_peek(ch, left())
+        if ev is None and not ch[1].done():
+            pending.append("creator")
+            x["creator_pending"] = True          # unsure: the creator's own tags may say "edit"
+        elif ev is None and not (x.get("desc") or "").strip():
+            x["creator_failed"] = True
+    ev = ev or {}
+    x["desc"] = " ".join(t for t in (x.get("desc"), ev.get("caption"), ev.get("origin_desc")) if t)
+    x["owner_edit_tags"] = list(ev.get("origin_edit_tags") or []) + [
+        t for t in list(ev.get("caption_tags") or []) + list(ev.get("origin_tags") or [])
+        if isinstance(t, str) and FO.AUDIO_EDIT.search("#" + t)]
+    return x, pending
+
+
+def _early_decide(ctx, wait):
+    """Two reads. The first takes only what has landed; when it already fires but the studio
+    check (a bass veto) or the creator lookup (its tags) is still running, the second waits for
+    them, at most `wait` s in all, and decides on what it then has. A clip with any other veto
+    never waits. A creator lookup still running at the end stays a veto (creator_pending)."""
+    x, pending = _early_inputs(ctx)
+    x.pop("creator_pending", None)               # first read: judge the rest, wait below
+    d = EOR.decide(x)
+    waited = 0.0
+    if d["fire"] and pending and wait > 0:
+        t = time.time()
+        x, pending = _early_inputs(ctx, t + wait)
+        waited = round(time.time() - t, 2)
+        d = EOR.decide(x)
+    elif d["fire"] and "creator" in pending:
+        d = EOR.decide(dict(x, creator_pending=True))
+    d["waited"], d["pending"] = waited, pending
+    return d
+
+
+def _early_log(ctx, d, t0, card=None):
+    at = round(time.time() - (ctx.get("t0") or t0), 2)
+    ctx["early_orig"] = {"fire": d["fire"], "at": at, "mode": EARLY_ORIGINAL}
+    E.tlog("early_orig", time.time() - t0, url=ctx.get("key"), mode=EARLY_ORIGINAL,
+           fire=d["fire"], at=at, waited=d.get("waited"), pending=d.get("pending"),
+           vetoes=d["vetoes"][:10], signals=d["signals"], card=bool(card))
+    return at
+
+
+def _early_original(ctx, res):
+    """At the end of /base, for a clip whose hunt is parked. -> the `early_original` block for the
+    reply (mode on and the rule fired), else None. measure: the same decision on its own thread
+    (the reply never waits for it), logged as early_orig. Never fatal, never writes to `res` or
+    to any store."""
+    if EARLY_ORIGINAL == "off" or not ctx or not ctx.get("worth") or ctx.get("shadow"):
+        return None
+    t0 = time.time()
+
+    def _measure():
+        try:
+            _early_log(ctx, _early_decide(ctx, EARLY_ORIG_WAIT_S), t0)
+        except Exception as ex:
+            E.tlog("early_orig", time.time() - t0, url=ctx.get("key"), mode=EARLY_ORIGINAL,
+                   error=str(ex)[:160])
+    if EARLY_ORIGINAL == "measure":
+        try:
+            # this request's context (its scan tally: lost evidence is a veto), as _sse does
+            import contextvars as _cv
+            threading.Thread(target=_cv.copy_context().run, args=(_measure,), daemon=True,
+                             name="early-orig").start()
+        except Exception:
+            pass
+        return None
+    try:
+        d = _early_decide(ctx, EARLY_ORIG_WAIT_S)
+    except Exception as ex:
+        E.tlog("early_orig", time.time() - t0, url=ctx.get("key"), mode=EARLY_ORIGINAL,
+               error=str(ex)[:160])
+        return None
+    card = None
+    if d["fire"]:
+        try:
+            card = _ladder_original(res)          # step 3 of the ladder: the release, playable
+        except Exception:
+            card = None
+    at = _early_log(ctx, d, t0, card)
+    if not d["fire"]:
+        return None
+    return {"label": "Original version", "checking": True, "card": card,
+            "signals": d["signals"], "at": at}
+
+
+def _early_orig_check(ctx, full):
+    """The hunt's end, for a scan the early rule fired on: does the full answer agree with
+    "the original recording, no upload of an edit" (_fast_disagrees)? Logging only."""
+    eo = ctx.get("early_orig") or {}
+    if not eo.get("fire"):
+        return
+    try:
+        r = full or {}
+        why = _fast_disagrees(r)
+        ex = r.get("exact") or {}
+        E.tlog("early_orig_check", time.time() - (ctx.get("t0") or time.time()), url=ctx.get("key"),
+               mode=eo.get("mode"), agree=why is None, why=why, at=eo.get("at"),
+               result=r.get("result"), speed=r.get("speed"), crown=(ex.get("title") or "")[:80],
+               crown_url=(ex.get("url") or "")[:200], vspeed=ex.get("vspeed"), fp=ex.get("fp"))
+    except Exception:
+        pass
+
+
 def _phase2(ctx, on_cand=None):
     """EXPAND - the slow half. Now that the song has a name, go hunt every version of it
     on SoundCloud and YouTube and compare each against the clip's actual audio (same
@@ -8907,6 +9059,8 @@ def _p2(ctx, on_cand=None):
         _log_done(ctx.get("key"), ctx.get("t0") or time.time(), "error")
         raise
     _fast_measure_log(ctx, r)
+    if EARLY_ORIGINAL != "off":
+        _early_orig_check(ctx, r)          # EARLY ORIGINAL: did the hunt agree (log only)
     _song_preview_fill(r)
     return r
 
@@ -9287,6 +9441,10 @@ def identify_base(url):
     res, ctx = _p1(url, key, forced)   # APPLYALL 2026-09-29
     if ctx and ctx.get("worth"):
         SESSIONS[key] = ctx              # /edits will finish it and free the audio
+        # EARLY ORIGINAL (off by default): a copy of the reply carries it, the parked answer never
+        eo = _early_original(ctx, res) if EARLY_ORIGINAL != "off" else None
+        if eo is not None:
+            return dict(res, early_original=eo)
     elif ctx:
         _cache_put(key, res)             # nothing more to find - this IS the answer
         _sound_cache_put(ctx.get("src") or {}, res)
