@@ -9875,22 +9875,47 @@ PREFETCH_TTL = 60.0
 _PREFETCH = {}
 _PREFETCH_LOCK = threading.Lock()
 _PREFETCH_EX = None
+# CRATE_PREFETCH_WIDE (speed 2026-12-17, branch speed-1217). The prefetch pool was 12 threads for
+# a ~31-spec prefetch (16 hint + broad queries x SoundCloud / YouTube, plus the SC-first spec),
+# shared by every scan on the box, so specs went out in ~3 rounds. The hunt's own search_edits is
+# 32 wide (_search_width), but a spec it finds in _PREFETCH waits on that future even while the
+# future is still QUEUED behind other prefetches. Live 12-11..12-17: broad-search join wait median
+# 6.7 s (p90 11.9) on 292 hunts, ~8 s with every spec prefetched; prefetch start to search done
+# median 12.5 s. Now a prefetched spec that has not
+# STARTED when the hunt asks for it is cancelled and run on the asking thread at once (tlog
+# prefetch_handoff). Same spec, same search, same rows: only when it runs moves. Off = every ask
+# waits on its future, exactly as before. Live starts the hunt a median 1.5 s after the prefetch
+# (p90 5.9 s, 170 scans), so nearly every spec is still queued when the hunt asks: the hand-off is
+# the fix. The pool width stays 12 by default (CRATE_PREFETCH_WIDTH): on the Mac lab, whose phase 1
+# runs ~5 s past the prefetch, a 32-wide pool landed mason's sound page after phase 1 on 3 of 19
+# scans vs 1 of 19 at 12 (not significant, but phase-1 work, so it is not shipped on).
+PREFETCH_WIDE = _speed_flag("CRATE_PREFETCH_WIDE", True)
+try:
+    PREFETCH_WIDTH = max(1, min(64, int(os.environ.get("CRATE_PREFETCH_WIDTH") or 12)))
+except ValueError:
+    PREFETCH_WIDTH = 12
+
+
+def _prefetch_ex():
+    """The shared prefetch pool (caller holds _PREFETCH_LOCK)."""
+    global _PREFETCH_EX
+    if _PREFETCH_EX is None:
+        _PREFETCH_EX = ThreadPoolExecutor(max_workers=PREFETCH_WIDTH, thread_name_prefix="prefetch")
+    return _PREFETCH_EX
 
 
 def prefetch_search(queries, per):
     """Start search_edits(queries, per)'s specs now. -> how many were started."""
-    global _PREFETCH_EX
     if not SPEED_PREFETCH or not queries:
         return 0
     now, n = time.time(), 0
     with _PREFETCH_LOCK:
-        if _PREFETCH_EX is None:
-            _PREFETCH_EX = ThreadPoolExecutor(max_workers=12, thread_name_prefix="prefetch")
+        _pex = _prefetch_ex()
         for k in [k for k, (t, _f) in _PREFETCH.items() if now - t > PREFETCH_TTL]:
             _PREFETCH.pop(k, None)
         for sp in _edit_specs(queries, per):
             if sp not in _PREFETCH:
-                _PREFETCH[sp] = (now, _PREFETCH_EX.submit(_run_search_raw, sp))
+                _PREFETCH[sp] = (now, _pex.submit(_run_search_raw, sp))
                 n += 1
     return n
 
@@ -9898,16 +9923,14 @@ def prefetch_search(queries, per):
 def prefetch_specs(specs):
     """SPEEDMAX: prefetch_search for explicit (prefix, source, query) specs. Same cache,
     same TTL, same consumer (_run_search). -> how many were started."""
-    global _PREFETCH_EX
     if not SPEED_PREFETCH or not specs:
         return 0
     now, n = time.time(), 0
     with _PREFETCH_LOCK:
-        if _PREFETCH_EX is None:
-            _PREFETCH_EX = ThreadPoolExecutor(max_workers=12, thread_name_prefix="prefetch")
+        _pex = _prefetch_ex()
         for sp in specs:
             if sp not in _PREFETCH:
-                _PREFETCH[sp] = (now, _PREFETCH_EX.submit(_run_search_raw, sp))
+                _PREFETCH[sp] = (now, _pex.submit(_run_search_raw, sp))
                 n += 1
     return n
 
@@ -9956,6 +9979,10 @@ def _run_search(spec):
         with _PREFETCH_LOCK:
             got = _PREFETCH.pop(spec, None)
         if got is not None and time.time() - got[0] <= PREFETCH_TTL:
+            if PREFETCH_WIDE and got[1].cancel():
+                # CRATE_PREFETCH_WIDE: still queued behind other prefetches; run it here, now
+                tlog("prefetch_handoff", time.time() - got[0], q=spec[2][:60], src=spec[1])
+                return _run_search_raw(spec)
             try:
                 rows = got[1].result(timeout=25)
                 tlog("prefetch_hit", time.time() - got[0], q=spec[2][:60], src=spec[1])
@@ -10685,6 +10712,35 @@ SC_HLS_PRESET = "aac_160k"
 # hls_aac_96k there, so this helper takes it too when 160k is absent (the section reader already
 # does, CRATE_SC_HLS_SECTION). Off: aac_160k only, as before.
 SC_HLS_96K = _speed_flag("CRATE_SC_HLS_96K", True)
+# CRATE_SC_DRM_FAST (speed 2026-12-17, branch speed-1217). Live 12-14..12-18: 226 main-wave SoundCloud
+# rows failed (median 2.96 s each); 60 of 60 re-read from the Mac were policy MONETIZE uploads whose every
+# transcoding is cbc/ctr-encrypted HLS (DRM), and dl_clip's yt-dlp fallback can only fail on them (60/60
+# failed through the full dl_clip on the Mac too). Such a row now fails the moment the resolve shows it,
+# without starting the yt-dlp subprocess: the same empty row, minus the Python start, extraction and wait.
+# Off: the fallback runs as before.
+SC_DRM_FAST = _speed_flag("CRATE_SC_DRM_FAST", True)
+# CRATE_SC_HLS_PATIENT (same branch). The direct read got min(6, timeout) s; past that it threw the read
+# away and dl_clip started the yt-dlp subprocess, which fetches the same HLS rendition (PCM identical, see
+# SC_HLS_DIRECT) with a Python start and two ffmpeg runs more. Live 12-14..12-18 main-wave SoundCloud
+# downloads are bimodal: 1,975 of 2,213 landed in 0-6 s, 228 in 8.5-16.5 s (the fallback); 40 of 40 of
+# those re-read from the Mac landed on the direct path in a median 1.2 s, so the box was slow, not the
+# upload. A SoundCloud read now gets SC_HLS_BUDGET_S (12) before the fallback; anything else is unchanged.
+SC_HLS_PATIENT = _speed_flag("CRATE_SC_HLS_PATIENT", True)
+try:
+    SC_HLS_BUDGET_S = max(6.0, float(os.environ.get("CRATE_SC_HLS_BUDGET_S") or 12.0))
+except ValueError:
+    SC_HLS_BUDGET_S = 12.0
+
+
+class _ScDrm(RuntimeError):
+    """CRATE_SC_DRM_FAST: every transcoding of the upload is encrypted HLS; no route can read it."""
+
+
+def _sc_drm_only(transcodings):
+    """True when no transcoding is plain progressive / hls and at least one is encrypted."""
+    protos = [str((t.get("format") or {}).get("protocol") or "") for t in (transcodings or [])]
+    return (bool(protos) and not any(p in ("progressive", "hls") for p in protos)
+            and any("encrypted" in p for p in protos))
 
 
 def _sc_head_pick(transcodings):
@@ -10709,6 +10765,8 @@ def _sc_hls_to_wav(e, dst, seconds, budget, t0):
     j, cid = e.j, e.cid
     _hp = _sc_head_pick((j.get("media") or {}).get("transcodings"))
     if _hp is None:
+        if SC_DRM_FAST and _sc_drm_only((j.get("media") or {}).get("transcodings")):
+            raise _ScDrm("encrypted hls only")
         raise RuntimeError("no %s hls" % SC_HLS_PRESET)
     pick = [_hp]
     q = "?client_id=" + cid
@@ -10814,6 +10872,8 @@ def _sc_hls_section(e, dst, start, seconds, budget, t0, mono=True, rate=None):
         if pick:
             break
     if pick is None:
+        if SC_DRM_FAST and _sc_drm_only((j.get("media") or {}).get("transcodings")):
+            raise _ScDrm("encrypted hls only")
         raise RuntimeError("no aac hls")
     dur = float(j.get("duration") or 0) / 1000.0
     if dur and not pick.get("snipped") and start + 8 > dur:
@@ -11002,18 +11062,24 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
         # YT DEAD SKIP: today's route is dead, and a reserved row already had its cookie try just
         # above; an unreserved one could only fail and then be refused a cookie slot
         return _dl_yt_ckf(url, dst, seconds, abort, ytck) if ytck is not None else None
+    # CRATE_SC_HLS_PATIENT: a SoundCloud read keeps going past 6 s instead of restarting in yt-dlp
+    _dbud = (max(min(6, timeout), min(SC_HLS_BUDGET_S, timeout))
+             if (SC_HLS_PATIENT and "soundcloud.com" in url) else min(6, timeout))
     try:
         if abort is None:
-            _got = _dl_direct(url, dst, seconds, min(6, timeout))
+            _got = _dl_direct(url, dst, seconds, _dbud)
             if is_yt and _got:
                 _yt_route_note(True)
             return _got
-        _got = _dl_direct(url, dst, seconds, min(6, timeout))
+        _got = _dl_direct(url, dst, seconds, _dbud)
         if abort.dead:
             return None                          # the caller drops the file
         if is_yt and _got:
             _yt_route_note(True)
         return _got
+    except _ScDrm:
+        tlog("sc_drm", 0.0, url=url)             # CRATE_SC_DRM_FAST: yt-dlp cannot read it either
+        return None
     except Exception as _dx:
         if is_yt:
             _dxe = str(_dx)
@@ -11483,6 +11549,9 @@ def dl_section(url, dst, start, seconds=20, timeout=15, abort=None, direct_only=
         return _got
     except _SectionPastEnd:
         return None                              # the same file through yt-dlp is no longer
+    except _ScDrm:
+        tlog("sc_drm", 0.0, url=url, section=True)   # CRATE_SC_DRM_FAST
+        return None
     except Exception:
         pass
     if direct_only or (abort is not None and abort.dead):
@@ -12319,7 +12388,7 @@ def seek_settle(rows, where=""):
 
 def _log_spec(x, nbins=512, fmin=60.0, fmax=8000.0):
     n, hop = 4096, 2048
-    frames = [np.abs(np.fft.rfft(x[i:i+n] * np.hanning(n)))
+    frames = [np.abs(np.fft.rfft(x[i:i+n] * _verify._hann(n)))     # CRATE_WIN_CACHE
               for i in range(0, max(1, len(x) - n), hop)]
     if not frames:
         return None
