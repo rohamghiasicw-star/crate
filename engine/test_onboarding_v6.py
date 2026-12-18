@@ -101,8 +101,11 @@ async def main():
             await pg.click("#ob-try"); await pg.wait_for_timeout(800)
             s3 = await st(pg); await pg.screenshot(path=OUT + "/3-tryit.png")
             check("T1", "Try it card: 'Let's try it on a reel', Instagram + TikTok + Not now", s3["open"] and s3["h"] == "Let's try it on a reel" and s3["btns"] == ["Instagram", "TikTok", "Not now"], s3)
-            check("L1", "One card through the iOS first run: slide 1, slide 2 and Try it have the same card box and the dots never move",
-                  s1["card"] == s2["card"] == s3["card"] and s1["dotsY"] == s2["dotsY"] == s3["dotsY"], [s1["card"], s2["card"], s3["card"], s1["dotsY"], s2["dotsY"], s3["dotsY"]])
+            # FIT 1217 (Roham picked it, 17 Dec, overriding the one-card-size rule): slides 1 and 3 hug their
+            # content; slide 2 keeps the tall size. Same width throughout, and 1 and 3 never taller than 2.
+            check("L1", "First run: slides 1 and 3 fit their content (never taller than slide 2), slide 2 keeps the tall size",
+                  s1["card"]["h"] <= s2["card"]["h"] and s3["card"]["h"] <= s2["card"]["h"] and s1["card"]["t"] >= s2["card"]["t"],
+                  [s1["card"], s2["card"], s3["card"]])
             check("L1b", "Try it lights dot 3 (it kept dot 2 lit)", s3["dots"] == "oo*", s3["dots"])
             tops = []
             for _ in range(6):
@@ -238,7 +241,7 @@ async def main():
             s = await st(pg); await pg.screenshot(path=OUT + "/9-se-slide2.png")
             g = await pg.evaluate("()=>{var c=document.querySelector('.onbcard').getBoundingClientRect(), a=document.getElementById('ob-go').getBoundingClientRect(), t=document.getElementById('ob-try').getBoundingClientRect(); return {ct:c.top, cb:c.bottom, gb:a.bottom, tb:t.bottom, h:innerHeight};}")
             check("L5", "iPhone SE: the card starts below the 20 px status bar, slide 2 fits with no scrolling, both buttons inside the card",
-                  g["ct"] >= 20 and s["scroll"][0] <= s["scroll"][1] + 1 and g["gb"] <= g["cb"] and g["tb"] <= g["cb"] and s1["card"] == s["card"], [g, s["scroll"], s1["card"], s["card"]])
+                  g["ct"] >= 20 and s["scroll"][0] <= s["scroll"][1] + 1 and g["gb"] <= g["cb"] and g["tb"] <= g["cb"] and s1["card"]["h"] <= s["card"]["h"], [g, s["scroll"], s1["card"], s["card"]])
             await pg.click("#ob-try"); await pg.wait_for_timeout(700)
             fs = await pg.evaluate("()=>[].map.call(document.querySelectorAll('.trysb .tcap'),function(e){return parseFloat(getComputedStyle(e).fontSize);})")
             fit = await pg.evaluate("()=>{var c=document.querySelector('.onbcard').getBoundingClientRect(), n=document.getElementById('ob-notnow').getBoundingClientRect(); return {cb:c.bottom, nb:n.bottom};}")
