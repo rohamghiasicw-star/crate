@@ -9652,6 +9652,12 @@ class _RecallLane(object):
         self.info = {}                  # url -> what the job saw, for the tlog row
         self.landed = set()             # urls whose download landed (verify still to finish)
         self.landed_waited = None       # LANDED GRACE: seconds the join gave landed rows
+        # CRATE_SECT_RECALL (sect-1218): the recall and target lanes' rows get the section read a
+        # wave row gets. Not the tempo lane ("tp"): it starts after seek_settle, which would never
+        # see its readings. The run is the find_edit thread's own (captured here, on that thread).
+        self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg"))
+                     else None)
+        self.idx0 = {"rc": 700000, "tg": 720000}.get(prefix, 740000)
 
     @property
     def dead(self):
@@ -9687,7 +9693,7 @@ class _RecallLane(object):
             self.ex = ThreadPoolExecutor(max_workers=len(rows), thread_name_prefix="recall")
             self.t0 = time.time()
             for i, c in enumerate(rows):
-                snap = {k: c.get(k) for k in ("url", "title", "source", "recall_why")}
+                snap = {k: c.get(k) for k in ("url", "title", "source", "recall_why", "duration")}
                 self.jobs.append((c, self.ex.submit(self.one, snap, i)))
 
     @staticmethod
@@ -9753,6 +9759,26 @@ class _RecallLane(object):
         with self.lock:
             self.landed.add(snap.get("url"))     # LANDED GRACE: only verify() left
         v = _verify.verify(self.clip_audio, got, clip_ctx=self.clip_ctx)
+        # CRATE_SECT_RECALL: the section of this upload the clip was cut from, as a wave row
+        # gets it (sync: this job is already off the wave, at the lane's CPU priority)
+        _sk, _hv, _hp = None, v, got
+        if self.seek is not None and not self.dead:
+            try:
+                if self.seek.entry_for(snap.get("title")) is not None:
+                    _sk = self.seek.rescore(dict(snap), v, got, self.clip_audio, self.clip_ctx,
+                                            self.tmp, self.idx0 + i, bud=self, sync=True)
+            except Exception:
+                _sk = None
+            if _sk is not None and _sk.get("pending") is not None:
+                _sk = None                      # never here (sync), but never a dangling future
+            if _sk is not None:
+                inf["sect"] = _sk.get("meas") + ("+" if _sk.get("adopt") else "")
+                if _sk.get("adopt"):
+                    v, got = _sk["v"], _sk["path"]
+        if self.dead:
+            for _x in {_hp, got, ((_sk or {}).get("alt") or {}).get("path")}:
+                self._drop(_x)
+            return None
         try:
             _sp = _log_spec(_load(got, 20))     # _spec_of on the same 20 s a head row reads
         except Exception:
@@ -9764,10 +9790,20 @@ class _RecallLane(object):
                    clip_slope=v.get("clip_slope"), cand_slope=v.get("cand_slope"),
                    clip_tilt=v["clip_tilt"], cand_tilt=v["cand_tilt"], recall_lane=True)
         inf.update(ok=True, core=v.get("core"), fp=v.get("fp"))
+        if _sk is not None:                     # CRATE_SECT_RECALL: both readings travel
+            if _sk.get("adopt"):
+                row.update(_sk["row"])
+            row["_seek"] = {"entry": _sk["entry"], "meas": _sk["meas"],
+                            "head_ok": _sk["head_ok"], "mix": _sk.get("mix", False),
+                            "head": {"v": _hv, "path": _hp},
+                            "sec": (_sk if _sk.get("adopt") else _sk.get("alt")),
+                            "state": "section" if _sk.get("adopt") else "head",
+                            "slide": bool(_sk.get("slide"))}
         eq_reread(row, self.clip_audio)
         inf["eq"] = [row.get("eq_head"), row.get("eq_window")]
         if self.dead:
-            self._drop(got)
+            for _x in {_hp, got, ((_sk or {}).get("alt") or {}).get("path")}:
+                self._drop(_x)              # RETENTION: the head and any section window
             return None
         return row
 
@@ -11472,6 +11508,81 @@ SLIDE_JOIN_WAIT = float(os.environ.get("CRATE_SLIDE_JOIN_WAIT", 4.0))   # rankin
 # 2026-12-10, International Love, the four title-only reads went to heads at fp 0.523-0.582 /
 # core 0.00-0.21 (8-9 s fetches each, none aligned) while the right upload's head read fp 0.588
 SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.58))
+# SECT-1218 (2026-12-18): SCORED ON THE WRONG 20 s, round 2. Three holes let a row of a placed song
+# keep its head score although the clip sits later in it. Live 12-11..12-18 (2,094 seek_moff rows):
+# 295 SoundCloud section fetches failed and 238 rows were skipped as "short"; the recall lane never
+# read a section at all. Each rule reads where the clip is, ASYNC on the run's slide executor (joined
+# by slide_join, SLIDE_JOIN_WAIT at most, never holding a wave), adopted under exactly the section
+# read's bar (fp >= SEEK_FP_OK, core >= CORE_EDIT, fp beats the head by SEEK_FP_GAIN, fp beats the
+# same window time-reversed by SEEK_REV_GAP) and settled by seek_settle like any section.
+#   CRATE_SECT_LATE   a section prefetch that failed or landed late gets one more read (the late
+#                     prefetch itself when it lands, else a fresh fetch, SECT_LATE_TIMEOUT in all).
+#                     Looking Back DghbxJSsogc: purestsnow's upload lost its prefetch (5.3 s) and was
+#                     scored on its head (fp 0.555); at 13.2 s it reads fp 0.845 (reversed 0.539).
+#   CRATE_SECT_SHORT  a row shorter than the clip's place in the song (section_plan "short") is a cut
+#                     of the song, not a copy: the place Shazam gave is not its place, so the whole
+#                     upload (<= SECT_SHORT_SPAN s from 0) is read. STRUCT DgWwPEAI2Xq: udiennx's 54 s
+#                     "STRUCT (Tiktok Version)" against Shazam's 73.6 s, head fp 0.574, fp 0.898 at
+#                     6.8 s (reversed 0.585). A SoundCloud SNIPPET (policy SNIP, or a stream shorter than
+#                     the track: Go+ previews, 30 s) is never read and never adopted: its stream is 30 s
+#                     of some part of the track, so it cannot be said to hold or miss the clip (We Could
+#                     Be Heroes Df7_7vwixwB: aurelia's "(Super Slowed)" serves 29.8 s of a 171.7 s track).
+#   CRATE_SECT_RECALL the recall and target lanes' rows get the section read a wave row gets (sync,
+#                     inside the lane's own low-priority job). nuts ZSGmDgGeP: mf2jcyrpoduz's plain
+#                     copy came only through the recall lane, head fp 0.499, fp 0.880 at 35.8 s.
+# Bounded: SECT_LATE_MAX late / short reads a scan (first come), none for YouTube or Dailymotion rows
+# (no lab and no live route reads a YouTube section: live 12-11..12-18, 1 of 572 tries), none for a
+# mashup row, none for a short row whose head already matched. Each flag 0 = the old path, byte for byte.
+SECT_LATE = _speed_flag("CRATE_SECT_LATE", True)
+SECT_SHORT = _speed_flag("CRATE_SECT_SHORT", True)
+SECT_RECALL = _speed_flag("CRATE_SECT_RECALL", True)
+SECT_LATE_MAX = int(os.environ.get("CRATE_SECT_LATE_MAX", 4))
+SECT_LATE_TIMEOUT = float(os.environ.get("CRATE_SECT_LATE_TIMEOUT", 12.0))
+SECT_SHORT_SPAN = float(os.environ.get("CRATE_SECT_SHORT_SPAN", 120.0))
+SECT_FAST_WAIT = float(os.environ.get("CRATE_SECT_FAST_WAIT", 3.0))   # fast path's join, at most
+# the fast path's own cap: its rows are dropped when it neither exits nor declines, so its reads
+# must not spend the hunt's SECT_LATE_MAX (test 2026-12-18, STRUCT: 4 fast reads, then the hunt's
+# rows got none and one unmeasured matched head blocked the whole song group)
+SECT_LATE_FAST_MAX = int(os.environ.get("CRATE_SECT_LATE_FAST_MAX", 2))
+# reads are started first come, so a row with no head evidence (core < CORE_KEEP and fp <
+# SLIDE_TITLE_FP) may take only SECT_LATE_MAX - SECT_LATE_RESERVE of them; the rest wait for a row
+# whose head already says "this song". Mac bench 2026-12-18, s3lf-d3struct1on ZSG9bgsoB: two reads went
+# to heads at core 0.08 / 0.19 and the right upload (head core 1.000) found the cap spent.
+SECT_LATE_RESERVE = int(os.environ.get("CRATE_SECT_LATE_RESERVE", 2))
+_SC_SNIP_MEMO = {}        # track url -> (t, None | {"policy", "dur", "full"}), 15 min
+
+
+def _late_url_ok(c):
+    """SECT-1218: rows a late / short read may fetch (not YouTube, not Dailymotion)."""
+    u = (c or {}).get("url") or ""
+    return bool(u) and not _is_yt_row(c) and not (DM_ON and _is_dm(u))
+
+
+def _sc_snippet(url, timeout=8):
+    """CRATE_SECT_SHORT: SoundCloud streams only a preview of this track (policy SNIP, or a stream
+    shorter than the track by more than 5 s) -> {"policy", "dur", "full"}; None for a full stream or
+    when the resolve fails (the read then goes ahead as before). One API call, memoised 15 min."""
+    if "soundcloud.com" not in (url or ""):
+        return None
+    m = _SC_SNIP_MEMO.get(url)
+    if m and time.time() - m[0] < 900.0:
+        return m[1]
+    try:
+        cid = _sc_client_id()
+        api = ("https://api-v2.soundcloud.com/resolve?url=%s&client_id=%s"
+               % (urllib.parse.quote(url, safe=""), cid))
+        j = json.loads(_cffi_get(api, timeout=timeout).text)
+    except Exception:
+        return None
+    pol = str(j.get("policy") or "")
+    dur, full = float(j.get("duration") or 0) / 1000.0, float(j.get("full_duration") or 0) / 1000.0
+    out = None
+    if pol == "SNIP" or (dur and full and full - dur > 5.0):
+        out = {"policy": pol, "dur": round(dur, 1), "full": round(full, 1)}
+    if len(_SC_SNIP_MEMO) > 512:
+        _SC_SNIP_MEMO.clear()
+    _SC_SNIP_MEMO[url] = (time.time(), out)
+    return out
 
 
 def _fp_slide(a, b):
@@ -11803,9 +11914,15 @@ class _SeekRun(object):
                 self.slide = None
         self.slides = 0             # SLIDE: whole-upload reads started
         self._sx = None             # SLIDE: the reads' own executor (async, see slide_rescore)
+        self._lx = None             # SECT-1218: the late / short reads' own executor
         self.slide_waited = None
         self.slide_late = 0
         self.slid_adopted = 0
+        self.late_n = 0             # SECT-1218: late / short reads started (SECT_LATE_MAX)
+        self.late_fast = 0          # SECT-1218: the fast path's own (SECT_LATE_FAST_MAX)
+        self.late_kinds = {}        # SECT-1218: kind -> started
+        self.late_adopted = 0       # SECT-1218: late / short reads adopted
+        self.late_snip = 0          # SECT-1218: reads refused as a SoundCloud snippet
         self.settled = False        # SLIDE: a committed head settled the clip (recall_settles)
         self.fetches = 0
         self.fetch_failed = 0      # SEEK_FREE_FAILED: fetches that read nothing (slot given back)
@@ -11830,10 +11947,13 @@ class _SeekRun(object):
             self.closed = True
             ex, self._ex = self._ex, None
             sx, self._sx = self._sx, None
+            lx, self._lx = self._lx, None
         if ex is not None:
             ex.shutdown(wait=False)
         if sx is not None:
             sx.shutdown(wait=False, cancel_futures=True)
+        if lx is not None:
+            lx.shutdown(wait=False, cancel_futures=True)
 
     def section_plan(self, c, e, clip_ctx):
         """Where to fetch, before any download: -> dict or a skip reason (str).
@@ -12010,8 +12130,67 @@ class _SeekRun(object):
             except OSError:
                 pass
 
+    def _late_submit(self, c, v, e, kind, st, span, pre, clip_audio, clip_ctx, tmp, idx, bud,
+                     head_ok, sync=False, fast=False):
+        """SECT-1218: start a late ("retry") or whole-upload ("short") read of this row. -> the
+        worker's pending dict ({"pending": future, ...}), rescore()'s dict itself when `sync` (a
+        lane job, already off the wave), or None when the cap or the hunt's end refuses it. A
+        prefetch handed over (`pre`) is owned by the read from here on: it deletes the file."""
+        if clip_ctx is None or clip_ctx.get("fp") is None or not len(clip_ctx["fp"]):
+            return None
+        with self.lock:
+            if self.closed:
+                return None
+            if fast:
+                if self.late_fast >= SECT_LATE_FAST_MAX:
+                    return None
+                self.late_fast += 1
+            else:
+                _weak = (float(v.get("core") or 0) < CORE_KEEP
+                         and float(v.get("fp") or 0) < SLIDE_TITLE_FP)
+                if self.late_n >= (SECT_LATE_MAX - SECT_LATE_RESERVE if _weak else SECT_LATE_MAX):
+                    return None
+                self.late_n += 1
+            _k = ("fast_" if fast else "") + kind
+            self.late_kinds[_k] = self.late_kinds.get(_k, 0) + 1
+        out = {"entry": e["tkey"], "meas": "unmeasured", "adopt": False, "mix": False,
+               "head_ok": head_ok, "alt": None, "slide": kind == "short", "late": kind}
+        snap = {k: c.get(k) for k in ("url", "title", "duration")}
+        late = {"kind": kind, "st": float(st), "span": float(span), "s": float(e["s"]),
+                "pre": pre}
+        if pre is not None:
+            pre["used"] = True                  # the worker's drop_pre leaves it to this read
+        if sync:
+            return self._slide_read(snap, dict(v), clip_audio, clip_ctx, tmp, idx, bud, False,
+                                    out, late)
+        with self.lock:
+            if self.closed:
+                return None
+            if self._lx is None:
+                # its own threads: they lower their own CPU priority (Linux), the slide's do not
+                self._lx = ThreadPoolExecutor(max_workers=max(1, SECT_LATE_MAX),
+                                              thread_name_prefix="sectlate")
+            fut = self._lx.submit(self._late_job, snap, dict(v), clip_audio, clip_ctx, tmp,
+                                  idx, bud, out, late)
+        fut._sect_meta = {"entry": e["tkey"], "head_ok": head_ok, "slide": kind == "short"}
+        if pre is not None:
+            def _never_ran(f, _p=pre):
+                if f.cancelled():               # close() cancelled it: the prefetch's file goes
+                    _p["used"] = False
+                    self.drop_pre(_p)
+            fut.add_done_callback(_never_ran)
+        return {"pending": fut, "entry": e["tkey"], "slide": kind == "short"}
+
+    def _late_job(self, snap, v, clip_audio, clip_ctx, tmp, idx, bud, out, late):
+        """A late / short read on its own thread, at the recall lane's low CPU priority (Linux:
+        nice per thread, inherited by its ffmpeg / fpcalc), so it takes only CPU a wave leaves
+        idle. A read still running at the join is "unmeasured", what the row was without it."""
+        inf = {}
+        _RecallLane._yield_cpu(inf)
+        return self._slide_read(snap, v, clip_audio, clip_ctx, tmp, idx, bud, False, out, late)
+
     def rescore(self, c, v, head, clip_audio, clip_ctx, tmp, idx, bud=None, pre=None,
-                batch=None):
+                batch=None, sync=False, fast=False):
         """-> None when the title names no placed song or the clip sits at the song's start;
         else a dict for the worker and seek_settle:
             entry   the placed song's title key (the comparison group)
@@ -12057,6 +12236,16 @@ class _SeekRun(object):
                     info["skip"] = sp
                     if sp == "short":
                         out["meas"] = "short"
+                        # CRATE_SECT_SHORT: a cut of the song, read whole (never a matched head)
+                        if SECT_SHORT and not head_ok and not mix and _late_url_ok(c) \
+                                and not (bud is not None and bud.dead):
+                            _pd = self._late_submit(c, v, e, "short", 0.0,
+                                                    min(SECT_SHORT_SPAN, _dur_s(c) or SECT_SHORT_SPAN),
+                                                    None, clip_audio, clip_ctx, tmp, idx, bud,
+                                                    head_ok, sync, fast)
+                            if _pd is not None:
+                                info["late"] = "short"
+                                return _pd
                     return out
                 hyps, ps, st, span = sp["hyps"], sp["ps"], sp["st"], sp["span"]
                 info.update(P=[round(x, 2) for x in ps], hyps=[h[1] for h in hyps],
@@ -12103,6 +12292,17 @@ class _SeekRun(object):
                         self._give_back()
                 if not got or (bud is not None and bud.dead):
                     info["skip"] = "slow" if info.get("slow") else "fetch"
+                    # CRATE_SECT_LATE: one more read off the wave (the late prefetch, or a fresh one)
+                    if SECT_LATE and not mix and _late_url_ok(c) \
+                            and not (bud is not None and bud.dead):
+                        _lp = pre if (pre is not None and info.get("slow")) else None
+                        _pd = self._late_submit(c, v, e, "retry", st, span, _lp, clip_audio,
+                                                clip_ctx, tmp, idx, bud, head_ok, sync, fast)
+                        if _pd is not None:
+                            info["late"] = "retry"
+                            if _lp is not None:
+                                paths.remove(sec)       # the late read owns the prefetch's file
+                            return _pd
                     return out
                 # LOCATE: the clip's own chromaprint slid across the section, resampled to the
                 # clip's speed under each hypothesis. One fpcalc per hypothesis, precise to
@@ -12262,28 +12462,72 @@ class _SeekRun(object):
                                   idx, bud, b_hit, dict(out))
         return {"pending": fut, "entry": sl["tkey"], "slide": True}
 
-    def _slide_read(self, c, v, clip_audio, clip_ctx, tmp, idx, bud, b_hit, out):
-        """The whole-upload read itself (slide_rescore's job). -> rescore()'s dict."""
-        sl = self.slide
+    def _slide_read(self, c, v, clip_audio, clip_ctx, tmp, idx, bud, b_hit, out, late=None):
+        """The whole-upload read itself (slide_rescore's job). -> rescore()'s dict.
+        SECT-1218: `late` ({"kind": "retry" | "short", "st", "span", "s", "pre"}) reads the given
+        window instead (a failed / late section, or a short upload from 0) at the placed song's
+        speed; everything from the decode on is the slide's own read."""
+        sl = self.slide if late is None else {"s": late["s"]}
         hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
         t0 = time.time()
+        _c0 = time.thread_time()
         info = {"url": (c.get("url") or "")[:120], "slide": True, "why": "near" if b_hit else "title",
                 "head_core": round(hc, 4), "head_fp": round(hf, 4),
                 "head_speed": v.get("speed"), "s": sl.get("s")}
+        if late is not None:
+            info.update(slide=late["kind"] == "short", why="late", lkind=late["kind"])
         paths = []
         keep = None
+        pre = (late or {}).get("pre")
+        if pre is not None:
+            paths += [pre["sec"], pre["sec"] + ".part"]     # RETENTION: this read owns it now
         try:
             dur = _dur_s(c)
-            st = SLIDE_START
-            span = SLIDE_SPAN if not dur else min(SLIDE_SPAN, dur - st)
+            if late is None:
+                st = SLIDE_START
+                span = SLIDE_SPAN if not dur else min(SLIDE_SPAN, dur - st)
+            else:
+                st, span = late["st"], late["span"]
+                if dur and late["kind"] == "short":
+                    span = min(span, dur - st)
             if span < 12:
                 info["skip"] = "short"
                 out["meas"] = "short"
                 return out
+            if late is not None:
+                info.update(st=round(st, 2), span=round(span, 2))
+                # a SoundCloud snippet streams some 30 s of the track: never read, never adopted
+                _sn = _sc_snippet(c.get("url"))
+                if _sn:
+                    info.update(skip="snippet", snip=_sn)
+                    out["meas"] = "snippet"
+                    with self.lock:
+                        self.late_snip += 1
+                    return out
             sec = os.path.join(tmp, "sl%d.wav" % idx)
             paths.append(sec)
+            if late is not None and not os.path.isdir(tmp):
+                info["skip"] = "gone"           # the wave's dir went (a dropped fast path)
+                return out
             _tf = time.time()
-            got = _slide_fetch(c["url"], sec, st, span, SLIDE_FETCH_TIMEOUT, bud, info)
+            got = None
+            if pre is not None:
+                try:
+                    got = pre["fut"].result(timeout=max(0.5, SECT_LATE_TIMEOUT
+                                                        - (time.time() - pre["t0"])))
+                except Exception:
+                    got = None
+                info["pre_wait"] = round(time.time() - _tf, 3)
+                if got:
+                    info["via"] = "prefetch"
+                elif not pre["fut"].done():
+                    pre["used"] = False         # still fetching: its file goes when it lands
+                    self.drop_pre(pre)
+            if not got and not self.closed:
+                _to = SLIDE_FETCH_TIMEOUT if late is None else \
+                    SECT_LATE_TIMEOUT - (time.time() - _tf)
+                if _to >= 3.0:
+                    got = _slide_fetch(c["url"], sec, st, span, _to, bud, info)
             info["fetch"] = round(time.time() - _tf, 3)
             if not got or (bud is not None and bud.dead) or self.closed:
                 info["skip"] = "fetch"
@@ -12359,9 +12603,14 @@ class _SeekRun(object):
             keep = w
             row = {"seek_at": round(st + woff, 2), "seek_clip_at": None,
                    "core_head": round(hc, 4), "fp_head": round(hf, 4), "seek_slide": True}
+            if late is not None and late["kind"] != "short":
+                row.pop("seek_slide")           # SECT_LATE: an ordinary section, read late
             out.update(adopt=True, v=vv, path=w, row=row, fp=bf, core=bc)
             with self.lock:
-                self.slid_adopted += 1
+                if late is None:
+                    self.slid_adopted += 1
+                else:
+                    self.late_adopted += 1
             return out
         except Exception as ex:
             info["error"] = type(ex).__name__
@@ -12384,17 +12633,22 @@ class _SeekRun(object):
                     pass
                 out["adopt"] = False
                 info["late"] = True
+            info["cpu"] = round(time.thread_time() - _c0, 3)    # SECT-1218: this thread's CPU
             tlog("seek_slide", time.time() - t0, **info)
 
-    def slide_join(self, rows, hb=None):
+    def slide_join(self, rows, hb=None, only_late=False, keep_pending=False, wait=None):
         """The ranking pass: wait at most SLIDE_JOIN_WAIT (never past a live hunt cap) for the
         reads still running, then hand every finished one to its row as a _seek reading (state
-        "head", so seek_settle decides). A read still running is left to close()."""
-        pend = [c for c in rows if c.get("_slide_fut") is not None]
+        "head", so seek_settle decides). A read still running is left to close().
+        SECT-1218, the fast path's join: `only_late` takes the late / short reads only (a slide
+        read pending there is left exactly as before), `keep_pending` leaves a read still running
+        on its row for the ranking pass (it reads "unmeasured" meanwhile), `wait` its own bound."""
+        pend = [c for c in rows if c.get("_slide_fut") is not None
+                and (not only_late or getattr(c["_slide_fut"], "_sect_meta", None) is not None)]
         if not pend:
             return 0
         futs = [c["_slide_fut"] for c in pend if not c["_slide_fut"].done()]
-        wait = SLIDE_JOIN_WAIT
+        wait = SLIDE_JOIN_WAIT if wait is None else wait
         if hb is not None:
             rem = hb.remaining()
             wait = 0.0 if hb.dead else (wait if rem is None else min(wait, rem))
@@ -12404,10 +12658,25 @@ class _SeekRun(object):
         self.slide_waited = round(time.time() - _t, 2)
         n = 0
         for c in pend:
-            f = c.pop("_slide_fut")
-            head = c.pop("_slide_head", None)
+            f = c["_slide_fut"]
+            head = c.get("_slide_head")
+            meta = getattr(f, "_sect_meta", None)       # SECT-1218: a late / short read
+            if keep_pending and not f.done() and head is not None:
+                if meta is not None:                    # unmeasured until the ranking pass
+                    c["_seek"] = {"entry": meta["entry"], "meas": "unmeasured",
+                                  "head_ok": meta["head_ok"], "mix": False, "head": head,
+                                  "sec": None, "state": "head", "slide": meta["slide"]}
+                continue
+            c.pop("_slide_fut")
+            c.pop("_slide_head", None)
             if not f.done() or head is None:
                 self.slide_late += 1
+                if meta is not None and head is not None:
+                    # still reading = unmeasured, exactly what the row was before the late read
+                    # existed (a matched head with no section still blocks its song's sections)
+                    c["_seek"] = {"entry": meta["entry"], "meas": "unmeasured",
+                                  "head_ok": meta["head_ok"], "mix": False, "head": head,
+                                  "sec": None, "state": "head", "slide": meta["slide"]}
                 continue
             try:
                 sk = f.result()
@@ -12417,7 +12686,7 @@ class _SeekRun(object):
                 continue
             c["_seek"] = {"entry": sk["entry"], "meas": sk["meas"], "head_ok": sk["head_ok"],
                           "mix": False, "head": head, "sec": (sk if sk.get("adopt") else None),
-                          "state": "head", "slide": True}
+                          "state": "head", "slide": bool(sk.get("slide", True))}
             n += 1
         return n
 
@@ -13322,7 +13591,7 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         if _seek is not None and not (_bud is not None and _bud.dead):
             try:
                 _sk = _seek.rescore(c, v, got, clip_audio, clip_ctx, tmp, start + i, _bud,
-                                    pre=_pre, batch=_skb)
+                                    pre=_pre, batch=_skb, fast=(start == FAST_FILE_BASE))
             except Exception:
                 _sk = None
             if _sk is not None:
@@ -14213,7 +14482,9 @@ async def find_edit(*args, **kwargs):
                                                                              e["n"])
                           for e in _SEEK_TLS.run.entries],
                  slide=(_SEEK_TLS.run.slide or {}).get("title"), slides=_SEEK_TLS.run.slides,
-                 slid_adopted=_SEEK_TLS.run.slid_adopted, settled=_SEEK_TLS.run.settled)
+                 slid_adopted=_SEEK_TLS.run.slid_adopted, settled=_SEEK_TLS.run.settled,
+                 late=_SEEK_TLS.run.late_kinds, late_adopted=_SEEK_TLS.run.late_adopted,
+                 late_snip=_SEEK_TLS.run.late_snip)
         _SEEK_TLS.run = None
     if _hb is not None and _hb.fired_at is not None and isinstance(res, dict):
         # the rule fired: say so in the result (server copies it to the payload) and the tlog,
@@ -14496,6 +14767,22 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                     clip_ctx=fctx, on_scored=_fast_hit)
                 tlog("fast_dl_score", time.time() - _ft1, n=len(hc))
                 if SEEK_MOFF:
+                    # SECT-1218: a late / short read of a fast row is joined before the shortcut
+                    # can end the scan on a worse-aligned row (STRUCT DgWwPEAI2Xq: the fast exit
+                    # crowned a section at fp 0.780 while udiennx's whole-upload read, fp 0.898,
+                    # was still running), or before the fast rows are dropped for want of a row
+                    # the read itself would have made. Bounded by SECT_FAST_WAIT.
+                    _skf = _seek_run()
+                    if (_skf is not None and _skf.late_fast
+                            and any(getattr(c.get("_slide_fut"), "_sect_meta", None) is not None
+                                    for c in hc)):
+                        try:
+                            _sjf = _skf.slide_join(hc, _hb, only_late=True, keep_pending=True,
+                                                   wait=SECT_FAST_WAIT)
+                            tlog("slide_join", 0.0, where="fast", joined=_sjf,
+                                 waited=_skf.slide_waited)
+                        except Exception as e:
+                            tlog("slide_join", 0.0, where="fast", error=type(e).__name__)
                     seek_settle(hc, "fast")     # CRATE_SEEK_MOFF v2: aligned against aligned
                 # an SC-first-only row needs recording-specific evidence to END the scan
                 # (FAST_SC_FP); without it, it is carried like any other scored row
@@ -15757,9 +16044,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
 
     if SEEK_MOFF:
         _skr = _seek_run()
-        if _skr is not None and _skr.slide is not None:
+        if _skr is not None and (_skr.slide is not None or _skr.late_n or _skr.late_fast):
             try:
-                _sj = _skr.slide_join(cands, _hb)       # CRATE_SEEK_SLIDE: the async reads
+                _sj = _skr.slide_join(cands, _hb)       # CRATE_SEEK_SLIDE + SECT-1218: async reads
                 tlog("slide_join", 0.0, joined=_sj, waited=_skr.slide_waited,
                      late=_skr.slide_late)
             except Exception as e:

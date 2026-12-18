@@ -21,10 +21,11 @@
  },
  "ig:DghbxJSsogc": {
   "crown_urls": [
-   "https://soundcloud.com/purestsnow/im-never-looking-back"
+   "https://soundcloud.com/purestsnow/im-never-looking-back",
+   "https://soundcloud.com/purestsnow/im-never-looking-back-prod-me"
   ],
   "known": true,
-  "how": "verified by the live correction of 2026-12-13 (at 11 s core 1.000 fp 0.838)",
+  "how": "verified by the live correction of 2026-12-13 (at 11 s core 1.000 fp 0.838); the old permalink purestsnow/im-never-looking-back no longer resolves (2026-12-18), the same PureSnow track lives at im-never-looking-back-prod-me (SoundCloud id 2063900104): slide over the full upload, fp 0.845 core 1.000 speed 1.000 at 13.2 s, reversed 0.539, head fp 0.555 (sect-1218, Mac)",
   "why_missed": "match sits past the 20 s head; live correction added after the vote"
  },
  "ig:DgxgDx4s7pi": {
@@ -80,7 +81,7 @@
    "https://soundcloud.com/user-491180053/udiennx-struct-tiktok-version"
   ],
   "known": true,
-  "how": "probable: best fp 0.717 at 15 s, speed 1.000, reversed fp 0.619 (gap 0.098); sargon \"Slowed + Reverb Intro omitted\" reads fp 0.913 but at 0.918x",
+  "how": "probable: best fp 0.717 at 15 s, speed 1.000, reversed fp 0.619 (gap 0.098); sargon \"Slowed + Reverb Intro omitted\" reads fp 0.913 but at 0.918x; sect-1218 re-measure (Mac, full-upload slide): udiennx fp 0.898 core 1.000 speed 1.000 at 6.8 s, reversed 0.585, head fp 0.574; sebastian-sochirca \"Struct extended (TikTok Version)\" holds the same audio, fp 0.898 at 94.4 s, reversed 0.585",
   "why_missed": "never downloaded on live"
  },
  "ig:Df4QHQrA1t1": {
