@@ -3,6 +3,8 @@
                         does not take the name from a 5+ window as-posted read (_posted_reup)
   2. CRATE_HUNT_W1      wave 1 always gets one look: a late start past T, and the cap gives a running
                         wave 1 that has landed nothing HUNT_W1_S more (_HuntBudget)
+  3. CRATE_TILT_THIN    an as-posted crown is not refused for tilt when the clip is the thinner side
+                        of a plain upload (server._crown_contradicts)
 No network. run: cd <engine dir> && /usr/bin/python3 test_acc1217.py [-v]"""
 import os
 import sys
@@ -159,6 +161,41 @@ class HuntW1(unittest.TestCase):
         c.t += 30.0
         b.may_start("dl_wave1")
         self.assertEqual(b.summary()["w1"]["why"], "late_start")
+
+
+class TiltThin(unittest.TestCase):
+    def setUp(self):
+        import server as S
+        self.S = S
+        self.old = S.TILT_THIN
+        S.TILT_THIN = True
+
+    def tearDown(self):
+        self.S.TILT_THIN = self.old
+
+    def why(self, **kw):
+        top = dict({"title": "Moonlight #jerseyclub", "uploader": "tokumoon", "fp": 0.7775,
+                    "core": 1.0, "vspeed": 1.0, "bass_delta": -15.02}, **kw)
+        return self.S._crown_contradicts(top, "as posted", None, measured=None, tilt_readable=True)
+
+    def test_thin_clip_plain_upload_is_crowned(self):
+        self.assertIsNone(self.why())
+
+    def test_off_is_the_old_refusal(self):
+        self.S.TILT_THIN = False
+        self.assertIn("tilt", self.why() or "")
+
+    def test_clip_with_more_bass_is_still_refused(self):
+        self.assertIn("tilt", self.why(bass_delta=15.0) or "")
+
+    def test_boost_titled_upload_is_still_refused(self):
+        self.assertIn("tilt", self.why(title="Moonlight #jerseyclub (Bass Boosted)") or "")
+
+    def test_weak_fp_is_still_refused(self):
+        self.assertIn("tilt", self.why(fp=0.66) or "")
+
+    def test_small_gap_untouched(self):
+        self.assertIsNone(self.why(bass_delta=-5.0))
 
 
 if __name__ == "__main__":

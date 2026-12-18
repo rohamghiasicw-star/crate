@@ -5375,6 +5375,34 @@ def _named_speed_ok(cand_title, named):
     return bool(nf and cf and cf <= nf)
 
 
+# CRATE_TILT_THIN (acc-1217, reel DhBDMZoyB9R). The tilt rule reads a big EQ gap on an as-posted
+# clip as "another edit of this recording", which holds when the CLIP carries more bass than the
+# upload (a boosted edit exists to be found) and when the upload claims a boost the clip does not
+# have. It does not hold the other way round: TXKUMOON's own "Moonlight #jerseyclub" verifies on its
+# first 20 s at speed 1.000, fp 0.777 (reversed 0.668 at the best window), and was refused at
+# bass_delta -15.0 dB: the football edit's clip has 15 dB LESS low end than the plain upload (a
+# commentary mix), and no upload can be less boosted than the plain one. So an as-posted crown is
+# no longer refused for tilt when the clip is the thinner side (bass_delta <= -_TILT_MAX), the
+# upload's title and uploader claim no bass edit, and its raw fp is at least TILT_THIN_FP, well
+# above every wrong pair (<= 0.613). Every other tilt refusal is unchanged. tlog `tilt_thin`.
+TILT_THIN = os.environ.get("CRATE_TILT_THIN", "1").strip().lower() not in ("0", "false", "no", "off")
+TILT_THIN_FP = 0.70
+_BASS_WORD = re.compile(r"\b(bass|boost(ed)?|bassboost(ed)?|808)\b", re.I)
+
+
+def _tilt_thin(top, title):
+    """CRATE_TILT_THIN (see the flag): True when the tilt gap is the clip being thinner than a
+    plain upload, which says nothing about another edit."""
+    if not TILT_THIN:
+        return False
+    try:
+        bd = float(top.get("bass_delta") or 0.0)
+        fp = float(top.get("fp") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return bd <= -_TILT_MAX and fp >= TILT_THIN_FP and not _BASS_WORD.search(title or "")
+
+
 def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None):
     """Why this candidate must not be crowned as the exact edit, or None if it may be.
 
@@ -5464,7 +5492,14 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
     label_as_posted = (speed_label == "as posted") and not mdir
     if tilt_readable and label_as_posted:
         tilt = abs(top.get("bass_delta") or 0.0)
-        if tilt > _TILT_MAX:
+        if tilt > _TILT_MAX and _tilt_thin(top, title):
+            try:
+                E.tlog("tilt_thin", 0.0, title=(top.get("title") or "")[:80],
+                       bass_delta=round(float(top.get("bass_delta") or 0.0), 2),
+                       fp=round(float(top.get("fp") or 0.0), 4), url=(top.get("url") or "")[:120])
+            except Exception:
+                pass
+        elif tilt > _TILT_MAX:
             # The old wording was "clip measured as posted, candidate tilt is X dB off it",
             # which on Get Low printed "measured as posted" on a payload that also said
             # slowed ~0.85x. State the number that was actually measured and nothing else.
