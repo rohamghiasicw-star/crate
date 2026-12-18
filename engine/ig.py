@@ -910,8 +910,8 @@ def _cool(why):
 # Default vendor: HikerAPI GET /v2/media/info/by/code, header x-access-key (openapi.json read
 # 16 Dec; pay as you go, no monthly fee). Addify sends only the shortcode, never a cookie. Used
 # only for the kinds in CRATE_IG_PAID_FOR (default photo,age) and only after every free route.
-# NOT MEASURED against the real API (no key): the parser is the login backup's, the request is
-# from the spec. tlog ig_paid (ok, why, kind, secs); the key is never logged.
+# Measured 17 Dec against the real API (Konnor's key): the answer is wrapped in media_or_ad, which
+# _paid_reel unwraps. tlog ig_paid (ok, why, kind, secs); the key is never logged.
 IG_PAID_KEY = (os.environ.get("CRATE_IG_PAID_KEY") or "").strip()
 IG_PAID_URL = (os.environ.get("CRATE_IG_PAID_URL")
                or "https://api.hikerapi.com/v2/media/info/by/code").strip()
@@ -933,8 +933,12 @@ def _paid_reel(code, kind):
                     impersonate="chrome", timeout=IG_PAID_TIMEOUT)
         st = getattr(r, "status_code", None)
         j = r.json() if st == 200 else {}
+        # HikerAPI v2 wraps the post as {"media_or_ad": {...}, "status": "ok"} (measured 17 Dec
+        # on photo post DgELVu2jo7_: music_metadata inside, _item_reel maps it to the track audio).
+        if isinstance(j, dict) and isinstance(j.get("media_or_ad"), dict):
+            j = j["media_or_ad"]
         items = (j.get("items") if isinstance(j, dict) else None) or (
-            [j] if isinstance(j, dict) and j.get("pk") else [])
+            [j] if isinstance(j, dict) and (j.get("pk") or j.get("code")) else [])
         if st != 200:
             why = "http %s" % st
         elif not items:
