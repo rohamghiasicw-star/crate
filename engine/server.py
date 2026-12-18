@@ -1600,6 +1600,91 @@ def _name_answer(key, vk, e):
     return out
 
 
+# CACHE 1217 B (zero errors): THE HUNT AFTER A NAME HIT. The page's /edits after a name hit finds
+# no parked session and runs the whole scan (_name_hunt). It must not lose a route the first scan
+# had: the relays, the reel cache, the patience and the paid route live inside ig.get_reel and run
+# there as on any scan, and the phone's own read of the reel (?pf=, bound only on /base and /find)
+# is carried over from the /base the name answered (_NAME_HITS keeps its phone_fetch slot, the same
+# slot the phone POSTs its read into). And it must not end in an error card the first scan never
+# showed: when the whole scan cannot read the reel, is refused (busy, rate_limited, starved) or ends
+# with no song, the user keeps the name, as a finished named answer with no hunt (name_rescue, tlog
+# name_rescue), never stored anywhere. A song the new scan names, or the engine's own retraction
+# (base_uncertain), still stands.
+_NAME_HITS = {}       # scan key -> {"t", "vk", "slot", "base"}: a /base a name row answered
+_NAME_HUNTS = {}      # scan key -> that entry, while its hunt runs (the gate's starve guard reads it)
+_NAME_HIT_TTL = 300.0
+_NAME_FAILED = ("error", "rate_limited", "no_match", "engine_down", "busy", "aborted_server")
+
+
+def _name_hit_note(key, vk, e):
+    now = time.time()
+    with _VID_LOCK:
+        for k, v in list(_NAME_HITS.items()):
+            if now - v["t"] > _NAME_HIT_TTL:
+                _NAME_HITS.pop(k, None)
+        _NAME_HITS[key] = {"t": now, "vk": vk, "slot": PF.CUR.get(),
+                           "base": dict((e or {}).get("base") or {})}
+
+
+def _name_hit_take(key):
+    with _VID_LOCK:
+        v = _NAME_HITS.pop(key, None)
+    if v is not None and time.time() - v["t"] <= _NAME_HIT_TTL:
+        return v
+    return None
+
+
+def _name_hunt_failed(res):
+    """True for a hunt outcome that must not replace the name the user already has."""
+    if not isinstance(res, dict):
+        return True
+    if res.get("busy") or res.get("result") in _NAME_FAILED:
+        return True
+    return res.get("result") == "found" and not res.get("base_song") and not res.get("base_uncertain")
+
+
+def _name_rescue(nh, key, why):
+    """The name the user already has, as a finished named answer with no hunt. Never stored."""
+    out = _name_answer(key, nh["vk"], {"base": nh.get("base") or {}})
+    out.pop("name_hit", None)
+    out["edits_pending"] = False
+    out["name_rescue"] = (why or "failed")[:80]
+    out["uncached"] = True               # the page keeps no soft copy of it either
+    out["vid_ok"] = False
+    E.tlog("name_rescue", 0.0, url=key, vkey=nh["vk"], why=out["name_rescue"])
+    return out
+
+
+def _name_hunt(url, key, forced, nh, on_cand=None):
+    """The whole scan for the /edits that follows a name hit (identify_edits / _edits_job cold path),
+    with the /base's phone-fetch slot bound, and the name kept on any failure (see above)."""
+    _NAME_HUNTS[key] = nh
+    ctx = None
+    try:
+        tok = PF.CUR.set(nh.get("slot")) if nh.get("slot") is not None else None
+        try:
+            res, ctx = _p1(url, key, forced)
+        finally:
+            if tok is not None:
+                PF.CUR.reset(tok)
+        if ctx and ctx.get("worth"):
+            res = _p2(ctx, on_cand=on_cand)
+        elif ctx and not _name_hunt_failed(res):
+            _cache_put(key, res)                 # named, nothing to hunt: as _edits_job does
+            _sound_cache_put(ctx.get("src") or {}, res)
+            _vid_put(key, res)
+    except Exception as e:
+        return _name_rescue(nh, key, "error: %s" % type(e).__name__)
+    finally:
+        if ctx:
+            _cleanup((ctx.get("src") or {}).get("tmp"))
+        if GATE is None:
+            _NAME_HUNTS.pop(key, None)   # (the gated path pops it after its starve guard, _hunt_owner)
+    if _name_hunt_failed(res):
+        return _name_rescue(nh, key, (res or {}).get("result") or "failed")
+    return res
+
+
 def _replay_put(key, full):
     now = time.time()
     for k, (t, _) in list(_REPLAY.items()):
@@ -1783,6 +1868,7 @@ def _answer_get(key, link, half):
             if nm is None:
                 return None
             out = _name_answer(key, vk, nm)
+            _name_hit_note(key, vk, nm)          # its hunt keeps this /base's routes (_name_hunt)
             E.tlog("scan_path", time.time() - t0, url=key, path="name", via="name",
                    vkey=vk, oscore=None, total=round(time.time() - t0, 3), hunted=False,
                    name_why=nm.get("why"))
@@ -9222,6 +9308,9 @@ def identify_edits(url):
         return _c
     ctx = SESSIONS.pop(key, None)
     if not ctx:                      # no live session (expired / called cold) - do it all
+        nh = _name_hit_take(key)
+        if nh is not None:           # CACHE 1217 B: a name hit's hunt keeps its routes and its name
+            return _name_hunt(url, key, False, nh)
         return identify(url)
     try:
         return _p2(ctx)   # APPLYALL 2026-09-29
@@ -9246,6 +9335,9 @@ def _edits_job(url, on_cand):
         return _c
     ctx = SESSIONS.pop(key, None)
     if not ctx:
+        nh = None if forced else _name_hit_take(key)
+        if nh is not None:           # CACHE 1217 B: a name hit's hunt keeps its routes and its name
+            return _name_hunt(url, key, forced, nh, on_cand=on_cand)
         # No live session: either /base was never called or the server restarted under
         # the page (every .py edit does that). Do the whole job rather than answering
         # with an empty hunt - the same recovery identify_edits already performs.
@@ -13489,6 +13581,14 @@ class H(BaseHTTPRequestHandler):
             tok, why = GATE.acquire(hunt=(key in SESSIONS), path=path, key=key,
                                     batch=getattr(self, "_batch", False))
         if tok is None:
+            _nh = None if forced else _name_hit_take(key)
+            if _nh is not None:
+                # CACHE 1217 B: no slot for a name hit's hunt: the user keeps the name, no busy card
+                _nr = _name_rescue(_nh, key, "busy: %s" % (why or ""))
+                _flight_close(f, _nr)
+                if path == "/edits/stream":
+                    return self._sse(link, job=lambda oc, _r=_nr: _r)
+                return self._send(200, _nr)
             _bz = _busy_result(key, why)
             _flight_close(f, _bz)
             return self._send_busy(path, key, why, _bz)
@@ -13513,8 +13613,9 @@ class H(BaseHTTPRequestHandler):
                         on_cand(row)
                 res = _edits_job(link, oc) if path == "/edits/stream" else identify_edits(link)
                 starved, why, facts = _hunt_starved(tally, base_tally)
-                if (res or {}).get("held"):
+                if (res or {}).get("held") or (res or {}).get("name_rescue"):
                     starved = False      # ONE REEL, ONE BEST ANSWER: the stored answer, not this hunt's
+                                         # (CACHE 1217 B: nor a kept name, which is no hunt's answer)
                 found = (res or {}).get("result") == "found"
                 crown = ((res or {}).get("exact") or {}).get("title") or ""
                 if starved and found and crown:
@@ -13531,19 +13632,29 @@ class H(BaseHTTPRequestHandler):
                     E.tlog("hunt_starved_uncached", time.time() - t_h0, url=key, why=why, **facts)
                     _unstore(key, res, sid)
                 elif (STARVE_HUNT_S > 0 and time.time() - t_h0 > STARVE_HUNT_S
-                      and found and not res.get("exact") and not res.get("held")):
+                      and found and not res.get("exact") and not res.get("held")
+                      and not res.get("name_rescue")):
                     # A hunt this slow was short of CPU or memory (kyks on the 1 GB test box:
                     # find_edit 167 s, no crown; alone it crowned in 23 s). Its "no crown" is
                     # not a finding, so it is not kept: the next scan of the clip hunts again.
                     E.tlog("hunt_slow_uncached", time.time() - t_h0, url=key,
                            downloads=facts["downloads"], killed=facts["killed"])
                     _unstore(key, res, sid)
+                _nh = _NAME_HUNTS.get(key)
+                if _nh is not None and _name_hunt_failed(res):
+                    # CACHE 1217 B: a name hit's hunt the starve guard refused keeps the name
+                    res = _name_rescue(_nh, key, "starved")
                 _clip_ledger(link, res)           # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
                 return res
             except Exception as e:
                 res = _err_res(e)
+                _nh = _NAME_HUNTS.get(key)
+                if _nh is not None:
+                    res = _name_rescue(_nh, key, "error: %s" % type(e).__name__)
+                    return res
                 raise
             finally:
+                _NAME_HUNTS.pop(key, None)
                 E.SCAN_TALLY.reset(ttok)
                 _budget_log(key, "hunt", tally)
                 (_PROG.get(key) or {}).pop("cands", None)

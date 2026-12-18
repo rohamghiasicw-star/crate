@@ -16,6 +16,9 @@ Proves:
                           the song at once and the /edits that follows hunts in full (never a
                           replay of the cut answer). X, correction, admin, starved hunt, a full
                           store and the TTL all drop it; it survives a deploy.
+  NAME HIT HUNT           the /edits after a name hit keeps the first scan's routes (the phone's
+                          ?pf= read is carried over from the /base) and never ends in an error or
+                          busy card: an unreadable reel, a refusal or no song keeps the name.
   CRATE_CHECK_TRUSTED_ONLY only an owner's check mark saves or locks an answer; anyone else's is
                           feedback only (owners' decision, Thu 17 Dec 2026).
 run: /usr/bin/python3 test_cache_1217.py"""
@@ -378,6 +381,152 @@ class NameRows(Base):
 
     def test_replayed_answers_never_write_a_name(self):
         self.assertFalse(S._name_put(REEL, self.budget(vid_hit=True), None, "hunt_budget"))
+
+
+# ------------------------------------------------------------------ CACHE 1217 B: the hunt after a name hit
+class FakeSlot(object):
+    """A phone_fetch slot (phone_fetch._Slot): the phone's read of the reel, posted to /phonefetch."""
+    def __init__(self):
+        self.asked = []
+
+    def reel(self, code, timeout=None):
+        self.asked.append((code, timeout))
+        return None, "timeout"
+
+
+class NameHunt(Base):
+    """The /edits after a name hit runs the whole scan (no parked session). It keeps every route the
+    first scan had (the phone's own read via ?pf=, carried from the /base; relays, patience and the
+    paid route live inside ig.get_reel) and never ends in an error card: when it cannot read the
+    reel, is refused or names nothing, the user keeps the name as a finished answer, stored nowhere."""
+
+    def setUp(self):
+        Base.setUp(self)
+        self._p1, self._p2, self._gs = S._p1, S._p2, S.E.get_source
+        self.slot = FakeSlot()
+        S._NAME_HITS.clear()
+        S._name_put(REEL, answer(None, rows=[], hunt_budget=True),
+                    dict(BASE_VIEW, _phone_named=False), "hunt_budget")
+
+    def tearDown(self):
+        S._p1, S._p2, S.E.get_source = self._p1, self._p2, self._gs
+        Base.tearDown(self)
+
+    def name_hit(self, slot="default"):
+        """The page's /base, answered by the name row, with this scan's ?pf= slot bound."""
+        tok = S.PF.CUR.set(self.slot if slot == "default" else slot)
+        try:
+            b = S._answer_get(REEL, REEL, "base")
+        finally:
+            S.PF.CUR.reset(tok)
+        self.assertTrue(b["name_hit"])
+        return b
+
+    def assert_kept_name(self, r, why_start):
+        self.assertEqual(r["result"], "found")
+        self.assertEqual(r["base_song"], "Struggle (Slowed)")
+        self.assertFalse(r["edits_pending"])
+        self.assertIsNone(r["exact"])
+        self.assertTrue(r["name_rescue"].startswith(why_start), r["name_rescue"])
+        self.assertTrue(r["uncached"])
+        self.assertFalse(r["vid_ok"])
+        for k in ("error", "busy", "name_hit", "replay"):
+            self.assertFalse(r.get(k), k)
+        # stored nowhere, and the name row is still there for the next scan
+        self.assertEqual((S.CACHE, S.VID_CACHE, S.SOUND_CACHE), ({}, {}, {}))
+        self.assertIn(VK, S.NAMES)
+        self.assertEqual(tlog("name_rescue")[-1]["vkey"], VK)
+
+    def test_unreadable_reel_keeps_the_name_and_the_phone_route_was_asked(self):
+        seen = {}
+
+        def get_source(url, defer_crosscheck=False, phone=None):
+            seen["phone"] = phone
+            if phone is not None:
+                phone("Dg_l0atyrti", 5.0)          # ig.get_reel asks the phone first
+            raise RuntimeError("instagram did not answer")
+
+        def p1(url, key, forced=False):
+            S._get_source_noted(url, key)          # the real route wiring (?pf= slot -> ig.get_reel)
+            raise AssertionError("not reached")
+
+        S.E.get_source, S._p1 = get_source, p1
+        self.name_hit()
+        r = S._edits_job(REEL, None)
+        self.assertIsNotNone(seen["phone"])          # the /base's phone read reached the hunt
+        self.assertEqual(self.slot.asked, [("Dg_l0atyrti", 5.0)])
+        self.assert_kept_name(r, "error: RuntimeError")
+        self.assertIsNone(S.PF.CUR.get())            # and the slot does not leak past the hunt
+
+    def test_identify_edits_path_too(self):
+        def p1(url, key, forced=False):
+            self.assertIs(S.PF.CUR.get(), self.slot)
+            raise RuntimeError("instagram photo post: Instagram only shows the song on photo posts")
+        S._p1 = p1
+        self.name_hit()
+        self.assert_kept_name(S.identify_edits(REEL), "error")
+
+    def test_busy_rate_limited_and_songless_answers_keep_the_name(self):
+        outs = [({"result": "rate_limited", "busy": "shazam"}, None),
+                ({"result": "error", "error": "x"}, {"src": {}}),
+                ({"result": "no_match"}, {"src": {}, "worth": False})]
+        for out in outs:
+            S._NAME_HITS.clear()
+            S._p1 = lambda url, key, forced=False, _o=out: (dict(_o[0]), _o[1])
+            self.name_hit()
+            self.assert_kept_name(S._edits_job(REEL, None), out[0]["result"])
+
+    def test_a_hunt_that_ends_with_nothing_keeps_the_name(self):
+        S._p1 = lambda url, key, forced=False: ({"result": "found", "base_song": "Struggle"},
+                                                {"src": {}, "worth": True})
+        S._p2 = lambda ctx, on_cand=None: {"result": "error", "error": "hunt died"}
+        self.name_hit()
+        self.assert_kept_name(S._edits_job(REEL, None), "error")
+
+    def test_a_real_hunt_answer_stands(self):
+        S._p1 = lambda url, key, forced=False: ({"result": "found", "base_song": "Struggle"},
+                                                {"src": {}, "worth": True})
+        full = answer(VOUCH, rows=[])
+        S._p2 = lambda ctx, on_cand=None: full
+        self.name_hit()
+        n0 = len(tlog("name_rescue"))
+        self.assertIs(S._edits_job(REEL, None), full)
+        self.assertEqual(len(tlog("name_rescue")), n0)
+
+    def test_the_engines_own_retraction_still_stands(self):
+        S._p1 = lambda url, key, forced=False: ({"result": "uncertain", "base_uncertain": True},
+                                                {"src": {}, "worth": False})
+        self.name_hit()
+        self.assertEqual(S._edits_job(REEL, None)["result"], "uncertain")
+
+    def test_no_name_hit_no_rescue(self):
+        # a cold /edits that no name row answered (a restart under the page) is unchanged
+        def p1(url, key, forced=False):
+            raise RuntimeError("instagram did not answer")
+        S._p1 = p1
+        with self.assertRaises(RuntimeError):
+            S._edits_job(REEL, None)
+
+    def test_gate_refuses_the_hunt_slot_the_user_keeps_the_name(self):
+        class Gate(object):
+            def claim(self, key, path):
+                return None
+
+            def acquire(self, **kw):
+                return None, "slots"
+        real = S.GATE
+        S.GATE = Gate()
+        try:
+            self.name_hit()
+            h = FakeH()
+            f, own = S._flight_open("hunt", REEL)
+            S.H._hunt_owner(h, f, "/edits", REEL, REEL, False)
+        finally:
+            S.GATE = real
+        body = json.loads(h.out.getvalue().decode())
+        self.assertTrue(body["name_rescue"].startswith("busy"))
+        self.assertFalse(body.get("busy"))
+        self.assertEqual(body["base_song"], "Struggle (Slowed)")
 
 
 # ------------------------------------------------------------------ CRATE_CHECK_TRUSTED_ONLY
