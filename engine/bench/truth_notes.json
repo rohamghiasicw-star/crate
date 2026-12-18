@@ -1,0 +1,255 @@
+{
+ "ig:DgxKLPYRpaM": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found: every \"STRUCT (Tiktok Version)\" upload reads 0.803x (fp 0.86), so the clip is a further-slowed TikTok version; 0.71x vs the original STRUCT is consistent (0.80 x 0.89)",
+  "why_missed": "no upload at the clip speed exists in SC search"
+ },
+ "ig:DgoRj7poKPc": {
+  "crown_urls": [
+   "https://www.youtube.com/watch?v=rQHz0kvndDI"
+  ],
+  "known": true,
+  "how": "user pick; live: core 1.000 fp 0.762 at vspeed 0.826 (clip 17% slower)",
+  "why_missed": "in pool, refused by the tempo gate; closest card needs the song words \"Die Herdplatte\" in the title"
+ },
+ "ig:Dgmh3vPoFEE": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:DghbxJSsogc": {
+  "crown_urls": [
+   "https://soundcloud.com/purestsnow/im-never-looking-back"
+  ],
+  "known": true,
+  "how": "verified by the live correction of 2026-12-13 (at 11 s core 1.000 fp 0.838)",
+  "why_missed": "match sits past the 20 s head; live correction added after the vote"
+ },
+ "ig:DgxgDx4s7pi": {
+  "crown_urls": [
+   "https://soundcloud.com/user-491180053/udiennx-struct-tiktok-version"
+  ],
+  "known": true,
+  "how": "verified: core 1.000, best section fp 0.857 at 8 s, speed 1.000, reversed fp 0.560",
+  "why_missed": "downloaded, refused by the tilt gate (17.1 dB: clip thinner than the upload)"
+ },
+ "ig:DfWYrT1TQUo": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:DgxpYCrtPI5": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found: same as DgxKLPYRpaM (TikTok version at 0.803x, fp 0.864)",
+  "why_missed": "no upload at the clip speed"
+ },
+ "ig:Dgq1Bg4yh8A": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:Dg0R5Haz8av": {
+  "crown_urls": [
+   "https://soundcloud.com/user-491180053/udiennx-struct-tiktok-version"
+  ],
+  "known": true,
+  "how": "verified: best fp 0.900 at 9 s, speed 1.000, reversed fp 0.556",
+  "why_missed": "never searched/downloaded (named \"Good Time\" first, then STRUCT (Slowed) via posted_wins; pool held other STRUCT edits)"
+ },
+ "tt:ZSGjvcKuv": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:DgyGYWtN4F0": {
+  "crown_urls": [
+   "https://www.youtube.com/watch?v=Nmg--iomY6A"
+  ],
+  "known": true,
+  "how": "user pick; live head core 0.714 fp 0.586 v 1.029, section never read (seek skip fetch)",
+  "why_missed": "in pool, below the fp floor on its head"
+ },
+ "ig:DgWwPEAI2Xq": {
+  "crown_urls": [
+   "https://soundcloud.com/user-491180053/udiennx-struct-tiktok-version"
+  ],
+  "known": true,
+  "how": "probable: best fp 0.717 at 15 s, speed 1.000, reversed fp 0.619 (gap 0.098); sargon \"Slowed + Reverb Intro omitted\" reads fp 0.913 but at 0.918x",
+  "why_missed": "never downloaded on live"
+ },
+ "ig:Df4QHQrA1t1": {
+  "crown_urls": [
+   "https://soundcloud.com/user-970054469-430152085/nilxpro-underjump-slowed"
+  ],
+  "known": true,
+  "how": "user pick; box slide: pick fp 0.803 speed 1.000 bass -0.6 dB vs crown fp 0.883 speed 1.019 bass +4.2 dB",
+  "why_missed": "ranked second: core 0.879 vs 1.000, raw fp 0.648 vs 0.664"
+ },
+ "ig:DgzZKQmIsbq": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:Dfkph2LzCXk": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found; SPEED LABEL WRONG: 4 Deezer + 3 Apple previews of the official master all read 0.842-0.844x (fp 0.80, reversed 0.64, confirm_ref True, consensus 18 win / 6 ref, spread 0.002); live said 0.70x",
+  "why_missed": "all 9 YouTube edits failed to download on live; label measured off reference heads"
+ },
+ "ig:Dg0QfLHCOHk": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:Df7_7vwixwB": {
+  "crown_urls": [
+   "https://soundcloud.com/aurelia26452/we-could-be-heroes-x-levels-1"
+  ],
+  "known": true,
+  "how": "verified on the release: Deezer preview of aurelia \"We Could Be Heroes X Levels (Super Slowed)\" head core 1.000 fp 0.937 speed 1.000 (best 0.981, reversed 0.662); the SoundCloud copy serves only a 30 s snippet (dur 29.8 s) without the clip section (slide best fp 0.631)",
+  "why_missed": "in pool, scored on its 30 s snippet (head core 0.13); live crowned \"(Best Part)\" as source at 0.758x"
+ },
+ "ig:DgaeCM_NqEb": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:DfDH-DYIgnD": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found; SPEED LABEL RIGHT: 2 Deezer previews of the official read 0.702x (fp 0.886-0.921, reversed 0.580-0.588)",
+  "why_missed": "only one 0.70x-ish upload (T3JAS flip) exists in the pool"
+ },
+ "ig:DfXu3B2skGM": {
+  "crown_urls": [
+   "https://www.youtube.com/watch?v=TPU8hI9sb3k"
+  ],
+  "known": true,
+  "how": "user pick (PANCADAO IMPERATRIZ own channel); live head core 0.0 fp 0.548, Shazam places the clip at 140 s, section never read; CRATE_POSTED_HOLD (live since 12-16) names Tom Odell as posted instead",
+  "why_missed": "scored on the wrong 20 s"
+ },
+ "ig:Dg8BLWUyk0l": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found: 10 SoundCloud \"monster\" rows all fp <= 0.60; Deezer preview of DELEY \"MEGA THE MONSTER\" does not overlap the 13 s clip (fp 0.54)",
+  "why_missed": "hunt budget: wave 1 skipped past T, 0 of 344 found rows downloaded"
+ },
+ "ig:DfzaWMwMZjk": {
+  "crown_urls": [
+   "https://www.youtube.com/watch?v=gNDDUb39KlA"
+  ],
+  "known": true,
+  "how": "user pick (Flame Runner channel); live head core 0.29 fp 0.574",
+  "why_missed": "scored on the head only, YouTube"
+ },
+ "tt:ZSGmDgGeP": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:Dg_zoHIRRPn": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:Dg-cZILPvdb": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:Dg8rHCuh2pN": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:DXbuDsIk_l2": {
+  "crown_urls": [
+   "https://soundcloud.com/yandrypereira/michael-cera-clay-pigeons-blaze-foley-cover"
+  ],
+  "known": true,
+  "how": "verified: Apple preview of Michael Cera \"Clay Pigeons\" best fp 0.714 at 1.000 (clip window 10 s); live crown \"Oliver Walker - Clay Pigeons\" (YouTube NYsr1hgigRU, fp 0.700 at 1.000) reads as the same recording under another name; the correctly titled Michael Cera upload fp 0.696 at 1.000",
+  "why_missed": "naming: posted Michael Cera (5 windows, exact n=4 < POSTED_HOLD_N 5) lost to the sweep \"Boingy\"; the crown is a mislabeled copy, so the card named Oliver Walker"
+ },
+ "tt:ZT542Bu92": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found: SoundCloud rows fp <= 0.63 (reversed 0.62), Sincere of LBP Deezer preview fp 0.60",
+  "why_missed": "hunt budget: wave 1 skipped past T, 0 of 311 found rows downloaded"
+ },
+ "tt:ZSG9b275Y": {
+  "crown_urls": [
+   "https://soundcloud.com/k-ng-f-re/do-i-wanna-know-best-part"
+  ],
+  "known": true,
+  "how": "user pick, MEASUREMENT DISAGREES on speed: pick fp 0.897 at 1.059x (clip window 20 s); crown moonlitdare fp 0.868 at 1.000x (at 228 s)",
+  "why_missed": "crown is at the clip speed, pick is 6% off"
+ },
+ "ig:DfngXhMgspS": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:DhBZUlkgKzC": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found: Apple \"Janji & Johnning - Heroes Tonight (Slowed)\" preview fp 0.677 at 0.963x; the clip reads 8-10 dB more bass than every release; live pool \"[Bass Boosted]\" core 1.000 fp 0.804 at 0.900x (tempo refused)",
+  "why_missed": "no bass-boosted upload at the clip speed"
+ },
+ "ig:DhDiISKto3t": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "tt:ZPFSW7qP5": {
+  "crown_urls": [
+   "https://soundcloud.com/shimo-162561634/cachalot-2016-sped-up-glitchy"
+  ],
+  "known": true,
+  "how": "user pick, MEASUREMENT DISAGREES on speed: pick fp 0.890 at 0.751x; crown prttyav3boi fp 0.854 at 1.000x",
+  "why_missed": "crown is at the clip speed, pick is 25% off"
+ },
+ "tt:ZSGxkSQoB": {
+  "crown_urls": [],
+  "known": false,
+  "how": "verified, VOTE DISAGREES WITH AUDIO: Apple + Deezer previews of DJ XGD und DJ Madix \"FUNK DO UNTITLED(SUPER SLOWED)\" read speed 1.000 fp 0.759-0.764 (reversed 0.61-0.65); plain 0.892x, (SLOWED) 0.944x, (SPEED UP) 0.842x; Sigur Ros Untitled #9 fp 0.638. The live crown is a copy of that release (fp 0.80 at 1.000)",
+  "why_missed": "live crown matches the release the audio names; the vote may want the official release or another layer"
+ },
+ "ig:DhECVqINCMe": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not found (no ground-truth run reached an upload at fp >= 0.70)",
+  "why_missed": ""
+ },
+ "ig:Dg_l0atyrti": {
+  "crown_urls": [
+   "https://www.youtube.com/watch?v=eSWQf3w9ITI"
+  ],
+  "known": true,
+  "how": "probable, not audio-verified: YouTube \"clarity!\" by \"b4rn - Topic\" (oEmbed) is the exact release Shazam named; YouTube is walled on the test box and the Mac; no SoundCloud row and no Apple/Deezer preview of it found",
+  "why_missed": "hunt cap killed all 14 wave-1 downloads in flight (this row among them), both scans"
+ },
+ "ig:DhBDMZoyB9R": {
+  "crown_urls": [
+   "https://soundcloud.com/tokumoon/moonlight-jerseyclub",
+   "https://soundcloud.com/phonkxz/moonlight-jerseyclub"
+  ],
+  "known": true,
+  "how": "verified: head core 1.000 fp 0.777 speed 1.000 (TXKUMOON own upload); phonkxz copy fp 0.773 speed 1.000",
+  "why_missed": "naming: 6 as-posted windows named TXKUMOON \"Moonlight #jerseyclub\" (no Shazam track offset, so POSTED_HOLD could not count them); Ren \"Moonlight (Speed)\" (a sped-up copy heard only at 1.18-1.25) took the name; hunt searched \"Ren Moonlight\" (Ren and Stimpy rows); posted lane found the upload but got no download slot (cap). With the right name the tilt gate refuses it (clip 15 dB thinner)"
+ }
+}

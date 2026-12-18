@@ -1,0 +1,168 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "When I Close My Eyes",
+"artist": "Tom Odell",
+"shazam_id": "842266217",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/842266217?timeSkew=0.00025248528",
+"t_total": 0.5,
+"offset_seconds": 124.64941406199999
+},
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "When I Close My Eyes",
+"artist": "Tom Odell",
+"shazam_id": "842266217",
+"frequency_skew": -0.0001208186149597168,
+"web_url": "https://www.shazam.com/track/842266217?timeSkew=-0.00033062696",
+"t_total": 0.5,
+"offset_seconds": 130.655734375
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Mel\u00f4 de Maverick (Reggae Remix)",
+"artist": "Pancad\u00e3o Imperatriz",
+"shazam_id": "881284262",
+"frequency_skew": 0.0005155801773071289,
+"web_url": "https://www.shazam.com/track/881284262?timeSkew=0.01034379",
+"t_total": 0.5,
+"offset_seconds": 140.6164375
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Ghost Mode Dance",
+"artist": "Dico Wang",
+"shazam_id": "856914924",
+"frequency_skew": 0.011014699935913086,
+"web_url": "https://www.shazam.com/track/856914924?timeSkew=0.009850502",
+"t_total": 0.5,
+"offset_seconds": 14.252458007
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "When I Close My Eyes",
+"artist": "Tom Odell",
+"shazam_id": "842266217",
+"frequency_skew": -0.0001208186149597168,
+"web_url": "https://www.shazam.com/track/842266217?timeSkew=3.0994415e-06",
+"t_total": 0.5,
+"offset_seconds": 142.65209375
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "When I Close My Eyes",
+"artist": "Tom Odell",
+"shazam_id": "842266217",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/842266217?timeSkew=0.00012731552",
+"t_total": 0.5,
+"offset_seconds": 148.65096875
+},
+"36.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "When I Close My Eyes",
+"artist": "Tom Odell",
+"shazam_id": "842266217",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/842266217?timeSkew=0.00016260147",
+"t_total": 0.5,
+"offset_seconds": 160.650984375
+},
+"42.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "When I Close My Eyes",
+"artist": "Tom Odell",
+"shazam_id": "842266217",
+"frequency_skew": -0.0002416372299194336,
+"web_url": "https://www.shazam.com/track/842266217?timeSkew=0.00041496754",
+"t_total": 0.5,
+"offset_seconds": 166.650546875
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": true,
+"reason": "match",
+"title": "Essential Hits",
+"artist": "Cologne",
+"shazam_id": "301880512",
+"frequency_skew": -0.0059372782707214355,
+"web_url": "https://www.shazam.com/track/301880512?timeSkew=0.022188067",
+"t_total": 0.5,
+"offset_seconds": 150.4131875
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Mel\u00f4 de Maverick (Reggae Remix)",
+"artist": "Pancad\u00e3o Imperatriz",
+"shazam_id": "881284262",
+"frequency_skew": 0.028537511825561523,
+"web_url": "https://www.shazam.com/track/881284262?timeSkew=0.0374583",
+"t_total": 0.5,
+"offset_seconds": 140.617546875
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "\u0628\u0641\u0643\u0631 \u0641\u064a\u0643 \u064a\u0627 \u0646\u0646 \u0639\u064a\u0646\u064a \u0627\u0644\u0646\u0647\u0627\u0631\u062f\u0629",
+"artist": "\u0633\u062d\u0631 \u062d\u0628\u064a\u0628\u0629",
+"shazam_id": "913494116",
+"frequency_skew": -0.006263017654418945,
+"web_url": "https://www.shazam.com/track/913494116?timeSkew=0.0015960932",
+"t_total": 0.5,
+"offset_seconds": 114.623867187
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

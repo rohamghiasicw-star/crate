@@ -1,0 +1,61 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "\u0422\u044b \u0438 \u044f",
+"artist": "Xcho",
+"shazam_id": "608418602",
+"frequency_skew": -0.00032216310501098633,
+"web_url": "https://www.shazam.com/track/608418602?timeSkew=-2.6881695e-05",
+"t_total": 0.5,
+"offset_seconds": 17.172130859
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "\u0422\u044b \u0438 \u044f",
+"artist": "Xcho",
+"shazam_id": "608418602",
+"frequency_skew": 0.0008058547973632812,
+"web_url": "https://www.shazam.com/track/608418602?timeSkew=-0.00025475025",
+"t_total": 0.5,
+"offset_seconds": 11.172430664
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "\u0422\u044b \u0438 \u044f",
+"artist": "Xcho",
+"shazam_id": "608418602",
+"frequency_skew": 0.0003222227096557617,
+"web_url": "https://www.shazam.com/track/608418602?timeSkew=0.0043656826",
+"t_total": 0.5,
+"offset_seconds": 29.157810546
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "\u0422\u044b \u0438 \u044f",
+"artist": "Xcho",
+"shazam_id": "608418602",
+"frequency_skew": 0.0002301931381225586,
+"web_url": "https://www.shazam.com/track/608418602?timeSkew=0.00019788742",
+"t_total": 0.5,
+"offset_seconds": 23.167884765
+}
+}

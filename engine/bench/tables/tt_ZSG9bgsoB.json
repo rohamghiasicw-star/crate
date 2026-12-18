@@ -1,0 +1,62 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "s3lf-d3struct1on (Slowed)",
+"artist": "STAKILLAZ",
+"shazam_id": "907846681",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/907846681?timeSkew=0.00012111664",
+"t_total": 0.5,
+"offset_seconds": 4.579481445000001
+},
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "s3lf-d3struct1on (Slowed)",
+"artist": "STAKILLAZ",
+"shazam_id": "907846681",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/907846681?timeSkew=0.00011110306",
+"t_total": 0.5,
+"offset_seconds": 10.583829101
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "s3lf-d3struct1on (Sped Up)",
+"artist": "STAKILLAZ",
+"shazam_id": "908165616",
+"frequency_skew": 0.009021520614624023,
+"web_url": "https://www.shazam.com/track/908165616?timeSkew=0.0092237",
+"t_total": 0.5,
+"offset_seconds": 3.852872802
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "s3lf-d3struct1on",
+"artist": "STAKILLAZ",
+"shazam_id": "908654781",
+"frequency_skew": -0.002252817153930664,
+"web_url": "https://www.shazam.com/track/908654781?timeSkew=-0.00211519",
+"t_total": 0.5,
+"offset_seconds": 4.086358154
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "s3lf-d3struct1on (Slowed)",
+"artist": "STAKILLAZ",
+"shazam_id": "907846681",
+"frequency_skew": -0.0001208186149597168,
+"web_url": "https://www.shazam.com/track/907846681?timeSkew=0.00034201145",
+"t_total": 0.5,
+"offset_seconds": 16.579662109
+}
+}

@@ -1,0 +1,152 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "Levels",
+"artist": "Avicii",
+"shazam_id": "874173275",
+"frequency_skew": -0.0061944127,
+"web_url": "https://www.shazam.com/track/874173275?timeSkew=0.053398013",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Good Time",
+"artist": "Owl City & Carly Rae Jepsen",
+"shazam_id": "873872647",
+"frequency_skew": 0.039503694,
+"web_url": "https://www.shazam.com/track/873872647?timeSkew=0.040267944",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Good Time",
+"artist": "Owl City & Carly Rae Jepsen",
+"shazam_id": "62298824",
+"frequency_skew": -0.040578127,
+"web_url": "https://www.shazam.com/track/62298824?timeSkew=-0.042593777",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "Good Time",
+"artist": "Owl City & Carly Rae Jepsen",
+"shazam_id": "62298824",
+"frequency_skew": -0.00044292212,
+"web_url": "https://www.shazam.com/track/62298824?timeSkew=-0.00027161837",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": true,
+"reason": "match",
+"title": "Good Time",
+"artist": "Owl City & Carly Rae Jepsen",
+"shazam_id": "62298824",
+"frequency_skew": 0.039378047,
+"web_url": "https://www.shazam.com/track/62298824?timeSkew=0.03855014",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": true,
+"reason": "match",
+"title": "Levels (Radio Edit)",
+"artist": "Avicii",
+"shazam_id": "63266099",
+"frequency_skew": -0.00882107,
+"web_url": "https://www.shazam.com/track/63266099?timeSkew=0.050652504",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": true,
+"reason": "match",
+"title": "Travel to East",
+"artist": "Johonna Walker",
+"shazam_id": "219489359",
+"frequency_skew": -0.0065511465,
+"web_url": "https://www.shazam.com/track/219489359?timeSkew=0.04291749",
+"t_total": 0.5
+},
+"8.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Good Time",
+"artist": "\u5eb7\u6d3e & \u5f26\u5fc3\u6a02",
+"shazam_id": "626184723",
+"frequency_skew": -0.0063830614,
+"web_url": "https://www.shazam.com/track/626184723?timeSkew=-0.0081502795",
+"t_total": 0.5
+},
+"8.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Good Time",
+"artist": "Owl City & Carly Rae Jepsen",
+"shazam_id": "62298824",
+"frequency_skew": -0.040865123,
+"web_url": "https://www.shazam.com/track/62298824?timeSkew=-0.040914178",
+"t_total": 0.5
+},
+"8.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "Good Time",
+"artist": "Owl City & Carly Rae Jepsen",
+"shazam_id": "62298824",
+"frequency_skew": -0.0007649064,
+"web_url": "https://www.shazam.com/track/62298824?timeSkew=-0.00077307224",
+"t_total": 0.5
+}
+}

@@ -1,0 +1,67 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Don't Let Me Down (feat. Daya)",
+"artist": "The Chainsmokers",
+"shazam_id": "584858707",
+"frequency_skew": 0.04500246047973633,
+"web_url": "https://www.shazam.com/track/584858707?timeSkew=0.04529679",
+"t_total": 0.5,
+"offset_seconds": 29.18321875
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Don't Let Me Down (feat. Daya)",
+"artist": "The Chainsmokers",
+"shazam_id": "584858707",
+"frequency_skew": 0.04466581344604492,
+"web_url": "https://www.shazam.com/track/584858707?timeSkew=0.045490026",
+"t_total": 0.5,
+"offset_seconds": 22.90696289
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Don't Let Me Down (feat. Daya) [W&W Remix]",
+"artist": "The Chainsmokers",
+"shazam_id": "315861563",
+"frequency_skew": 0.04197657108306885,
+"web_url": "https://www.shazam.com/track/315861563?timeSkew=0.042077422",
+"t_total": 0.5,
+"offset_seconds": 39.478027343
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Don't Let Me Down (feat. Daya) [W&W Remix]",
+"artist": "The Chainsmokers",
+"shazam_id": "315861563",
+"frequency_skew": -0.027484655380249023,
+"web_url": "https://www.shazam.com/track/315861563?timeSkew=-0.027404428",
+"t_total": 0.5,
+"offset_seconds": 39.488308593
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Don't Let Me Down (Slowed)",
+"artist": "slowed songs & Lethargic Sounds",
+"shazam_id": "624002589",
+"frequency_skew": 0.012685418128967285,
+"web_url": "https://www.shazam.com/track/624002589?timeSkew=0.012272477",
+"t_total": 0.5,
+"offset_seconds": 25.56105664
+},
+"18.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

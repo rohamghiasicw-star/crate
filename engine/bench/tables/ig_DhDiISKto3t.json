@@ -1,0 +1,84 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Killer",
+"artist": "citrulinq",
+"shazam_id": "690211833",
+"frequency_skew": -0.024346232414245605,
+"web_url": "https://www.shazam.com/track/690211833?timeSkew=-0.024638236",
+"t_total": 0.5,
+"offset_seconds": 48.424988281
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Killer",
+"artist": "citrulinq",
+"shazam_id": "690211833",
+"frequency_skew": -0.02549070119857788,
+"web_url": "https://www.shazam.com/track/690211833?timeSkew=-0.024751604",
+"t_total": 0.5,
+"offset_seconds": 42.575035156
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Killer",
+"artist": "Venax",
+"shazam_id": "688723485",
+"frequency_skew": 0.007316231727600098,
+"web_url": "https://www.shazam.com/track/688723485?timeSkew=0.007810235",
+"t_total": 0.5,
+"offset_seconds": 39.300242187
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Killer",
+"artist": "Mareux",
+"shazam_id": "837503488",
+"frequency_skew": 0.007843732833862305,
+"web_url": "https://www.shazam.com/track/837503488?timeSkew=0.008603573",
+"t_total": 0.5,
+"offset_seconds": 36.732757812
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Get back to work",
+"artist": "The Goal",
+"shazam_id": "835804422",
+"frequency_skew": -0.0036295652389526367,
+"web_url": "https://www.shazam.com/track/835804422?timeSkew=0.03739655",
+"t_total": 0.5,
+"offset_seconds": 207.20046875
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Get back to work",
+"artist": "The Goal",
+"shazam_id": "835804422",
+"frequency_skew": -0.004380226135253906,
+"web_url": "https://www.shazam.com/track/835804422?timeSkew=0.03786707",
+"t_total": 0.5,
+"offset_seconds": 213.425765625
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Get back to work",
+"artist": "The Goal",
+"shazam_id": "835804422",
+"frequency_skew": -0.004683792591094971,
+"web_url": "https://www.shazam.com/track/835804422?timeSkew=0.037406325",
+"t_total": 0.5,
+"offset_seconds": 219.649984375
+}
+}

@@ -1,0 +1,57 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "seja diferente",
+"artist": "Allba",
+"shazam_id": "908711917",
+"frequency_skew": -0.00020134449,
+"web_url": "https://www.shazam.com/track/908711917?timeSkew=-0.00013804436",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "seja diferente",
+"artist": "Allba",
+"shazam_id": "908711917",
+"frequency_skew": 0.00070905685,
+"web_url": "https://www.shazam.com/track/908711917?timeSkew=0.00029611588",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"30.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"18.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"48.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"36.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

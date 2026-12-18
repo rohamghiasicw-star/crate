@@ -1,0 +1,92 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Monster Fitness Music Moombahton Bootleg)",
+"artist": "DJ Yoyo Sanchez",
+"shazam_id": "341969749",
+"frequency_skew": 0.0142364501953125,
+"web_url": "https://www.shazam.com/track/341969749?timeSkew=0.018830657",
+"t_total": 0.5,
+"offset_seconds": 15.205314453000002
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "The Monster (feat. Rihanna)",
+"artist": "Eminem",
+"shazam_id": "100444161",
+"frequency_skew": 0.014358997344970703,
+"web_url": "https://www.shazam.com/track/100444161?timeSkew=-0.000106334686",
+"t_total": 0.5,
+"offset_seconds": 204.70959375
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "MEGA THE MONSTER",
+"artist": "DELEY",
+"shazam_id": "693406187",
+"frequency_skew": -0.015980422496795654,
+"web_url": "https://www.shazam.com/track/693406187?timeSkew=-0.022470891",
+"t_total": 0.5,
+"offset_seconds": 9.671956054
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "MEGA THE MONSTER",
+"artist": "DELEY",
+"shazam_id": "693406187",
+"frequency_skew": 0.010607600212097168,
+"web_url": "https://www.shazam.com/track/693406187?timeSkew=0.0017017126",
+"t_total": 0.5,
+"offset_seconds": 9.678190429
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "MEGA THE MONSTER",
+"artist": "DELEY",
+"shazam_id": "693406187",
+"frequency_skew": 0.036618947982788086,
+"web_url": "https://www.shazam.com/track/693406187?timeSkew=0.02920115",
+"t_total": 0.5,
+"offset_seconds": 9.673320312
+}
+}

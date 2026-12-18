@@ -1,0 +1,68 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "hot girl bummer",
+"artist": "blackbear",
+"shazam_id": "486825268",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/486825268?timeSkew=-0.0021479726",
+"t_total": 0.5,
+"offset_seconds": 154.32396875
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "hot girl bummer",
+"artist": "blackbear",
+"shazam_id": "486825268",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/486825268?timeSkew=-0.0021358132",
+"t_total": 0.5,
+"offset_seconds": 148.335
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Hot Girl Bummer - Speed",
+"artist": "INDRAGERSN",
+"shazam_id": "624731497",
+"frequency_skew": -0.04398888349533081,
+"web_url": "https://www.shazam.com/track/624731497?timeSkew=-0.046168208",
+"t_total": 0.5,
+"offset_seconds": 126.82646875
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "hot girl bummer (sped up)",
+"artist": "skyemane & Sapphink",
+"shazam_id": "710224382",
+"frequency_skew": -0.03404247760772705,
+"web_url": "https://www.shazam.com/track/710224382?timeSkew=-0.03750497",
+"t_total": 0.5,
+"offset_seconds": 43.176105468
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Hot Girl Bummer",
+"artist": "blackbear",
+"shazam_id": "604964865",
+"frequency_skew": 0.04004800319671631,
+"web_url": "https://www.shazam.com/track/604964865?timeSkew=0.03753209",
+"t_total": 0.5,
+"offset_seconds": 182.2548125
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "hot girl bummer",
+"artist": "blackbear",
+"shazam_id": "486825268",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/486825268?timeSkew=-0.0010721684",
+"t_total": 0.5,
+"offset_seconds": 160.309078125
+}
+}

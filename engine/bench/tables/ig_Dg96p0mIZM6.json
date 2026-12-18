@@ -1,0 +1,116 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "SKORN - Ultra Slowed",
+"artist": "VUKEINE",
+"shazam_id": "824658687",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/824658687?timeSkew=-0.00016725063",
+"t_total": 0.5,
+"offset_seconds": 20.630361328
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "SKORN - Ultra Slowed",
+"artist": "VUKEINE",
+"shazam_id": "824658687",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/824658687?timeSkew=2.026558e-06",
+"t_total": 0.5,
+"offset_seconds": 14.629298828000001
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "SKORN - Super Slowed",
+"artist": "VUKEINE",
+"shazam_id": "824396317",
+"frequency_skew": -0.002206861972808838,
+"web_url": "https://www.shazam.com/track/824396317?timeSkew=-0.0021430254",
+"t_total": 0.5,
+"offset_seconds": 13.059504881999999
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "SKORN - Slowed",
+"artist": "VUKEINE",
+"shazam_id": "825017558",
+"frequency_skew": -0.04763960838317871,
+"web_url": "https://www.shazam.com/track/825017558?timeSkew=-0.047507107",
+"t_total": 0.5,
+"offset_seconds": 11.616958984
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "STOP",
+"artist": "VUKEINE",
+"shazam_id": "864088612",
+"frequency_skew": -0.0365290641784668,
+"web_url": "https://www.shazam.com/track/864088612?timeSkew=-0.036311984",
+"t_total": 0.5,
+"offset_seconds": 16.625755859
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Skorn",
+"artist": "1BIGMARTINS",
+"shazam_id": "842111528",
+"frequency_skew": 0.0002416372299194336,
+"web_url": "https://www.shazam.com/track/842111528?timeSkew=3.886223e-05",
+"t_total": 0.5,
+"offset_seconds": -0.914622375
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Skorn",
+"artist": "1BIGMARTINS",
+"shazam_id": "842111528",
+"frequency_skew": -0.03734356164932251,
+"web_url": "https://www.shazam.com/track/842111528?timeSkew=-0.037460506",
+"t_total": 0.5,
+"offset_seconds": -0.914764465
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "SKORN - Super Slowed",
+"artist": "VUKEINE",
+"shazam_id": "824396317",
+"frequency_skew": 0.02429354190826416,
+"web_url": "https://www.shazam.com/track/824396317?timeSkew=0.024598122",
+"t_total": 0.5,
+"offset_seconds": 13.058883789
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "SKORN - Super Slowed",
+"artist": "VUKEINE",
+"shazam_id": "824396317",
+"frequency_skew": 0.04990184307098389,
+"web_url": "https://www.shazam.com/track/824396317?timeSkew=0.05129206",
+"t_total": 0.5,
+"offset_seconds": 13.055950195
+}
+}
