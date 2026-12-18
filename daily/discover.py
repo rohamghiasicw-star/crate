@@ -4,10 +4,11 @@
     python3 discover.py            show what it would queue
     python3 discover.py --take 8   queue 8 and record them as seen
 
-WHERE CLIPS COME FROM. `trending_tiktok.fetch()` returns trending SOUNDS from two sources.
-Only the tokchart rows carry a real TikTok sound id; the Apple Music rows are album links
-with no TikTok page behind them, so they yield no clips and are skipped here rather than
-silently producing nothing. Each usable sound has a page listing up to 10 videos (a hard
+WHERE CLIPS COME FROM. `trending_tiktok.fetch_sounds()` returns tokchart's trending SOUND
+charts (the homepage chart, then the per-country sound charts), every row with a real TikTok
+sound id. (Until 2026-12-18 this read `fetch()`, whose tokchart parser broke when tokchart
+redesigned, so every row was an Apple Music album link with no TikTok page and discover
+found 0 clips.) Each usable sound has a page listing up to 10 videos (a hard
 ceiling, documented in crate_engine.viral_sound_comments), so one fetch reaches roughly 40
 to 50 clips. That is enough for a day and not enough for a week, which is a known limit,
 not an oversight: when the same sounds stay charted the pool runs dry and this prints a
@@ -76,7 +77,7 @@ _ORIGINAL = re.compile(
     r"오리지널|オリジナル|မူရင်းအသံ|原声", re.I)
 
 
-def named_track(title):
+def named_track(title, song=None, song_by=None):
     """Is this sound an actual released track, or somebody's original audio?
 
     Deliberately NOT a string heuristic alone. "original sound" appears in a dozen
@@ -86,6 +87,14 @@ def named_track(title):
     decides whether the clip is auto graded or sent to a human, so a miss costs
     attention rather than truth.
     """
+    if song and song_by:
+        # tokchart's Song column: the catalogue track TikTok itself detected in the sound
+        try:
+            hit = links._itunes(song, song_by)
+        except Exception:
+            hit = None
+        if hit:
+            return {"song": song.strip(), "artist": song_by.strip()}
     t = (title or "").strip()
     if not t or _ORIGINAL.search(t):
         return None
@@ -103,14 +112,14 @@ def named_track(title):
 def discover(limit_sounds=12):
     """Trending sounds to candidate clips. Network heavy, no Shazam, no engine."""
     try:
-        rows = T.fetch(limit=limit_sounds)
+        rows = T.fetch_sounds(limit=limit_sounds)
     except Exception as e:
         return [], "trending fetch failed: %s" % e
     out, seen = [], _seen_ids()
     for r in rows:
         mid = _sound_id(r.get("url") or "")
         if not mid:
-            continue                       # Apple Music row, no TikTok page behind it
+            continue                       # no TikTok sound id on this row
         try:
             node = E.sound_page(mid) or {}
         except Exception:
@@ -118,7 +127,7 @@ def discover(limit_sounds=12):
         vids = node.get("videoList") or []
         if not vids:
             continue
-        expect = named_track(r.get("title"))
+        expect = named_track(r.get("title"), r.get("song"), r.get("song_by"))
         for v in E.pick_sound_videos(vids, top=PER_SOUND):
             author, vid = v.get("authorUniqueId"), v.get("id")
             if not author or not vid:

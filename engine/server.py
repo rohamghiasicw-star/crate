@@ -9901,9 +9901,9 @@ def identify_mic(blob, kind):
 _TREND = {"ts": 0, "rows": []}
 
 def trending_sounds():
-    """/trending - REAL TikTok trending sounds: tokchart's live TikTok sound chart
-    (videos-made-with-sound counts, tiktok.com/music links) topped up from the
-    actively-maintained Apple Music "TikTok Songs 2026" playlist. TikTok killed its own
+    """/trending - REAL TikTok trending songs: tokchart's live TikTok song charts (the
+    user's country, the other English-language charts, then global; see trending_tiktok),
+    topped up from the Apple Music "TikTok Songs" playlist only when those run short. TikTok killed its own
     Creative Center music chart (endpoint answers "deprecated" even with valid signing -
     see trending_tiktok_NOTES.md), so this is the closest real feed that exists.
     Cached 6h; falls back to the last good pull on error."""
@@ -9911,14 +9911,17 @@ def trending_sounds():
         return {"rows": _TREND["rows"], "cached": True}
     import trending_tiktok
     rows = []
-    for r in trending_tiktok.fetch(limit=20):
+    for r in trending_tiktok.fetch(limit=24):     # 4 spare: resolve_rows can drop an unnamed row
         rows.append({"title": r.get("title") or "",
                      "by": r.get("by") or "",
                      "uses": r.get("plays_or_uses"),      # videos made with the sound
                      "url": r.get("url") or "",
                      "art": r.get("art") or "",
                      "kind": r.get("kind") or "",
-                     "src": r.get("src") or ""})
+                     "src": r.get("src") or "",
+                     # song-chart rows: resolve_rows swaps the TikTok search for the Apple
+                     # track page, then drops this key
+                     "need_url": bool(r.get("need_url"))})
     rows = [r for r in rows if r["title"]]
     # Name the song or drop the row (Konnor, 2026-09-23). See resolve_rows for why a
     # title-only catalogue hit is not enough. A resolver failure keeps the raw rows
@@ -9927,6 +9930,9 @@ def trending_sounds():
         rows = trending_tiktok.resolve_rows(rows)
     except Exception:
         pass
+    rows = rows[:20]
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
     if rows:
         _TREND["ts"], _TREND["rows"] = time.time(), rows
     return {"rows": rows or _TREND["rows"]}

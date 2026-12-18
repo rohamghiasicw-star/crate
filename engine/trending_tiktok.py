@@ -12,30 +12,34 @@ no music tab at all. Full paper trail in trending_tiktok_NOTES.md.
 
 What this uses instead (both fetched live, nothing invented):
 
-1. tokchart.com  - an independent live TikTok sound chart (their own crawler).
-   The free homepage exposes the top ~5 ranked sounds with real TikTok sound
-   IDs, video-use counts and growth. Rows 6+ are paywalled and are skipped,
-   never guessed.
-2. Apple Music playlist "TikTok Songs 2026 | Viral Internet Hits"
-   (pl.35b7d6e334854d1585237d106e69bdc2, Topsify Global) - ~100 tracks,
-   actively maintained (verified fresh: current viral songs, incl. sped-up /
-   slowed cuts). Fills the list to `limit`. The page embeds the full track
-   list as JSON (id="serialized-server-data"); no auth, no key.
+1. tokchart.com  - an independent live TikTok chart (their own crawler).
+   Since its December 2026 redesign it publishes TikTok SONG charts, global
+   and per country (tiktok-trending-songs[/united-states|canada|uk|...]),
+   10 free rows each with Apple cover art. fetch() reads the user's country
+   first, then the other English-language charts, then global, deduped, so
+   20 rows come from 2 to 3 pages. Paywalled numbers are never read.
+   fetch_sounds() reads the SOUND charts (real TikTok sound ids) for
+   daily/discover.py.
+2. Apple Music playlist "TikTok Songs <month> 2026" (Filtr) - only tops the
+   list up when the tokchart charts fail or run short. The page embeds the
+   full track list as JSON (id="serialized-server-data"); no auth, no key.
 
 fetch(limit=20, region='US') -> list of dicts:
     rank            1-based position in the merged list
     title           song / sound title
     by              artist (or sound author)
-    plays_or_uses   int videos-made-with-sound (tokchart rows) or None (Apple)
-    url             TikTok sound page when we have the sound id, else the
-                    Apple Music song page (best available)
+    plays_or_uses   None on song-chart and Apple rows (tokchart paywalls the
+                    song numbers); fetch_sounds() rows carry the video count
+    url             a TikTok search for the song until resolve_rows swaps in
+                    the Apple Music track page; Apple rows: the song page
     art             cover art URL or ''
     kind            '' | 'slowed' | 'sped up' | 'remix' (detected from title)
     src             'tokchart' | 'applemusic'   (extra, for debugging/UI)
+    chart           tokchart rows: which chart ('united-states', 'global', ...)
     tiktok_search   (Apple rows only, extra) tiktok.com search URL for the song
 
-At most 2 HTTP requests per call (3 only if a non-US storefront 404s and we
-retry on 'us'). Stdlib only. Python 3.9.
+2 to 3 tokchart pages per call (up to 5 if charts overlap or fail), plus the
+Apple page only when tokchart runs short. Stdlib only. Python 3.9.
 
 Proof run:  python3 trending_tiktok.py [limit] [region]
 """
@@ -119,53 +123,167 @@ def _full_int(texts):
     return best
 
 
-def _fetch_tokchart():
-    """Top visible rows of tokchart's live global TikTok sound chart."""
-    page = _get(TOKCHART_URL)
+# TOKCHART CHANGED ITS PAGES (found 2026-12-18). The homepage rows now link
+# tokchart.com/sounds/<slug>_<id> instead of a tiktok-sound/<id> path, the columns moved, and
+# the free tier shows 10 rows, so the old parser read 0 rows and every Trending row was the
+# Apple playlist. tokchart also publishes SONG charts (the song behind the sounds, with Apple
+# cover art) globally and per country, 10 free rows each. The Trending tab now reads those, in
+# the order _song_chart_order gives, and only falls back to the Apple playlist when they fail.
+# The song charts' "videos / day" numbers sit behind a paywall button (class ui-blv, aria
+# "Locked. See plans"), so they are never read: a locked number is not data we were given.
+
+_SONG_CHARTS = {"US": "united-states", "CA": "canada", "GB": "uk", "UK": "uk",
+                "AU": "australia", "PH": "philippines", "NG": "nigeria"}
+# English-language charts after the user's own, then the global chart
+_SONG_CHART_FILL = ("united-states", "canada", "uk", "australia", None)
+
+
+def _song_chart_order(region="US"):
+    first = _SONG_CHARTS.get((region or "US").strip().upper())
+    order = [first] if first else []
+    for c in _SONG_CHART_FILL:
+        if c not in order:
+            order.append(c)
+    return order
+
+
+def _song_chart_url(chart):
+    return TOKCHART_URL + "tiktok-trending-songs" + ("/" + chart if chart else "")
+
+
+def _cell_texts(td_html):
+    return _strip_cell(td_html)
+
+
+def _parse_song_chart(page, chart=None):
+    """One tokchart song chart page -> rows in chart order (title, by, art)."""
     rows = []
     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S):
         if any(mkr in tr for mkr in _PAYWALL_MARKERS):
             continue
-        m = re.search(r"tiktok-sound/(\d+)", tr)
+        m = re.search(r'class="ui-t[^"]*">(.*?)</div>\s*<div class="ui-a[^"]*">(.*?)</div>', tr, re.S)
         if not m:
-            continue  # header or non-chart row
-        sound_id = m.group(1)
-        tds = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
-        if len(tds) < 4:
+            continue                       # header row
+        title = _html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip()
+        by = _html.unescape(re.sub(r"<[^>]+>", "", m.group(2))).strip()
+        if not title or not by or by in ("\u2013", "-"):
             continue
-        c_sound = _strip_cell(tds[1])   # [name, author?, type] or [user, display, type]
-        c_song = _strip_cell(tds[2])    # [title, artists, genre, ...] for UGC rows
-        c_videos = _strip_cell(tds[3])  # ['57K', '57,443']
-        if "Ad" in c_sound[:2]:
-            continue  # paid placement on the chart, not an earned rank
-        # drop the trailing type label from the sound cell
-        sound_type = ""
-        if c_sound and c_sound[-1] in ("Catalog Sound", "UGC Contains Music",
-                                       "Original Sound", "Commercial Sound"):
-            sound_type = c_sound.pop()
-        if len(c_song) >= 2:            # UGC row: real song metadata lives in td2
-            title, by = c_song[0], c_song[1]
-        elif c_sound:                   # catalog row: td1 is [sound title, artist]
-            title = c_sound[0]
-            by = c_sound[1] if len(c_sound) > 1 else ""
-        else:
-            continue
-        um = re.search(r'href="(https://www\.tiktok\.com/music/[^"]+)"', tr)
-        url = um.group(1) if um else "https://www.tiktok.com/music/x-%s" % sound_id
-        am = re.search(r'src="(https://[^"]*tiktokcdn[^"]*)"', tr)
+        am = re.search(r'<img[^>]+src="(https://[^"]+)"', tr)
+        art = am.group(1) if am else ""
+        if art and not re.search(r"mzstatic\.com|scdn\.co|dzcdn\.net", art):
+            art = ""                       # cover art only: never a video frame
+        q = urllib.parse.quote_plus(("%s %s" % (title, by))[:80])
         rows.append({
             "title": title,
             "by": by,
-            "plays_or_uses": _full_int(c_videos),
-            "url": url,
-            "art": am.group(1) if am else "",
+            "plays_or_uses": None,         # the chart's numbers are paywalled, see above
+            "url": "https://www.tiktok.com/search?q=" + q,
+            "art": art,
             "kind": _kind(title),
             "src": "tokchart",
-            "sound_type": sound_type,
+            "chart": chart or "global",
+            "need_url": True,              # resolve_rows swaps in the Apple Music track page
         })
-    if not rows:
-        raise RuntimeError("tokchart: page fetched but no visible chart rows parsed")
     return rows
+
+
+def _fetch_tokchart(region="US", want=20, get=None):
+    """tokchart's TikTok SONG charts, the user's country first, deduped, until `want` rows.
+    Raises only when no chart gave a row."""
+    get = get or _get
+    rows, seen, errors = [], set(), []
+    for chart in _song_chart_order(region):
+        try:
+            got = _parse_song_chart(get(_song_chart_url(chart), timeout=12), chart)
+        except Exception as e:
+            errors.append("%s: %s" % (chart or "global", e))
+            continue
+        if not got:
+            errors.append("%s: page fetched, 0 rows parsed" % (chart or "global"))
+        for r in got:
+            k = _dedupe_key(r)
+            if k in seen:
+                continue
+            seen.add(k)
+            rows.append(r)
+        if len(rows) >= want:
+            break
+    if not rows:
+        raise RuntimeError("tokchart: no song chart rows (%s)" % "; ".join(errors))
+    return rows
+
+
+_SOUND_LINK = re.compile(r'href="https://(?:www\.tiktok\.com/music/[^"]*?-|tokchart\.com/sounds/[^"]*_)(\d{8,})"')
+
+
+def _parse_sound_chart(page, chart=None):
+    """A tokchart SOUND chart (homepage or tiktok-trending-sounds[/country]) -> rows with the
+    real TikTok sound id. The Song column (homepage only) names the catalogue song in a sound."""
+    trs = re.findall(r"<tr[^>]*>(.*?)</tr>", page, re.S)
+    if not trs:
+        return []
+    heads = [_html.unescape(re.sub(r"<[^>]+>", "", h)).strip().lower()
+             for h in re.findall(r"<th[^>]*>(.*?)</th>", trs[0], re.S)]
+    col = lambda name: next((i for i, h in enumerate(heads) if h == name), None)
+    i_song, i_all = col("song"), (col("all videos") if col("all videos") is not None else col("videos"))
+    rows = []
+    for tr in trs[1:]:
+        if any(mkr in tr for mkr in _PAYWALL_MARKERS):
+            continue
+        m = _SOUND_LINK.search(tr)
+        if not m:
+            continue
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+        if len(tds) < 2:
+            continue
+        snd = _cell_texts(tds[1])
+        if not snd or "Ad" in snd[:2]:
+            continue
+        title = snd[0]
+        by = re.sub(r"^by\s+", "", snd[1]) if len(snd) > 1 else ""
+        song = _cell_texts(tds[i_song]) if (i_song is not None and i_song < len(tds)) else []
+        uses = None
+        if i_all is not None and i_all < len(tds) and "ui-blv" not in tds[i_all]:
+            uses = _full_int(_cell_texts(tds[i_all]))
+        rows.append({
+            "title": title,
+            "by": by,
+            "song": song[0] if song else None,
+            "song_by": song[1] if len(song) > 1 else None,
+            "plays_or_uses": uses,
+            "url": "https://www.tiktok.com/music/x-%s" % m.group(1),
+            "art": "",
+            "kind": _kind(title),
+            "src": "tokchart",
+            "chart": chart or "global",
+        })
+    return rows
+
+
+def fetch_sounds(limit=40, region=None, get=None):
+    """Trending TikTok SOUNDS with real sound ids (for daily/discover.py, which needs a sound
+    page to find clips). The homepage chart, then the per-country sound charts."""
+    get = get or _get
+    charts = [_SONG_CHARTS.get((region or "").upper())] + ["united-states", "canada", "uk", "australia"]
+    pages = [(TOKCHART_URL, None)] + [(TOKCHART_URL + "tiktok-trending-sounds/" + c, c)
+                                      for i, c in enumerate(charts) if c and c not in charts[:i]]
+    rows, seen, errors = [], set(), []
+    for url, chart in pages:
+        try:
+            got = _parse_sound_chart(get(url, timeout=12), chart)
+        except Exception as e:
+            errors.append("%s: %s" % (chart or "home", e))
+            continue
+        for r in got:
+            if r["url"] in seen:
+                continue
+            seen.add(r["url"])
+            rows.append(r)
+        if len(rows) >= limit:
+            break
+    if not rows:
+        raise RuntimeError("tokchart: no sound chart rows (%s)" % "; ".join(errors))
+    return rows[:limit]
 
 
 # ------------------------------------------------------------- apple music --
@@ -243,20 +361,21 @@ def _dedupe_key(row):
     return (t, a[0] if a else "")
 
 
-def fetch(limit=20, region="US"):
-    """Live TikTok trending sounds. tokchart's ranked top sounds first (real
-    use counts + real TikTok sound pages), then the maintained Apple Music
-    TikTok viral playlist to fill up to `limit`. Raises only if BOTH sources
-    fail; otherwise returns whatever was truly fetched. Never fabricates."""
+def fetch(limit=20, region="US", get=None, apple=None):
+    """Live TikTok trending songs. tokchart's TikTok song charts (the user's
+    country, then the other English-language charts, then global) fill the
+    list; the Apple Music TikTok playlist only tops it up when those charts
+    fail or run short. Raises only if BOTH sources fail; otherwise returns
+    whatever was truly fetched. Never fabricates."""
     rows, errors = [], []
     try:
-        rows.extend(_fetch_tokchart())
+        rows.extend(_fetch_tokchart(region, limit, get=get))
     except Exception as e:
         errors.append("tokchart: %s" % e)
     if len(rows) < limit:
         try:
             seen = {_dedupe_key(r) for r in rows}
-            for r in _fetch_apple(region):
+            for r in (apple or _fetch_apple)(region):
                 if _dedupe_key(r) in seen:
                     continue
                 seen.add(_dedupe_key(r))
@@ -310,7 +429,20 @@ def _agree(a, b):
     short, long_ = (a, b) if len(a) <= len(b) else (b, a)
     return len(short) >= 4 and (" " + short + " ") in (" " + long_ + " ")
 
-def _itunes_song(title, by, timeout=5):
+# Words that make a recording a different version. A song-chart row only takes an Apple track
+# page that carries the same set: "DOD" by JT must not open "DOD (Sped Up)" (seen 2026-12-18).
+_VERSION_WORDS = ("slowed", "sped", "speed", "reverb", "nightcore", "daycore", "remix", "live",
+                  "acoustic", "instrumental", "karaoke", "cover", "mashup", "bass", "boosted",
+                  "lofi", "chopped", "screwed", "extended", "acapella", "demo", "reprise",
+                  "orchestral", "female", "male")
+
+
+def _versions(s):
+    s = (s or "").lower()
+    return {w for w in _VERSION_WORDS if re.search(r"\b%s\b" % w, s)}
+
+
+def _itunes_song(title, by, timeout=5, same_version=False):
     term = (title + " " + by).strip()
     url = ("https://itunes.apple.com/search?media=music&entity=song&limit=8&term="
            + urllib.parse.quote(term))
@@ -318,8 +450,13 @@ def _itunes_song(title, by, timeout=5):
     data = json.loads(raw if isinstance(raw, str) else raw.decode("utf-8", "replace"))
     for r in data.get("results", []):
         if _agree(r.get("trackName"), title) and _agree(r.get("artistName"), by):
+            if same_version and _versions(r.get("trackName")) != _versions(title):
+                continue
             art = (r.get("artworkUrl100") or "").replace("100x100bb", "300x300bb")
-            return {"title": r.get("trackName"), "by": r.get("artistName"), "art": art}
+            # the track page keeps ?i=<id> (the page's Apple preview player reads it), drops &uo=
+            url = re.sub(r"[&?]uo=\d+", "", r.get("trackViewUrl") or "")
+            return {"title": r.get("trackName"), "by": r.get("artistName"), "art": art,
+                    "url": url if url.startswith("https://music.apple.com/") else ""}
     return None
 
 def _display(name):
@@ -339,24 +476,27 @@ def resolve_rows(rows, budget_s=12):
     import concurrent.futures as cf, time as _t
     todo = []
     for r in rows:
-        if r.get("art"):
+        if r.get("art") and not r.get("need_url"):
             continue
-        clean = _HANDLE_PAREN.sub("", r.get("title") or "").strip()
+        # a song-chart title is a catalogue name: "(Female)" is the version, not a handle
+        clean = ((r.get("title") or "").strip() if r.get("need_url")
+                 else _HANDLE_PAREN.sub("", r.get("title") or "").strip())
         by = (r.get("by") or "").strip()
         r["_clean"] = clean
-        if _NOT_ARTIST.search(by):          # "Apr 2015" is a date, not an artist
+        if _NOT_ARTIST.search(by) and not r.get("need_url"):   # "Apr 2015" is a date, not an artist
+            # (a song chart's artist is a catalogue name: "21 Savage" is an artist)
             r["_unresolvable"] = True
             continue
-        key = clean.lower() + "|" + by.lower()
+        key = clean.lower() + "|" + by.lower() + ("|v" if r.get("need_url") else "")
         if key in _RESOLVED:
             r["_hit"] = _RESOLVED[key]
         else:
-            todo.append((r, key, clean, by))
+            todo.append((r, key, clean, by, bool(r.get("need_url"))))
     # iTunes throttles bursts, so a small pool; explicit shutdown(wait=False) so a hung
     # lookup cannot hold the refresh past its budget (a with-block would re-block on it).
     ex = cf.ThreadPoolExecutor(max_workers=4)
     try:
-        futs = {ex.submit(_itunes_song, c, b): (r, k) for r, k, c, b in todo}
+        futs = {ex.submit(_itunes_song, c, b, 5, v): (r, k) for r, k, c, b, v in todo}
         deadline = _t.time() + budget_s
         for f in futs:
             r, k = futs[f]
@@ -371,6 +511,18 @@ def resolve_rows(rows, budget_s=12):
         ex.shutdown(wait=False)
     out = []
     for r in rows:
+        need = r.pop("need_url", False)
+        if need and r.get("art"):
+            # A TikTok SONG chart row is already a named catalogue song with its cover: it is
+            # kept either way. iTunes agreeing on title AND artist only swaps the TikTok search
+            # link for the Apple Music track page (playable preview in Finds, like the Apple rows).
+            hit = r.pop("_hit", None)
+            r.pop("_clean", None)
+            r.pop("_unresolvable", None)
+            if hit and hit.get("url"):
+                r["url"] = hit["url"]
+            out.append(r)
+            continue
         if r.get("art"):
             out.append(r)
             continue
@@ -378,9 +530,16 @@ def resolve_rows(rows, budget_s=12):
         raw_title = r.get("title") or ""
         r.pop("_clean", None)
         if r.pop("_unresolvable", False) or not hit:
-            continue                          # cannot name it: do not rank it
+            if need:
+                out.append(r)                 # a chart song keeps its place, with the branded tile
+            continue                          # a raw sound nobody can name: do not rank it
         r["kind"] = r.get("kind") or _kind(raw_title)
-        r["title"], r["by"], r["art"] = _display(hit["title"]), _display(hit["by"]), hit["art"]
+        if need:                              # a chart song with no cover: keep its own name
+            r["art"] = hit["art"]
+        else:
+            r["title"], r["by"], r["art"] = _display(hit["title"]), _display(hit["by"]), hit["art"]
+        if hit.get("url") and (need or not r.get("url")):
+            r["url"] = hit["url"]
         r["resolved_from"] = raw_title        # kept for debugging, never shown
         out.append(r)
     for i, r in enumerate(out, 1):
