@@ -57,20 +57,50 @@ def _get(url):
         return json.load(r)
 
 
+def _apple_track_url(u):
+    """trackViewUrl -> the album page plus ?i=<track id>, so the link opens the track itself.
+    Every other parameter (uo=, ls=) is dropped."""
+    base = (u or "").split("?")[0]
+    m = re.search(r"[?&]i=(\d+)", u or "")
+    return base + "?i=" + m.group(1) if (base and m) else base
+
+
 def _itunes(song, artist):
+    """The Apple Music link for a named track.
+
+    STRICT FIRST (2026-12-18, same rule as _spotify): same base title, same version words, lead
+    artist agrees. A strict row keeps its track id (?i=), so the tile opens that recording. The
+    old loose check took the first row whose title CONTAINED the asked one and cut the track id:
+    plain "Blinding Lights" by The Weeknd opened the album "Blinding Lights (Remix) - Single" with
+    ROSALIA, the first iTunes row for that search on 18 Dec.
+
+    With no strict row (no artist given, or names that only roughly agree) it falls back to the
+    old loose match and the album page, as before, except that a row naming a different version
+    (remix, live, slowed and the rest of _SP_VERSION) is never taken: that is a known wrong
+    version, not an unsure one, and the page's Apple Music search tile covers it."""
     q = urllib.parse.quote(("%s %s" % (artist or "", song or "")).strip())
     d = _get("https://itunes.apple.com/search?term=%s&entity=song&limit=5" % q)
-    for r in (d.get("results") or []):
+    rows = d.get("results") or []
+
+    def hit(r, url, strict):
+        return {"name": "Apple Music", "kind": "apple", "url": url,
+                "preview": r.get("previewUrl"),
+                "art": (r.get("artworkUrl100") or "").replace("100x100", "400x400"),
+                "title": r.get("trackName"), "artist": r.get("artistName"), "strict": strict}
+
+    if artist:
+        for r in rows:
+            if _strict_name(r.get("trackName"), [r.get("artistName")], song, artist):
+                return hit(r, _apple_track_url(r.get("trackViewUrl")), True)
+    for r in rows:
         if not _close(r.get("trackName"), song):
             continue
         # artist must agree too - this is the check that rejects the Precious Brown case
         if artist and not _close(r.get("artistName"), artist):
             continue
-        return {"name": "Apple Music", "kind": "apple",
-                "url": (r.get("trackViewUrl") or "").split("?")[0],
-                "preview": r.get("previewUrl"),
-                "art": (r.get("artworkUrl100") or "").replace("100x100", "400x400"),
-                "title": r.get("trackName"), "artist": r.get("artistName")}
+        if _sp_versions(r.get("trackName")) != _sp_versions(song):
+            continue
+        return hit(r, (r.get("trackViewUrl") or "").split("?")[0], False)
     return None
 
 
@@ -180,15 +210,21 @@ def _sp_same_name(a, b):
     return len(short) >= 4 and (" " + short + " ") in (" " + long_ + " ")
 
 
-def _sp_strict(track, song, artist):
-    if _sp_base(track.get("name")) != _sp_base(song):
+def _strict_name(name, artist_names, song, artist):
+    """The strict match both store links use: same base title, same version words, and the
+    asked lead artist (or the whole artist string) agrees with one of the track's artists."""
+    if not name or not artist or _sp_base(name) != _sp_base(song):
         return False
-    if _sp_versions(track.get("name")) != _sp_versions(song):
+    if _sp_versions(name) != _sp_versions(song):
         return False
     lead = re.split(r"\s*(?:,|&|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\band\b)\s*",
                     artist or "", 1, flags=re.I)[0]
-    names = [a.get("name") for a in (track.get("artists") or []) if a.get("name")]
-    return any(_sp_same_name(lead, n) or _sp_same_name(artist, n) for n in names)
+    return any(_sp_same_name(lead, n) or _sp_same_name(artist, n) for n in artist_names if n)
+
+
+def _sp_strict(track, song, artist):
+    return _strict_name(track.get("name"),
+                        [a.get("name") for a in (track.get("artists") or [])], song, artist)
 
 
 def _spotify(song, artist):
