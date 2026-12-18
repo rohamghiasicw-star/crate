@@ -4369,7 +4369,7 @@ def _lyric_transcript(audio):
                             "-i", audio, "-ac", "1", "-ar", "16000", wav],
                            check=True, timeout=20)
             subprocess.run([WHISPER_BIN, "-m", WHISPER_MODEL, "-f", wav, "-nt", "-sns", "-np",
-                            "-t", "2", "-ojf", "-of", os.path.join(tmp, "stt")],
+                            "-t", str(getattr(E, "STT_THREADS", 2)), "-ojf", "-of", os.path.join(tmp, "stt")],
                            capture_output=True, timeout=30)
             with open(os.path.join(tmp, "stt.json"), "rb") as f:
                 segs = json.loads(f.read().decode("utf-8", "replace")).get("transcription") or []
