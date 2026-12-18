@@ -1266,6 +1266,22 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .onbcard.tall .obv5a .obreel,.onbcard.tall .obv5c .trysb{margin-top:auto}
 .onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{margin-bottom:auto}
 .onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:calc(20 * var(--k))}
+/* SPACING 1217 (Roham: "fix the spacing ... symmetry"): in the one-size card the first and last
+   screens floated with two big empty gaps. Bigger art fills the card; the leftover space still splits
+   evenly above the art and under the text, so both screens sit centred like the share-steps screen. */
+.onbcard.tall .obv5a .obreel{width:calc(150 * var(--k));height:calc(192 * var(--k));border-radius:calc(26 * var(--k))}
+.onbcard.tall .obv5a .obreel .rw{width:calc(86 * var(--k));height:calc(86 * var(--k));border-radius:calc(24 * var(--k))}
+.onbcard.tall .obv5a .obreel .rb{left:calc(15 * var(--k));right:calc(15 * var(--k));bottom:calc(17 * var(--k));
+  height:calc(24 * var(--k));gap:calc(4 * var(--k))}
+.onbcard.tall .obv5a .obfound{margin-top:calc(22 * var(--k))}
+.onbcard.tall .obv5a .obh,.onbcard.tall .obv5c .obh{font-size:calc(26 * var(--k));line-height:calc(31 * var(--k))}
+.onbcard.tall .obv5a .obh{margin-top:calc(24 * var(--k))}
+.onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{margin-top:calc(12 * var(--k))}
+.onbcard.tall .obv5c .trysb .tp{width:calc(96 * var(--k))}
+.onbcard.tall .obv5c .trysb .tv{height:calc(206 * var(--k));border-radius:calc(17 * var(--k))}
+.onbcard.tall .obv5c .trysb .tarr{margin-top:calc(97 * var(--k))}
+.onbcard.tall .obv5c .trysb .tcap{margin-top:calc(11 * var(--k))}
+.onbcard.tall .obv5c .obh{margin-top:calc(30 * var(--k))}
 .obpinx .obh{margin-top:calc(10 * var(--k))}
 .obpinx .obs{margin-top:calc(8 * var(--k));max-width:calc(295 * var(--k))}
 .obpinx .obcta{margin-top:calc(18 * var(--k))}
