@@ -653,7 +653,7 @@ async def main(html, only):
                       q == "Test Song (Hoodtrap Remix) Prod. Kryd" and saved.get("title") == q and row and row["t"].startswith("Test Song") and "Hoodtrap Remix" in row["t"]
                       and card["a"] == "Test Song · Test Artist" and share and share["text"] == q + " - " + card["a"],   # ROUND 7 (LITERAL-R7-01)
                       {"card": card, "saved": saved, "row": row, "share": share})
-                check("R2-19b", "Export uses the card's name", exp.startswith(q + " - "), exp[:200])
+                check("R2-19b", "Export uses the card's name", exp.startswith(q + " \u00b7 "), exp[:200])   # product1218: no dash as punctuation
                 from urllib.parse import quote
                 check("R2-19c", "Open-in search tiles search for the card's title", card["tiles"] and all(quote("Hoodtrap") in u for u in card["tiles"]), card["tiles"])
                 check("R2-19d", "A crowned remix is not filed under Original in Finds", row and row["chip"] and row["chip"] != "Original", row)
