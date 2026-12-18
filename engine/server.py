@@ -6434,7 +6434,8 @@ def _closest_pick(res, where="hunt"):
 #   - core >= CORE_SAME and raw fp >= RESPED_FP (0.70; every wrong pair of 576 read <= 0.613),
 #     or >= RESPED_FP_UNTITLED (0.75) when its title does not name the song (the Herdplatte pick
 #     "We Like To Party - Slowed Tiktok Version ..." names no "Herdplatte");
-#   - for tempo, |log2 v| > 0.03 (another speed, the crown gate's own 2%).
+#   - for tempo, |log2 v| > 0.03 (another speed, the crown gate's own 2%), and the clip itself
+#     measured slowed or sped up (a clip at its own speed is the plain song, not a re-sped upload).
 # Highest raw fp wins; a row within 0.03 fp of it at a smaller speed gap is preferred (a creator
 # nudges the nearest upload more often than they re-speed a far one). Display only: no crown,
 # no rank, no store strength changes (closest.fig stays the row's own figure).
@@ -6468,6 +6469,7 @@ def _resped_pick(res):
     rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
     sw = _closest_song_words(res.get("base_song"))
     aw = _closest_words(res.get("base_artist"))
+    as_edit = bool(re.search(r"slow|sped|speed", res.get("speed") or "", re.I))
     ok = []
     for r in rows:
         if src_crown and r.get("url") == ex.get("url"):
@@ -6484,6 +6486,8 @@ def _resped_pick(res):
         gap = abs(math.log2(v))
         if kind == "tempo" and gap <= RESPED_OFF:
             continue
+        if kind == "tempo" and not as_edit:
+            continue        # a clip at its own speed is the plain song: an off-speed upload never leads
         ok.append((r, kind, gap, named))
     if not ok:
         return None, "no row (%d rows)" % len(rows)
@@ -8178,6 +8182,13 @@ def _phase2(ctx, on_cand=None):
                 caption=" ".join(t for t in (src.get("desc"), (res.get("creator") or {}).get("caption"))
                                  if isinstance(t, str) and t),   # CRATE_CAPTION_EDIT_Q (play-1218)
                 comment_hints=list(res.get("comment_hints") or []),   # CRATE_HINT_PAIR (play-1218)
+                # CRATE_IG_PAID_HINTS (play-1218, off): an IG original audio whose comments nothing free
+                # could read gets one paid read, and only when no crown is near after wave 1
+                paid_hints=((lambda _u=url, _p=[src.get("handle"), src.get("credit_author")]:
+                             E.ig.paid_hint_rows(_u, poster=_p))
+                            if (getattr(E.ig, "IG_PAID_HINTS", False) and src.get("platform") == "instagram"
+                                and src.get("is_original") and not src.get("credit_is_audio")
+                                and not res.get("comment_hints")) else None),
                 similar_edits=True,    # CRATE_DIR_ALIGN: a separate list, never in the pool
                 **({"comment_urls_more": _more_fn} if _more_fn is not None else {})))
             E.tlog("find_edit", time.time() - _t,

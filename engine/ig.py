@@ -955,6 +955,122 @@ def _paid_reel(code, kind):
     return out
 
 
+# PAID HINTS (CRATE_IG_PAID_HINTS, play-1218, default off: Roham's call, each read costs ~$0.02).
+# Instagram comments need a logged-in session (0 rows on the server), and the audio page's most
+# viral reel (the move tiktok-sound-id makes on TikTok) has no logged-out route at all. HikerAPI
+# reads both with its own accounts (openapi.json read 18 Dec 2026):
+#   GET /v2/media/info/by/code  clips_metadata.original_sound_info: audio_asset_id, original_media_id,
+#                               audio_parts (songs Instagram itself found inside an original audio)
+#   GET /v2/track/by/id         the audio page: items[].media with play_count (the viral reel)
+#   GET /v2/media/comments      15 comments per read, Instagram's own ranking
+# At most IG_PAID_HINTS_CALLS reads a scan and IG_PAID_HINTS_DAY a day per process; every read
+# writes one `ig_hiker` tlog row (path, status, secs, code; never the key). The engine asks for
+# this only when no crown is near by a set point of the hunt (crate_engine IG_PAID_AFTER_S).
+# Measured 18 Dec on 7 no-crown reels: the reel's own top 15 comments named no song on any of
+# them (2 had a "Song?" ask; the one reply read named the base song), so it ships off.
+IG_PAID_HINTS = (os.environ.get("CRATE_IG_PAID_HINTS") or "off").strip().lower() in ("1", "on", "true", "yes")
+IG_PAID_HINTS_CALLS = int(os.environ.get("CRATE_IG_PAID_HINTS_CALLS") or 3)
+IG_PAID_HINTS_DAY = int(os.environ.get("CRATE_IG_PAID_HINTS_DAY") or 20)
+IG_HIKER_BASE = (os.environ.get("CRATE_IG_HIKER_BASE") or "https://api.hikerapi.com").rstrip("/")
+_HIKER_DAY = {"day": None, "n": 0}
+_HIKER_LOCK = threading.Lock()
+
+
+def _hiker(path, params, code, budget):
+    """One HikerAPI GET -> parsed JSON or None. `budget` is the scan's own [left] counter."""
+    if not (IG_PAID_KEY and HAVE_CFFI) or budget[0] <= 0:
+        return None
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    with _HIKER_LOCK:
+        if _HIKER_DAY["day"] != day:
+            _HIKER_DAY.update(day=day, n=0)
+        if _HIKER_DAY["n"] >= IG_PAID_HINTS_DAY:
+            _tlog("ig_hiker", 0.0, path=path, code=code, skipped="day_cap", n=_HIKER_DAY["n"])
+            return None
+        _HIKER_DAY["n"] += 1
+        n = _HIKER_DAY["n"]
+    budget[0] -= 1
+    t0, st, j = time.time(), None, None
+    try:
+        r = _cr.get(IG_HIKER_BASE + path, params=params,
+                    headers={"x-access-key": IG_PAID_KEY, "accept": "application/json"},
+                    impersonate="chrome", timeout=IG_PAID_TIMEOUT)
+        st = getattr(r, "status_code", None)
+        j = r.json() if st == 200 else None
+    except Exception as e:
+        st = "error:%s" % type(e).__name__
+    _tlog("ig_hiker", time.time() - t0, path=path, code=code, status=st, n_today=n, ok=j is not None)
+    return j
+
+
+def _hiker_rows(j, owners=()):
+    """/v2/media/comments -> rows shaped like tiktok_comments (text, meta)."""
+    r = (j or {}).get("response") if isinstance(j, dict) else None
+    out = []
+    for c in ((r or {}).get("comments") or []):
+        t = (c.get("text") or "").strip()
+        if not t:
+            continue
+        who = (c.get("user") or {}).get("username")
+        m = {"likes": int(c.get("comment_like_count") or 0), "who": who}
+        if who and who.lower() in owners:
+            m["creator"] = True
+        out.append((t, m))
+    return out
+
+
+def paid_hint_rows(url, poster=None):
+    """CRATE_IG_PAID_HINTS: (rows, info) for a reel no free route can read comments for. rows are
+    tiktok_comments-shaped; info says which reads ran, the audio page's top reel and Instagram's
+    own audio_parts names ("Artist - Title"). ([], info) when off or nothing came back."""
+    info = {"calls": 0, "top": None, "parts": [], "why": None}
+    code = parse_code(url)
+    if not (IG_PAID_HINTS and IG_PAID_KEY and code):
+        info["why"] = "off"
+        return [], info
+    budget = [IG_PAID_HINTS_CALLS]
+    owners = {(p or "").lower() for p in ([poster] if isinstance(poster, str) else (poster or [])) if p}
+    base = code[:-28] if len(code) > 28 else code
+    mid = str(shortcode_to_mediaid(base))
+    read_mid = mid
+    j = _hiker("/v2/media/info/by/code", {"code": base}, code, budget)
+    m = (j or {}).get("media_or_ad") if isinstance(j, dict) else None
+    osi = (((m or {}).get("clips_metadata") or {}).get("original_sound_info") or {}) if m else {}
+    for p in (osi.get("audio_parts") or []):
+        try:
+            mi = p.get("music_info") or p
+            a = (mi.get("music_asset_info") or mi)
+            t, ar = a.get("title"), a.get("display_artist")
+            if t:
+                info["parts"].append("%s - %s" % (ar, t) if ar else t)
+        except Exception:
+            continue
+    aid = osi.get("audio_asset_id")
+    src_mid = str(osi.get("original_media_id") or "")
+    if src_mid and src_mid != mid:
+        read_mid = src_mid                  # the sound came from another reel: its comments
+        info["top"] = {"media_id": src_mid, "why": "original_media_id"}
+    elif aid:
+        jt = _hiker("/v2/track/by/id", {"track_id": str(aid)}, code, budget)
+        items = (((jt or {}).get("response") or {}).get("items") or []) if isinstance(jt, dict) else []
+        best = None
+        for it in items:
+            md = (it or {}).get("media") or {}
+            if not md.get("pk"):
+                continue
+            pc = int(md.get("play_count") or md.get("ig_play_count") or 0)
+            if best is None or pc > best[0]:
+                best = (pc, str(md.get("pk")), md.get("code"), int(md.get("comment_count") or 0))
+        if best and best[1] != mid and best[3] > 0:
+            read_mid = best[1]
+            info["top"] = {"media_id": best[1], "code": best[2], "plays": best[0], "why": "audio_page"}
+    jc = _hiker("/v2/media/comments", {"id": read_mid}, code, budget)
+    rows = _hiker_rows(jc, owners)
+    info["calls"] = IG_PAID_HINTS_CALLS - budget[0]
+    info["rows"] = len(rows)
+    return rows, info
+
+
 def _ask_phone(phone, code, timeout=None):
     """The phone's read, waiting up to `timeout` (None = phone_fetch's own WAIT_S, 0 = only if it has
     landed). An older callable that takes no timeout is asked only for the first, full wait."""

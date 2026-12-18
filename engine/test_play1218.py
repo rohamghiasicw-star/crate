@@ -117,6 +117,12 @@ class RespedPick(unittest.TestCase):
                "candidates": [row("Cinnamon girl (slowed)", "https://sc/a", 1.0, 0.9, 1.015, "tempo")]}
         self.assertIsNone(S._resped_pick(res)[0])
 
+    def test_a_clip_at_its_own_speed_never_leads_with_an_off_speed_upload(self):
+        res = cinnamon()
+        res["speed"] = "as posted"
+        r, why = S._resped_pick(res)
+        self.assertIsNone(r)
+
     def test_tilt_row_says_the_bass(self):
         res = {"result": "found", "base_song": "Heroes Tonight", "base_artist": "Janji & Johnning",
                "candidates": [row("Janji - Heroes Tonight (slowed)", "https://sc/a", 1.0, 0.8, 1.0, "tilt", 9.5)]}
@@ -249,6 +255,64 @@ class Playbook(unittest.TestCase):
         kw = E.lyric_keywords("designed by Gordon Murray, the McLaren F1 is the fastest", n=3)
         self.assertEqual(len(kw), 3)
         self.assertIn("mclaren", kw)
+
+
+class PaidHints(unittest.TestCase):
+    """CRATE_IG_PAID_HINTS: the reader (HikerAPI mocked, no network) and the lane's plan."""
+
+    def test_crown_near(self):
+        self.assertIsNone(E.crown_near([{"core": 1.0, "fp": 0.70, "vspeed": 0.80}]))     # off speed
+        self.assertIsNone(E.crown_near([{"core": 1.0, "fp": 0.60, "vspeed": 1.0}]))      # under the floor
+        self.assertIsNotNone(E.crown_near([{"core": 0.9, "fp": 0.70, "vspeed": 1.03}]))
+
+    def test_plan_names_and_direction(self):
+        plan = E.paid_lane_plan(["Chunk up da deuce"], ["Lil Keke - Chunk Up Da Deuce"], "Diamonds", "slowed ~0.84x")
+        qs = [q for q, _n in plan]
+        self.assertEqual(qs[0], "Lil Keke Chunk Up Da Deuce")
+        self.assertIn("Chunk up da deuce slowed", qs)
+        self.assertEqual(E.paid_lane_plan(["https://soundcloud.com/x"], [], "Diamonds"), [])
+
+    def test_reader_off_by_default_and_reads_the_viral_reel(self):
+        import ig as IG
+        self.assertFalse(IG.IG_PAID_HINTS)
+        rows, info = IG.paid_hint_rows("https://www.instagram.com/reel/DhBDMZoyB9R/")
+        self.assertEqual((rows, info["why"]), ([], "off"))
+        mid = str(IG.shortcode_to_mediaid("DhBDMZoyB9R"))
+        calls = []
+
+        class R(object):
+            def __init__(self, j):
+                self.status_code, self._j = 200, j
+
+            def json(self):
+                return self._j
+
+        def fake_get(url, params=None, headers=None, impersonate=None, timeout=None):
+            calls.append((url.split(".com")[1], dict(params)))
+            self.assertEqual(headers["x-access-key"], "k")
+            if url.endswith("/v2/media/info/by/code"):
+                return R({"media_or_ad": {"clips_metadata": {"original_sound_info": {
+                    "audio_asset_id": 29169183682784075, "original_media_id": int(mid), "audio_parts": []}}}})
+            if url.endswith("/v2/track/by/id"):
+                return R({"response": {"items": [
+                    {"media": {"pk": int(mid), "code": "DhBDMZoyB9R", "play_count": 100, "comment_count": 5}},
+                    {"media": {"pk": 777, "code": "VIRAL", "play_count": 5000000, "comment_count": 900}}]}})
+            return R({"response": {"comments": [{"text": "song is Moonlight by TXKUMOON", "comment_like_count": 40,
+                                                 "user": {"username": "a"}}]}})
+        old = (IG.IG_PAID_HINTS, IG.IG_PAID_KEY, IG._cr.get)
+        try:
+            IG.IG_PAID_HINTS, IG.IG_PAID_KEY, IG._cr.get = True, "k", fake_get
+            rows, info = IG.paid_hint_rows("https://www.instagram.com/reel/DhBDMZoyB9R/")
+        finally:
+            IG.IG_PAID_HINTS, IG.IG_PAID_KEY, IG._cr.get = old
+        self.assertEqual([c[0] for c in calls], ["/v2/media/info/by/code", "/v2/track/by/id", "/v2/media/comments"])
+        self.assertEqual(calls[2][1], {"id": "777"})                 # the audio page's most viral reel
+        self.assertEqual(info["calls"], 3)
+        self.assertEqual(info["top"]["code"], "VIRAL")
+        self.assertEqual(rows[0][0], "song is Moonlight by TXKUMOON")
+        log = [json.loads(l) for l in open(os.environ["CRATE_TIMING"]) if '"ig_hiker"' in l]
+        self.assertEqual(len(log), 3)
+        self.assertFalse(any("k" == v for r in log for v in r.values()))   # the key is never logged
 
 
 if __name__ == "__main__":

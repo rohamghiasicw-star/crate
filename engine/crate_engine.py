@@ -8897,7 +8897,8 @@ TARGET_STYLE_WORDS = ("hardstyle", "hardtekk", "hoodtrap", "mylancore", "phonk",
 # (acc-1217) found the lane that carries his methods weak in four places; each fix is a flag.
 # CRATE_LYRIC_PLUS: the lyric / voice-over rule searched 2 words, never with the edit word, and
 #   picked 3 rows (Moonlight: 23 rows found, 0 downloaded). Now 3 words, "<kw> <song> <dir word>"
-#   too (his "McLaren struct" + "slowed"), and up to LYRIC_PLUS_DL rows of its own.
+#   too (his "McLaren struct" + "slowed"), up to LYRIC_PLUS_DL rows of its own, a lane that starts
+#   whenever the hunt is alive (it started only before T) and a 6 s join for its downloads (3 s).
 # CRATE_HINT_PAIR: a mashup was only paired when Shazam heard the second song. A comment that
 #   names ANOTHER song (no word shared with the base; Diamonds ZT542Bu92: "Chunk up da deuce -
 #   Lil Keke") now pairs it: "<song> x <other>" both ways, a row needing every word of the other.
@@ -8907,6 +8908,7 @@ TARGET_STYLE_WORDS = ("hardstyle", "hardtekk", "hoodtrap", "mylancore", "phonk",
 LYRIC_PLUS = _speed_flag("CRATE_LYRIC_PLUS", True)
 LYRIC_PLUS_KW = 3
 LYRIC_PLUS_DL = 5
+TARGET_JOIN_WAIT_PLUS = 6.0   # the ranking pass waits this long on lane rows still downloading
 HINT_PAIR = _speed_flag("CRATE_HINT_PAIR", True)
 CAPTION_EDIT_Q = _speed_flag("CRATE_CAPTION_EDIT_Q", True)
 _CAP_EDIT_RX = re.compile(
@@ -8950,6 +8952,50 @@ def hint_pairs(hints, base_title):
             if pk and not (set(pk) & bk) and part.strip().lower() not in [o.lower() for o in out]:
                 out.append(part.strip())
     return out[:2]
+
+
+# CRATE_IG_PAID_HINTS (play-1218, default off, ig.paid_hint_rows): when no crown is near once wave 1
+# and the tempo lane are in, an Instagram reel with no readable comments gets one paid read of the
+# comments of its audio page's most viral reel (or its own), and the song names in them are
+# searched on SoundCloud and downloaded on the lane's own slots like the tempo lane.
+IG_PAID_LANE_DL = 3
+IG_PAID_LANE_WAIT = 14.0
+IG_PAID_MIN_LEFT = 12.0
+
+
+def crown_near(cands):
+    """A row the crown gates could still take: core >= CORE_EDIT, fp >= FP_FLOOR, tempo within 6%."""
+    for c in cands or []:
+        try:
+            v = c.get("vspeed_locked") if c.get("vspeed_locked") is not None else c.get("vspeed")
+            if (float(c.get("core") or 0) >= CORE_EDIT and float(c.get("fp") or 0) >= FP_FLOOR
+                    and v and abs(float(np.log2(float(v)))) <= 0.06):
+                return c
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def paid_lane_plan(hint_texts, parts, base_title, edit_label=None):
+    """-> [(query, need words)]: each named song (Instagram's own audio_parts first, then the
+    comment hints), alone and with the clip's direction word; a row needs every word of it."""
+    lab = (edit_label or "").lower()
+    dirw = "slowed" if "slow" in lab else ("sped up" if ("sped" in lab or "speed" in lab) else "")
+    out, seen = [], set()
+    for h in list(parts or []) + list(hint_texts or []):
+        if not isinstance(h, str) or re.search(r"https?:|www\.", h):
+            continue
+        hk = [w for w in (_title_key(h) or "").split() if len(w) >= 3]
+        if not hk or len(hk) > 8:
+            continue
+        for q in ([h, "%s %s" % (h, dirw)] if dirw else [h]):
+            q = _clean(q)
+            if q and q.lower() not in seen:
+                seen.add(q.lower())
+                out.append((q, tuple(hk[:4])))
+        if len(out) >= 6:
+            break
+    return out
 
 
 _TGT_STOP = set("""a about above after again against all also am an and any are aren as at be
@@ -14192,7 +14238,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                           hints=None, shazam_reliable=True, pair=None, on_cand=None,
                           creator=None, comment_urls=None, _tmps=None, posted_rival=None,
                           comment_urls_more=None, _closers=None, similar_edits=False,
-                          heard=None, caption=None, comment_hints=None):
+                          heard=None, caption=None, comment_hints=None, paid_hints=None):
     """Ranked candidate edits, verified against the clip. `known_dir` (slowed / sped
     up / None) is the RELIABLE speed call from the caller (Shazam's counter-speed
     sweep or frequencyskew). We no longer guess speed by comparing to a random
@@ -14992,8 +15038,10 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # CRATE_TARGET_LANE: its own slots beside wave 1, never stopped by a settling row. Wave 1
         # never waits on it: a launcher thread waits for the lane's searches (the lyric job runs
         # whisper first), picks its rows from a snapshot of the pool and starts the downloads.
+        # CRATE_LYRIC_PLUS: the lane starts whenever the hunt is alive, not only before T (wave 1
+        # always gets one look since CRATE_HUNT_W1, and the lane's rows ride their own slots)
         if _tg_search is not None and (_hb is None or _hb.evidence
-                                       or (not _hb.dead and _hb.elapsed() <= _hb.T)):
+                                       or (not _hb.dead and (_hb.elapsed() <= _hb.T or LYRIC_PLUS))):
             try:
                 _tg_lane = _RecallLane(clip_audio, clip_ctx, tmp, _hb, prefix="tg")
                 if _closers is not None:
@@ -15668,7 +15716,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     if _tg_lane is not None:
         _tg_t = time.time()
         try:
-            _tg_w = TARGET_JOIN_WAIT
+            _tg_w = TARGET_JOIN_WAIT_PLUS if LYRIC_PLUS else TARGET_JOIN_WAIT
             if _hb is not None:
                 _rem = _hb.remaining()
                 _tg_w = 0.0 if _hb.dead else (_tg_w if _rem is None else min(_tg_w, _rem))
@@ -15773,6 +15821,69 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             tlog("tempo_lane", time.time() - _tp_t0, error=type(e).__name__)
             if _tp_lane is not None:
                 _tp_lane.close()
+    # ---- CRATE_IG_PAID_HINTS (play-1218): no crown near after wave 1 -> one paid comments read ----
+    if paid_hints is not None and base_title:
+        _pd_t0 = time.time()
+        _pd_lane = None
+        try:                            # NEVER FATAL: no lane = the ranking exactly as without it
+            _pd_near = crown_near(cands)
+            _pd_left = IG_PAID_LANE_WAIT
+            if _hb is not None and getattr(_hb, "deadline", None):
+                _pd_left = min(_pd_left, _hb.deadline - time.time())
+            if _pd_near is not None:
+                tlog("ig_paid_lane", 0.0, skipped="crown_near",
+                     near=[(_pd_near.get("title") or "")[:60], _pd_near.get("fp")])
+            elif (_hb is not None and _hb.dead) or _pd_left < IG_PAID_MIN_LEFT:
+                tlog("ig_paid_lane", 0.0, skipped="no_time", left=round(_pd_left, 1))
+            else:
+                _pd_rows_c, _pd_info = paid_hints()
+                _pd_hints = comment_song_hints(_pd_rows_c) if _pd_rows_c else []
+                _pd_plan = paid_lane_plan(_pd_hints, _pd_info.get("parts"), base_title, edit_label)
+                _pd_took, _pd_pick = [], []
+                if _pd_plan:
+                    _pd_found, _pd_per = tempo_search([q for q, _n in _pd_plan],
+                                                      wait=min(TEMPO_SEARCH_WAIT, _pd_left / 3.0))
+                    _have = {_mash_url(c.get("url")) for c in cands}
+                    _best = {}
+                    for x, qi, rank in _pd_found:
+                        u = _mash_url(x.get("url"))
+                        if not u or u in _have or _dur_s(x) < MASHUP_MIN_SECS or _is_compilation(x):
+                            continue
+                        if len(_tgt_has(x.get("title"), _pd_plan[qi][1])) < len(set(_pd_plan[qi][1])):
+                            continue
+                        k = (qi, rank)
+                        if u not in _best or k < _best[u][0]:
+                            _best[u] = (k, x)
+                    for _k, x in sorted(_best.values(), key=lambda z: z[0])[:IG_PAID_LANE_DL]:
+                        _pd_pick.append(dict(x, mashup_new=True, recall_why="ig_paid", tempo_new=True))
+                    if _pd_pick:
+                        _pd_lane = _RecallLane(clip_audio, clip_ctx, tmp, _hb, prefix="pd")
+                        if _closers is not None:
+                            _closers.append(_pd_lane)
+                        _pd_lane.start(_pd_pick)
+                        _pd_rest = max(0.0, _pd_left - (time.time() - _pd_t0))
+                        _pd_futs = [f for _c, f in list(_pd_lane.jobs)]
+                        if _pd_futs and _pd_rest > 0:
+                            concurrent.futures.wait(_pd_futs, timeout=_pd_rest)
+                        for c, r in _pd_lane.finished():
+                            if c.get("_done") or c.get("path"):
+                                continue
+                            c.update(r)
+                            c["_done"] = True
+                            if not any(c is x for x in cands):
+                                _term_hits([c])
+                                cands.append(c)
+                            _pd_took.append(c)
+                        _pd_lane.close()
+                tlog("ig_paid_lane", time.time() - _pd_t0, calls=_pd_info.get("calls"),
+                     comments=_pd_info.get("rows"), top=_pd_info.get("top"), parts=_pd_info.get("parts"),
+                     hints=_pd_hints[:6], queries=[q for q, _n in _pd_plan], took=len(_pd_took),
+                     rows=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], c.get("core"),
+                            c.get("fp")] for c in _pd_pick])
+        except Exception as e:
+            tlog("ig_paid_lane", time.time() - _pd_t0, error=type(e).__name__)
+            if _pd_lane is not None:
+                _pd_lane.close()
     # ---- which upload IS the exact audio in the clip ----
     # Driven by verify()'s BASS-INDEPENDENT same-recording evidence (`core` = chromaprint
     # + EQ-invariant arrangement match), NOT the bass-penalised score. Platforms
