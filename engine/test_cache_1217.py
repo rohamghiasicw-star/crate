@@ -44,7 +44,8 @@ os.environ.update({"ADDIFY_CORRECTIONS": os.path.join(TMP, "corrections.json"),
                    "PORT": "8992", "ADDIFY_X_ALERT": "0",
                    "CRATE_TIMING": os.path.join(TMP, "tlog.jsonl")})
 for _k in ("CRATE_PHONE_POOL_VOUCH", "CRATE_NAME_CACHE", "CRATE_NAME_TTL_DAYS",
-           "CRATE_CHECK_TRUSTED_ONLY", "ADDIFY_OWNER_KEYS"):
+           "CRATE_CHECK_TRUSTED_ONLY", "ADDIFY_OWNER_KEYS",
+           "CRATE_BEST_SO_FAR", "CRATE_AUDIO_GATE", "CRATE_RECENT_BUDGET"):   # (CACHEBUSY 1218: defaults)
     os.environ.pop(_k, None)
 sys.path.insert(0, HERE)
 import corrections as CX   # noqa: E402

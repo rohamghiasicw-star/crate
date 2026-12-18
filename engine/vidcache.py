@@ -197,7 +197,11 @@ def expired(entry, now=None):
         pass
     now = time.time() if now is None else now
     try:
-        ttl = SOFT_TTL_S if (entry or {}).get("soft") else VID_TTL_S
+        # CACHEBUSY 1218: an entry may carry its own lifetime (a best-so-far hold, an audio-gated
+        # row); without one, the soft / video defaults as before
+        ttl = (entry or {}).get("ttl")
+        if not isinstance(ttl, (int, float)) or isinstance(ttl, bool) or ttl <= 0:
+            ttl = SOFT_TTL_S if (entry or {}).get("soft") else VID_TTL_S
         return now - float(entry.get("t") or 0) > ttl
     except (TypeError, ValueError):
         return True
@@ -227,3 +231,75 @@ def base_view(full, base=None):
         v["decisive"] = False
     v["result"] = "found"
     return v
+
+
+# ---------------------------------------------------------------- CACHEBUSY 1218: AUDIO GATE
+# A clip the PHONE fetched (phone_fetch.py) is client input: a scripted client can hand over
+# another reel's real CDN video, so an answer built on it never entered a shared store. The
+# audio gate keeps that answer beside a chromaprint of the clip it was built on and replays it
+# only to a later scan whose OWN clip of the reel (whoever read it) carries the same audio. A
+# planted answer (built on another reel's audio) never matches the real reel's audio, so it can
+# only ever be served back to a scan holding that same planted audio.
+#
+# Measured on the Mac (fpcalc -raw -length 24, 172 frames, synthetic 32 s song, 2026-12-18):
+# the same audio re-read reads 0.993-1.000 (AAC 128k, AAC 48k at 22 kHz, MP3 96k, -8 dB) and
+# 0.936-0.996 once a 45-300 ms start offset or a 250 ms trim is searched out (0.71-0.75 at one
+# offset only, hence the shift search); another edit of the SAME audio reads below it: bass
+# +12 dB 0.813, an echo 0.797, slowed 0.85x 0.589, resampled 0.85x 0.546, a later section
+# 0.543; unrelated songs 0.528-0.543. Real candidate-vs-clip pairs that were wrong read
+# <= 0.613 over 576 labelled pairs (E.FP_FLOOR 0.62). Gate: 0.90 and the clip lengths within
+# 1.5 s. A different edit of the reel's audio must not pass: it is exactly what a planted
+# answer would be built on.
+GATE_SHIFT = 8           # frames each way (~1 s at chromaprint's 0.124 s a frame)
+GATE_MIN_FRAC = 0.7      # the compared stretch covers at least this share of the shorter print
+
+
+def _popcount(x):
+    return bin(x & 0xFFFFFFFF).count("1")
+
+
+def gate_overlap(a, b, shift=GATE_SHIFT, min_frac=GATE_MIN_FRAC):
+    """Best bit agreement (0..1) of two raw chromaprints over start offsets of up to `shift`
+    frames each way, comparing only stretches that cover `min_frac` of the shorter print.
+    Pure stdlib (popcount on ints), so it runs anywhere vidcache does."""
+    if not a or not b:
+        return 0.0
+    try:
+        a = [int(v) for v in a]
+        b = [int(v) for v in b]
+    except (TypeError, ValueError):
+        return 0.0
+    la, lb = len(a), len(b)
+    need = max(1, int(min_frac * min(la, lb)))
+    best = 0.0
+    for s in range(-shift, shift + 1):
+        i0, j0 = max(0, -s), max(0, s)
+        n = min(la - i0, lb - j0)
+        if n < need:
+            continue
+        bits = 0
+        for i in range(n):
+            bits += _popcount(a[i0 + i] ^ b[j0 + i])
+        sc = 1.0 - bits / (32.0 * n)
+        if sc > best:
+            best = sc
+    return best
+
+
+def gate_match(stored_fp, stored_secs, fp, secs, min_score=0.90, max_dsecs=1.5):
+    """-> (ok, score). The same audio: prints agree at min_score or above and the clip lengths
+    differ by max_dsecs or less (a missing length on either side fails closed)."""
+    try:
+        if stored_secs is None or secs is None or abs(float(stored_secs) - float(secs)) > max_dsecs:
+            return False, 0.0
+    except (TypeError, ValueError):
+        return False, 0.0
+    sc = gate_overlap(stored_fp, fp)
+    return sc >= min_score, round(sc, 4)
+
+
+# what a gated answer never carries from the read it was built on: the reel's own display
+# fields (caption, handle, thumbnail, credit text, waveform). A gated hit takes them from the
+# scan that matched it, which read the reel itself, the way a sound-cache hit does.
+GATE_DISPLAY = ("peaks", "wave", "thumb", "handle", "desc", "secs", "clip_secs", "credit",
+                "creator", "creator_line", "cached")
