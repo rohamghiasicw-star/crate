@@ -11418,6 +11418,11 @@ SECT_FAST_WAIT = float(os.environ.get("CRATE_SECT_FAST_WAIT", 3.0))   # fast pat
 # must not spend the hunt's SECT_LATE_MAX (test 2026-12-18, STRUCT: 4 fast reads, then the hunt's
 # rows got none and one unmeasured matched head blocked the whole song group)
 SECT_LATE_FAST_MAX = int(os.environ.get("CRATE_SECT_LATE_FAST_MAX", 2))
+# reads are started first come, so a row with no head evidence (core < CORE_KEEP and fp <
+# SLIDE_TITLE_FP) may take only SECT_LATE_MAX - SECT_LATE_RESERVE of them; the rest wait for a row
+# whose head already says "this song". Mac bench 2026-12-18, s3lf-d3struct1on ZSG9bgsoB: two reads went
+# to heads at core 0.08 / 0.19 and the right upload (head core 1.000) found the cap spent.
+SECT_LATE_RESERVE = int(os.environ.get("CRATE_SECT_LATE_RESERVE", 2))
 _SC_SNIP_MEMO = {}        # track url -> (t, None | {"policy", "dur", "full"}), 15 min
 
 
@@ -12015,7 +12020,9 @@ class _SeekRun(object):
                     return None
                 self.late_fast += 1
             else:
-                if self.late_n >= SECT_LATE_MAX:
+                _weak = (float(v.get("core") or 0) < CORE_KEEP
+                         and float(v.get("fp") or 0) < SLIDE_TITLE_FP)
+                if self.late_n >= (SECT_LATE_MAX - SECT_LATE_RESERVE if _weak else SECT_LATE_MAX):
                     return None
                 self.late_n += 1
             _k = ("fast_" if fast else "") + kind
@@ -12373,6 +12380,9 @@ class _SeekRun(object):
                     return out
             sec = os.path.join(tmp, "sl%d.wav" % idx)
             paths.append(sec)
+            if late is not None and not os.path.isdir(tmp):
+                info["skip"] = "gone"           # the wave's dir went (a dropped fast path)
+                return out
             _tf = time.time()
             got = None
             if pre is not None:

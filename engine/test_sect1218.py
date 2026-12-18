@@ -203,6 +203,23 @@ class LateCap(unittest.TestCase):
                                             "short", 0.0, 50.0, None, "/c.wav", CTX, "/tmp", 1,
                                             None, False))
 
+    def test_weak_heads_leave_the_reserve(self):
+        run = E._SeekRun(PLAN)
+        e = run.entries[0]
+        run._slide_read = lambda *a, **k: {"meas": "fetch"}
+        weak = dict(V_HEAD, core=0.08, fp=0.54)
+        got = [run._late_submit({"url": "https://soundcloud.com/w/%d" % i}, weak, e, "retry", 0.0,
+                                30.0, None, "/c.wav", CTX, "/tmp", i, None, False)
+               for i in range(E.SECT_LATE_MAX)]
+        self.assertEqual(sum(1 for g in got if g is not None),
+                         E.SECT_LATE_MAX - E.SECT_LATE_RESERVE)
+        strong = [run._late_submit({"url": "https://soundcloud.com/s/%d" % i},
+                                   dict(V_HEAD, core=1.0, fp=0.537), e, "retry", 0.0, 30.0, None,
+                                   "/c.wav", CTX, "/tmp", 10 + i, None, False)
+                  for i in range(E.SECT_LATE_MAX)]
+        self.assertEqual(sum(1 for g in strong if g is not None), E.SECT_LATE_RESERVE)
+        run.close()
+
     def test_fast_path_has_its_own_cap(self):
         run = E._SeekRun(PLAN)
         e = run.entries[0]
