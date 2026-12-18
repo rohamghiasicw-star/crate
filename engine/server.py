@@ -12371,6 +12371,15 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def parse_request(self):
+        """STATS 1217: every request, before any route. A request with a valid owner cookie writes
+        an owner_seen row (owners.seen, at most one per owner and network every 5 min) so
+        addify.app/stats can leave the owners' phones out and count every other phone."""
+        ok = super().parse_request()
+        if ok:
+            OWN.seen(self, E.tlog)
+        return ok
+
     # APPLYALL 2026-09-29: the limiter's answers (only reached with ADDIFY_RATE_LIMIT on)
     def _send_ra(self, code, obj, retry_after):
         """A limiter answer: JSON with Retry-After, never cached by anything in between."""
