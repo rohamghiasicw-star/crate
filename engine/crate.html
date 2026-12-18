@@ -1266,6 +1266,27 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .onbcard.tall .obv5a .obreel,.onbcard.tall .obv5c .trysb{margin-top:auto}
 .onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{margin-bottom:auto}
 .onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:calc(20 * var(--k))}
+/* LAYOUT 1217 (Roham: "the spacing should just make sense"). Welcome and Try-it inside the one-size card
+   (Konnor's v3 rule). Two groups, never stretched art:
+   - content: art (natural proportions) + headline + text, held tight together;
+   - actions: the button row and Skip/Not now, with the button on the SAME line as the share-steps card's
+     button (the bottom reserve matches that card's "Or copy the link" line), so nothing jumps between cards.
+   The spare height splits 2:1 above and below the content group, so the text stays near its button. */
+.onbcard.tall .obv5a::before,.onbcard.tall .obv5c::before{content:"";flex:2 1 0}
+.onbcard.tall .obv5a .obreel,.onbcard.tall .obv5c .trysb{margin-top:0}
+.onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{flex:1 1 auto;margin-bottom:0}
+.onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:calc(24 * var(--k))}
+.onbcard.tall .obv5a .obreel{width:calc(154 * var(--k));height:calc(198 * var(--k));border-radius:calc(26 * var(--k))}
+.onbcard.tall .obv5a .obreel .rw{width:calc(90 * var(--k));height:calc(90 * var(--k));border-radius:calc(24 * var(--k))}
+.onbcard.tall .obv5a .obreel .rb{left:calc(16 * var(--k));right:calc(16 * var(--k));bottom:calc(18 * var(--k));height:calc(24 * var(--k))}
+.onbcard.tall .obv5a .obfound{margin-top:calc(16 * var(--k))}
+.onbcard.tall .obv5c .trysb .tp{width:calc(96 * var(--k))}
+.onbcard.tall .obv5c .trysb .tv{height:calc(171 * var(--k))}
+.onbcard.tall .obv5c .trysb .tarr{margin-top:calc(80 * var(--k))}
+.onbcard.tall .obv5a .obh,.onbcard.tall .obv5c .obh{margin-top:calc(26 * var(--k))}
+.onbcard.tall .obv5a .obs,.onbcard.tall .obv5c .obs{margin-top:calc(10 * var(--k))}
+.onbcard.tall .obv5a .obskip,.onbcard.tall .obv5c .obskip{margin-top:calc(-4 * var(--k));margin-bottom:calc(33 * var(--k))}   /* Skip / Not now on the share-steps card's "Or copy the link" line, button unmoved */
+.onbcard.tall .obv5c .trybtns+.obskip{margin-top:calc(-4 * var(--k))}
 .obpinx .obh{margin-top:calc(10 * var(--k))}
 .obpinx .obs{margin-top:calc(8 * var(--k));max-width:calc(295 * var(--k))}
 .obpinx .obcta{margin-top:calc(18 * var(--k))}
