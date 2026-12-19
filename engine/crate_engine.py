@@ -9714,8 +9714,9 @@ HEARD_WHISPER_S = 12.0
 # whisper_segs first owns the run, and that is server's lyric-early thread, niced +10 per thread, so
 # whisper's own `nice -n 10` puts it at nice 19 (CFS weight 15 against 1024); and beam-5 decoding
 # with temperature fallback. With the flag:
-#   - the run starts when the audio is in (server._phase1 calls heard_stt_start after get_source),
-#     from the request thread at nice HEARD_STT_NICE, so every later caller reads the memo;
+#   - server starts the run itself (heard_stt_start) from an un-niced thread at nice HEARD_STT_NICE,
+#     at the hunt (HEARD_STT_AT), before any lyric thread can own it, so every later caller reads
+#     the memo;
 #   - greedy decoding (-bs 1 -bo 1, HEARD_STT_GREEDY): same heard line on 5 of 7 test clips alone,
 #     0.6-5.8 s faster a run (killer 15.3 -> 9.6 s);
 #   - the heard lane waits for whisper up to HEARD_WHISPER_LONG instead of HEARD_WHISPER_S, cut to
@@ -9725,9 +9726,11 @@ HEARD_STT_NICE = max(0, min(19, int(os.environ.get("CRATE_HEARD_STT_NICE", 0) or
 HEARD_STT_GREEDY = os.environ.get("CRATE_HEARD_STT_GREEDY", "1").strip().lower() not in ("0", "false", "off", "no")
 HEARD_WHISPER_LONG = float(os.environ.get("CRATE_HEARD_WHISPER_LONG", 20.0))
 HEARD_STT_RUN_S = 40.0        # the early run's own subprocess ceiling
-# where server starts the run: "audio" (right after get_source) or "hunt" (just before the hunt's
-# lyric-early thread, so phase 1 never shares the CPU with it)
-HEARD_STT_AT = (os.environ.get("CRATE_HEARD_STT_AT") or "audio").strip().lower()
+# where server starts the run: "hunt" (default: just before the hunt's lyric threads, so phase 1 never
+# shares the CPU with it) or "audio" (right after get_source). Test box, 3 scans at once, 4 triples an
+# arm: both forms the line on 10 of 12 scans (the other 2 clips have no spoken line) and crown the tiger
+# reel 4 of 4; "audio" slows phase 1 (base_s median 9.9-10.2 s against 7.8 s off, 8.5 s "hunt").
+HEARD_STT_AT = (os.environ.get("CRATE_HEARD_STT_AT") or "hunt").strip().lower()
 HEARD_LATE_WAIT = 16.0        # the "hd" lane waits this long after the wave-1 look for searches still out
 HEARD_JOIN_WAIT = 6.0         # the ranking pass waits this long on the late lane's downloads
 HEARD_MAX_SECS = 420.0
