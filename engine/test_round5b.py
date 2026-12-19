@@ -273,10 +273,10 @@ async def main(html, yml, only):
                         await pgg.evaluate("()=>openPaywall()"); await pgg.wait_for_timeout(1700)
                         t0 = time.time(); await pgg.evaluate(SHARE, g); await pgg.wait_for_timeout(2500)
                         gate = await pgg.evaluate(LOOK)
-                        gate.update(await pgg.evaluate("()=>({after:typeof PW_AFTER==='string'?PW_AFTER:null, sub:(document.querySelector('#paywall .pwsub')||{}).textContent||''})"))
+                        gate.update(await pgg.evaluate("()=>({after:typeof PW_AFTER==='string'?PW_AFTER:null, sub:(document.querySelector('#paywall .pwesub')||{}).textContent||''})"))
                         gate["asks"] = len(asks(pgg, "/base", t0))
                         ok = ok and gate["sheets"] == ["paywall"] and gate["asks"] == 0 and gate["after"] == g \
-                            and gate["state"] != "scanning" and "You used your 5 free scans" in gate["sub"] and not pgg.errs
+                            and gate["state"] != "scanning" and gate["sub"] == "Addify searches SoundCloud and YouTube for it." and not pgg.errs   # PAYWALL LIVE 1219: E2's line
                         await close(cg)
                     check("B4-" + name, "A share while %s is open closes it and scans in front (sheet gone, screen not inert, scan screen at the centre, focus not on <body>)%s" %
                           ({"paywall": "the paywall", "replay": "How to add Addify", "player": "the player sheet"}[name],
@@ -285,11 +285,12 @@ async def main(html, yml, only):
                     await close(ctx)
                 ctx, pg = await page(init="try{localStorage.setItem('addify-scans-life','2');}catch(e){}")
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(500)
-                s0 = await pg.evaluate("()=>document.querySelector('#paywall .pwsub').textContent")
+                s0 = await pg.evaluate("()=>document.getElementById('paywall').textContent")
                 await pg.evaluate("()=>{localStorage.setItem('addify-scans-life','3'); paintPill();}"); await pg.wait_for_timeout(200)
-                s1 = await pg.evaluate("()=>document.querySelector('#paywall .pwsub').textContent")
-                check("B4-count", "An open paywall's free-scan line follows the count (3 left, then 2 left after a scan counts)",
-                      s0.startswith("You have 3 free scans left.") and s1.startswith("You have 2 free scans left."), {"before": s0, "after": s1})
+                s1 = await pg.evaluate("()=>document.getElementById('paywall').textContent")
+                # PAYWALL LIVE 1219: E2 prints no free-scan count (Roham's approved copy), so an open one has none to go stale
+                check("B4-count", "An open paywall shows no free-scan count, so nothing on it goes stale when a scan counts",
+                      "free scan" not in s0.lower() and "free scan" not in s1.lower() and "Addify searches SoundCloud and YouTube for it." in s1, {"before": s0[-300:], "after": s1[-300:]})
                 await close(ctx)
         except Exception as e:
             check("H", "section finished: B4", False, "%s: %s" % (type(e).__name__, str(e)[:300]))

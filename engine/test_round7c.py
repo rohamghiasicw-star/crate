@@ -299,7 +299,7 @@ async def main(html, yml, only):
                     await pg.focus("#pwr"); await pg.keyboard.press("Space"); await pg.wait_for_timeout(700)
                     r["restore"] = {"calls": await pg.evaluate("()=>__calls.filter(function(c){return c.op==='restore';}).length"),
                                     "ae": await pg.evaluate(AE), "msg": await pg.evaluate("()=>{var m=document.getElementById('pwm'); return m&&!m.hidden?m.textContent:'';}"),
-                                    "y": await pg.evaluate("()=>{var s=document.querySelector('#paywall .pws'); return s?s.scrollTop:-1;}")}
+                                    "y": await pg.evaluate("()=>{var s=document.querySelector('#paywall .pwes'); return s?s.scrollTop:-1;}")}
                     r["errs"] = pg.errs
                     res[theme] = r
                     await close(ctx)

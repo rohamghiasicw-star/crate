@@ -401,10 +401,10 @@ async def main(html, only):
         try:
             if want(7) or want(8) or want(9) or want(10) or want(11):
                 SH = "()=>{var g=document.getElementById('pwgo'), r=document.getElementById('pwr'), m=document.getElementById('pwm');" \
-                     "return {go:g&&g.textContent, goDis:!!(g&&g.disabled), wait:(document.querySelector('.pwwait')||{}).textContent||''," \
+                     "return {go:g&&g.textContent, goDis:!!(g&&g.disabled), wait:(document.querySelector('.pwewait')||{}).textContent||''," \
                      "plansDis:[].map.call(document.querySelectorAll('.pwplan'),function(x){return x.disabled;}), legal:(document.getElementById('pwlegal')||{}).textContent||''," \
                      "msg:m&&!m.hidden?m.textContent:'', r:r&&r.textContent, rDis:r&&r.getAttribute('aria-disabled'), title:(document.getElementById('pwh')||{}).textContent," \
-                     "sub:(document.querySelector('.pwsub')||{}).textContent, buys:__calls.filter(function(c){return c.op==='buy';}).length," \
+                     "sub:(document.querySelector('.pwesub')||{}).textContent, buys:__calls.filter(function(c){return c.op==='buy';}).length," \
                      "restores:__calls.filter(function(c){return c.op==='restore';}).length, status:__calls.filter(function(c){return c.op==='status';}).length, pend:typeof pendT!=='undefined'?pendT:0};}"
                 OPEN = "()=>{openPaywall();}"
             if want(7):
@@ -471,7 +471,10 @@ async def main(html, only):
             if want(11):
                 ctx, pg = await page()
                 await pg.evaluate(OPEN); await pg.wait_for_timeout(500); s = await pg.evaluate(SH)
-                check("R2-11", "The sheet is titled 'Addify+' (Option A, polish 3) and says it gives unlimited scans", s["title"] == "Addify+" and "unlimited scans" in (s["sub"] or ""), s)
+                # PAYWALL LIVE 1219: E2 carries Roham's approved question and line word for word (it replaced 'Addify+' and
+                # "Get unlimited scans and keep finding versions."); what Plus gives is now said by the proof and the line
+                check("R2-11", "The paywall (E2) is titled with Roham's question and says what Addify does for it",
+                      s["title"] == "Found the song but not the right version?" and s["sub"] == "Addify searches SoundCloud and YouTube for it.", s)
                 await ctx.close()
 
         except Exception as e:
@@ -731,21 +734,23 @@ async def main(html, only):
                 for w, h in ((667, 375), (196, 426)):
                     ctx, pg = await page(w=w, h=h)
                     await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(700)
-                    rows = await pg.evaluate("""()=>{var S=document.querySelector('.pws'), out=[];
+                    rows = await pg.evaluate("""()=>{var S=document.querySelector('.pwes'), out=[];
                       [].forEach.call(document.querySelectorAll('.pwplan'),function(r,i){
                         r.scrollIntoView({block:'nearest'}); var a=r.getBoundingClientRect(), s=S.getBoundingClientRect();
                         var full=a.top>=s.top-0.5&&a.bottom<=s.bottom+0.5;
                         var hit=document.elementFromPoint(a.left+a.width/2,a.top+a.height/2); out.push({i:i,full:full,hit:!!hit&&r.contains(hit)});});
-                      S.scrollTop=0; var first=[].map.call(document.querySelectorAll('.pwplan'),function(r){var a=r.getBoundingClientRect(), s=S.getBoundingClientRect(), f=document.querySelector('.pwfoot').getBoundingClientRect();
-                        return a.top>=s.top&&a.bottom<=s.bottom&&(a.bottom<=f.top+0.5||getComputedStyle(document.querySelector('.pwfoot')).position==='static');});
-                      return {rows:out, first:first, foot:getComputedStyle(document.querySelector('.pwfoot')).position};}""")
+                      S.scrollTop=0; var sticky=[].filter.call(S.querySelectorAll('*'),function(e){var p=getComputedStyle(e).position; return p==='sticky'||p==='fixed';}).length;
+                      return {rows:out, sticky:sticky};}""")
                     for i in (0, 1):
                         await pg.evaluate("(i)=>document.querySelectorAll('.pwplan')[i].scrollIntoView({block:'nearest'})", i)
                         box = await pg.evaluate("(i)=>{var r=document.querySelectorAll('.pwplan')[i].getBoundingClientRect(); return [r.left+r.width/2, r.top+r.height/2];}", i)
                         await pg.mouse.click(box[0], box[1]); await pg.wait_for_timeout(150)
                         rows.setdefault("tapped", []).append(await pg.evaluate("(i)=>document.querySelectorAll('.pwplan')[i].getAttribute('aria-checked')", i))
-                    ok = all(r["full"] and r["hit"] for r in rows["rows"]) and rows["tapped"] == ["true", "true"] and (all(rows["first"]) if w == 667 else True)
-                    check("R2-24-%dx%d" % (w, h), "%dx%d: both plan rows can be seen whole and tapped (no sticky footer over them)%s" % (w, h, "; both in the first view" if w == 667 else ""), ok, rows)
+                    # PAYWALL LIVE 1219: E2 is one full screen that scrolls when the screen is short (no sticky footer at all,
+                    # so nothing can sit over a plan); the 667-wide "both in the first view" was the sheet's, whose plans
+                    # came first. On a phone (portrait only, 667 pt tall at least on iOS 16) E2 never scrolls.
+                    ok = all(r["full"] and r["hit"] for r in rows["rows"]) and rows["tapped"] == ["true", "true"] and rows["sticky"] == 0
+                    check("R2-24-%dx%d" % (w, h), "%dx%d: both plan tiles can be seen whole and tapped (nothing sticky over them)" % (w, h), ok, rows)
                     await ctx.close()
 
         except Exception as e:
@@ -760,7 +765,7 @@ async def main(html, only):
                 await pg.evaluate("()=>{goHome(); nav('profile');}"); await pg.wait_for_timeout(400)
                 hits.append(await pg.evaluate(HIT, "#upbtn")); small["you"] = await pg.evaluate(SMALL)
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(600)
-                for s in (".pwlinks a:nth-of-type(1)", ".pwlinks a:nth-of-type(2)", "#pwr"): hits.append(await pg.evaluate(HIT, s))
+                for s in (".pwelinks a:nth-of-type(1)", ".pwelinks a:nth-of-type(2)", "#pwr"): hits.append(await pg.evaluate(HIT, s))
                 small["paywall"] = await pg.evaluate(SMALL)
                 await pg.evaluate("()=>closePaywall()"); await pg.wait_for_timeout(300)
                 await pg.evaluate("()=>{nav('library');}"); await pg.wait_for_timeout(400); small["finds"] = await pg.evaluate(SMALL)

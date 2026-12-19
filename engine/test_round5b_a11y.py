@@ -16,7 +16,8 @@ is stubbed. Contrast is read from rendered pixels and hit areas from the rendere
   C15  Focus never falls to <body>: onboarding "Set it up" focuses the next screen's heading; a scan started from the
        keyboard focuses the scan screen, then the result heading once it lands; Back focuses Home's heading (not the
        link box). The How to add replay is named "How to add Addify" and Escape closes it
-  C16  Paywall: the title on screen stays "Addify+"; the dialog is named "Addify Plus" and the plan rows' names start
+  C16  Paywall (PAYWALL LIVE 1219: E2, whose title on screen is Roham's question, replacing "Addify+"): the dialog is
+       named "Addify Plus" and the plan tiles' names start
        "Addify Plus Yearly" / "Addify Plus Monthly" (the rows on screen still read Yearly / Monthly); the stale
        comment that promised the full name on the rows is gone
   C17  "Find it in another app" searches the title and artist the card shows on top, the same words as the Open in
@@ -404,19 +405,19 @@ async def main(html, yml, only):
                 ctx, pg = await page()
                 await pg.evaluate("()=>openPaywall()")
                 await until(pg, "()=>document.querySelectorAll('#pwb .pwplan').length===2", 6); await pg.wait_for_timeout(300)
-                d = await pg.evaluate(r"""()=>{var s=document.querySelector('#paywall .pws'), h=document.getElementById('pwh');
+                d = await pg.evaluate(r"""()=>{var s=document.querySelector('#paywall .pwes'), h=document.getElementById('pwh');
                   return {label:s&&s.getAttribute('aria-label'), lby:s&&s.getAttribute('aria-labelledby'), title:h&&h.textContent, tag:h&&h.tagName,
-                    shown:[].map.call(document.querySelectorAll('#pwb .pwplan .pwname b'),function(b){return b.textContent;})};}""")
+                    shown:[].map.call(document.querySelectorAll('#pwb .pwplan .tn'),function(b){return b.textContent;})};}""")
                 dlg = await pg.get_by_role("dialog", name="Addify Plus", exact=True).count()
                 snap = await pg.locator("#pwb").aria_snapshot()
                 radios = re.findall(r'radio "([^"]*)"', snap)
                 await close(ctx)
-                ok = (d["label"] == "Addify Plus" and not d["lby"] and dlg == 1 and d["title"] == "Addify+" and d["tag"] == "H2"
-                      and ">Addify+</h2>" in html and sorted(d["shown"]) == ["Monthly", "Yearly"]
+                ok = (d["label"] == "Addify Plus" and not d["lby"] and dlg == 1 and d["title"] == "Found the song but not the right version?" and d["tag"] == "H2"
+                      and sorted(d["shown"]) == ["Monthly", "Yearly"]
                       and any(r.startswith("Addify Plus Yearly") and "$24.99" in r for r in radios)
                       and any(r.startswith("Addify Plus Monthly") and "$4.99" in r for r in radios)
                       and "the plans under it carry the full name" not in html)
-                check("C16", "Paywall: title on screen 'Addify+', the dialog named 'Addify Plus', the rows named 'Addify Plus Yearly ...' / "
+                check("C16", "Paywall: title on screen Roham's E2 question, the dialog named 'Addify Plus', the tiles named 'Addify Plus Yearly ...' / "
                              "'Addify Plus Monthly ...' with their prices (Yearly / Monthly on screen), and no comment promising otherwise",
                       ok, {"dialog": d, "named_dialogs": dlg, "radios": radios})
         except Exception as e:

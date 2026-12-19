@@ -6,6 +6,10 @@ Same harness as test_onboarding_v6.py: crate.html on the promise ledger's mock e
 StoreKit stand-in is shaped like test_paywall_sheet.py's (StoreKitHandler in EngineWebView.swift); each phone sets its
 answers in window.__pwm before the page boots.
 
+PAYWALL LIVE 1219: the paywall is now E2, full screen (#paywall .pwes): the plan tiles are .pwplan, the title is Roham's
+"Found the song but not the right version?" (it was 'Addify+'), the line under it his "Addify searches SoundCloud and
+YouTube for it." (there is no free-scans line), and there is no backdrop to tap, so the preview closes by X and Escape.
+
 Usage: PW_BROWSER=chromium /usr/bin/python3 test_ownerpw1218.py [crate.html]
        PW_BROWSER=chrome uses the installed Google Chrome; default WebKit. Shots go to OWNERPW_SHOTS (default ./shots-ownerpw)."""
 import asyncio, json, os, sys
@@ -37,7 +41,7 @@ PW = r"""()=>{var ov=document.getElementById('paywall'), vis=function(e){if(!e) 
   plans:ov?[].map.call(ov.querySelectorAll('.pwplan'),function(p){return p.getAttribute('aria-label');}):[],
   checked:ov?[].map.call(ov.querySelectorAll('.pwplan'),function(p){return p.getAttribute('aria-checked');}):[],
   go:ov&&ov.querySelector('#pwgo')?{text:ov.querySelector('#pwgo').textContent, disabled:ov.querySelector('#pwgo').disabled, vis:vis(ov.querySelector('#pwgo'))}:null,
-  sub:((ov&&ov.querySelector('.pwsub'))||{}).textContent||'', legal:((ov&&ov.querySelector('#pwlegal'))||{}).textContent||'',
+  sub:((ov&&ov.querySelector('.pwesub'))||{}).textContent||'', legal:((ov&&ov.querySelector('#pwlegal'))||{}).textContent||'',
   row:(function(b){return b?b.textContent.trim():null;})(document.getElementById('pfpw')),
   rowVis:vis(document.getElementById('pfpw')), rows:rows, pro:typeof PRO!=='undefined'?PRO:null,
   own:typeof OWN!=='undefined'?OWN:null, known:typeof PRO_KNOWN!=='undefined'?PRO_KNOWN:null,
@@ -103,13 +107,13 @@ async def main():
             await pg.click("#pfpw"); await pg.wait_for_timeout(900)
             s = await st(pg)
             await pg.screenshot(path=OUT + "/2-paywall-from-owner-row.png")
-            check("P1", "Owner mode (PRO true): Show paywall opens #paywall, title Addify+, both plans (Yearly first and selected), Continue on",
-                  s0["pro"] is True and s["open"] and s["title"] == "Addify+" and len(s["plans"]) == 2 and
+            check("P1", "Owner mode (PRO true): Show paywall opens #paywall (E2), Roham's title, both plans (Yearly first and selected), Continue on",
+                  s0["pro"] is True and s["open"] and s["title"] == "Found the song but not the right version?" and len(s["plans"]) == 2 and
                   s["plans"][0].startswith("Addify Plus Yearly") and s["plans"][1].startswith("Addify Plus Monthly") and
                   s["checked"] == ["true", "false"] and s["go"] and s["go"]["vis"] and not s["go"]["disabled"] and
                   s["go"]["text"] == "Start 3-day free trial" and "$24.99 per year" in s["legal"], [s0, s])
-            check("P1b", "Same sheet a free user gets: products asked from the store, the free-scans line and the legal line drawn",
-                  "products" in s["calls"] and s["sub"].startswith("You have ") and "Auto-renews until cancelled" in s["legal"], s)
+            check("P1b", "Same paywall a free user gets: products asked from the store, Roham's line and the legal line drawn",
+                  "products" in s["calls"] and s["sub"] == "Addify searches SoundCloud and YouTube for it." and "Auto-renews until cancelled" in s["legal"], s)
             check("S1", "Opening the preview sends no /ev?e=pw_ request", pwevs(ctx, n0) == [], evs(ctx, n0))
             # pick Monthly, tap Continue: the store answers Plus (as a subscribed Apple ID would), proOn closes the sheet
             await pg.click(".pwplan[data-i='1']"); await pg.wait_for_timeout(300)
@@ -119,12 +123,12 @@ async def main():
             check("B1", "Continue in preview: the buy goes to the store, Plus stays on, the sheet closes, no scan starts, no page error",
                   s1["checked"] == ["false", "true"] and s2["calls"].count("buy") == 1 and s2["pro"] is True and not s2["open"] and
                   s2["after"] == "" and s2["state"] != "scanning" and not pg.errs, [s1, s2, pg.errs])
-            # open again, close with X, open again, close on the backdrop
+            # open again, close with X, open again, close with Escape (E2 is full screen: no backdrop)
             await pg.click("#pfpw"); await pg.wait_for_timeout(700); await pg.click("#pwx"); await pg.wait_for_timeout(400)
             await pg.click("#pfpw"); await pg.wait_for_timeout(700)
-            await pg.mouse.click(195, 30); await pg.wait_for_timeout(400)
+            await pg.keyboard.press("Escape"); await pg.wait_for_timeout(400)
             s3 = await st(pg)
-            check("S2", "No /ev?e=pw_ request through the whole preview (open, buy, close by X, close on the backdrop)",
+            check("S2", "No /ev?e=pw_ request through the whole preview (open, buy, close by X, close with Escape)",
                   pwevs(ctx, n0) == [] and not s3["open"], [evs(ctx, n0), s3])
             # the flag is per opening: once the phone is free again, a real opening counts pw_open again
             n1 = len(ctx.reqs)

@@ -523,7 +523,7 @@ async def main(html, pages_dir, yml, only):
                     await close(ctx)
                 ctx, pg = await page()
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(700)
-                hs = [await pg.evaluate(HIT, s) for s in (".pwlinks a:nth-of-type(1)", ".pwlinks a:nth-of-type(2)", "#pwr")]
+                hs = [await pg.evaluate(HIT, s) for s in (".pwelinks a:nth-of-type(1)", ".pwelinks a:nth-of-type(2)", "#pwr")]
                 check("R10-hits", "With prices loaded the links and Restore keep their 44 pt hit areas", all(x.get("ok") for x in hs), hs)
                 await close(ctx)
             if want(11):

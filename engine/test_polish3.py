@@ -10,7 +10,8 @@ promise-ledger mock engine. No network, no live server: every outside request is
       adds the song to Finds; the row still opens the song
   P3  contrast from rendered pixels, both themes: SCANNING, "Tap x to cancel", the "audio" badge, "plays"
   P4  no save / download / playlist wording near songs, in rendered text and screen-reader labels
-  P6  the paywall sheet title is "Addify+" (Option A, the live promise ledger's S6)
+  P6  the paywall title (PAYWALL LIVE 1219: Roham's E2 question, "Found the song but not the right version?", replaces
+      Option A's "Addify+"; the live promise ledger's S6 follows)
 
 Usage: python engine/test_polish3.py [--file engine/crate.html] [--only 1,3]
        PW_BROWSER=chromium to use Chromium instead of WebKit (WebKit is the iOS engine).
@@ -337,8 +338,10 @@ async def main(html, only):
                 ctx, pg = await page()
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(600)
                 t = await pg.evaluate("()=>{var h=document.getElementById('pwh'); return h?{text:h.textContent, tag:h.tagName, html:h.outerHTML}:null;}")
-                check("P6a", "The paywall sheet title is exactly 'Addify+' in an h2", bool(t) and t["text"] == "Addify+" and t["tag"] == "H2", t)
-                check("P6b", "The page source carries '>Addify+</h2>' (the live ledger's S6)", ">Addify+</h2>" in html, None)
+                check("P6a", "The paywall title is exactly Roham's E2 question in an h2 (PAYWALL LIVE 1219)",
+                      bool(t) and t["text"] == "Found the song but not the right version?" and t["tag"] == "H2", t)
+                check("P6b", "The page source carries the E2 question with its muted opening (the live ledger's S6)",
+                      "'<span class=\"qi\">Found the song but</span> not the right version?'" in html, None)
                 check("P6c", "No page errors on the paywall", not pg.errs, pg.errs); await ctx.close()
         except Exception as e:
             check("H", "section finished: P6", False, "%s: %s" % (type(e).__name__, str(e)[:300]))

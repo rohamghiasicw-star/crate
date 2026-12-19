@@ -749,7 +749,9 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
 /* PAYWALL, Option A (Konnor, Telegram 2061-2063, 2026-11-10; branch kfix-9-paywall). A half-screen
    sheet over the real screen, dimmed with 60% black. Colours are his spec's fixed values in both
    themes: calm, dark, one purple accent, no gradients or glow. The button block sticks to the
-   bottom, so with large text the plans scroll and the button never leaves the screen. */
+   bottom, so with large text the plans scroll and the button never leaves the screen.
+   PAYWALL LIVE 1219: the paywall itself is now the full-screen E2 (#pwcss, before </head>); this sheet stays for the
+   update nudge (updNudge), which draws on .pw / .pws / .pwgrab / .pwtop / .pwh / .pwx / .pwsub / .pwfoot / .pwgo. */
 .pw{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;
   touch-action:none;animation:pwFade .22s ease-out}
 .pw[hidden]{display:none}
@@ -763,34 +765,12 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
 .pwx{flex:none;width:44px;height:44px;margin:-6px -12px 0 0;display:grid;place-items:center;background:none;border:0;
   color:#8E8E93;border-radius:22px;-webkit-tap-highlight-color:transparent}
 .pwx svg{width:20px;height:20px}
-.pwfull{margin:3px 0 0;font-size:13px;line-height:1.3;font-weight:600;color:#C7C7CC}
 .pwsub{margin:4px 0 16px;font-size:14px;line-height:1.4;color:#AEAEB2}
-.pwplans{display:flex;flex-direction:column;gap:10px}
-.pwplan{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-radius:14px;background:#1C1C21;
-  border:1px solid #2A2A30;color:#fff;font:inherit;text-align:left;-webkit-tap-highlight-color:transparent}
-.pwplan[aria-checked="true"]{border-color:#7566F0;box-shadow:inset 0 0 0 1px #7566F0}
-.pwdot{flex:none;width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 2px #5A5A62;display:grid;place-items:center;color:#fff}
-.pwplan[aria-checked="true"] .pwdot{background:#7566F0;box-shadow:none}
-.pwdot svg{width:13px;height:13px;display:none}
-.pwplan[aria-checked="true"] .pwdot svg{display:block}
-.pwname{flex:1;min-width:0}
-.pwname b{font-size:16px;font-weight:600}
-.pwtag{display:inline-block;margin-left:8px;padding:2px 6px;border-radius:6px;background:#123A24;color:#6EE7A0;
-  font-size:10px;font-weight:700;letter-spacing:.04em;vertical-align:2px;white-space:nowrap}
-.pwname small{display:block;margin-top:3px;font-size:12.5px;line-height:1.35;color:#AEAEB2}
-.pwprice{flex:none;text-align:right}
-.pwprice b{display:block;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
-.pwprice small{display:block;margin-top:1px;font-size:12px;color:#AEAEB2}
-.pwwait{padding:22px 14px;border-radius:14px;background:#1C1C21;border:1px solid #2A2A30;color:#AEAEB2;font-size:14px;text-align:center}
 .pwfoot{position:sticky;bottom:0;background:#16161A;padding:16px 0 calc(22px + env(safe-area-inset-bottom))}
 .pwgo{display:block;width:100%;min-height:54px;padding:8px 20px;border:0;border-radius:27px;background:#6355E0;color:#fff;
   font:inherit;font-size:17px;font-weight:600;-webkit-tap-highlight-color:transparent}
 .pwgo:active{background:#5446D2}
 .pwgo:disabled{opacity:.5}
-.pwmsg{margin:10px 0 0;font-size:13px;line-height:1.4;color:#fff;text-align:center}
-.pwlegal{margin:10px 0 0;font-size:11.5px;line-height:1.45;color:#AEAEB2;text-align:center}
-.pwlinks{margin:6px 0 0;font-size:11.5px;line-height:1.45;color:#AEAEB2;text-align:center}
-.pwlinks a{color:#fff;font-weight:600;text-decoration:underline;padding:10px 2px;margin:-10px 0}
 .pw button:focus-visible,.pw a:focus-visible{outline:2px solid #7566F0;outline-offset:2px}
 @keyframes pwUp{from{transform:translateY(100%)}to{transform:none}}
 @keyframes pwFade{from{background:rgba(0,0,0,0)}to{background:rgba(0,0,0,.6)}}
@@ -2145,11 +2125,8 @@ html.native .app[data-state="idle"]{height:100vh;height:100dvh}
 .vfeed .vbx button::before{content:"";position:absolute;inset:-3px}   /* from inside the 1px border: 38 + 2 x 3 = 44 */
 .upbtn{position:relative}
 .upbtn::before{content:"";position:absolute;inset:-5px 0}
-.pwlinks a{padding:16px 2px;margin:-16px 0}
-/* ROUND 3 (SHEETS-A11Y-2): with no terms line and no message under it (prices failed or still loading) the links'
-   grown hit area reached 7 px into Try again. The button wins any overlap, and the links sit lower then. */
+/* ROUND 3 (SHEETS-A11Y-2): the button wins any overlap with a grown hit area under it (the update nudge's sheet) */
 .pwgo{position:relative;z-index:1}
-.pwmsg[hidden]+.pwlegal[hidden]+.pwlinks{margin-top:18px}
 .obcta{height:max(44px, calc(49 * var(--k)))}
 .pill.pillbtn{position:relative;z-index:2;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pill.pillbtn::before{content:"";position:absolute;inset:-2px -2px -16px}   /* the screen clips above the header row, so it grows down: 2 + 26.5 + 16 = 44.5 */
@@ -2163,7 +2140,7 @@ html.native .app[data-state="idle"]{height:100vh;height:100dvh}
   :root:not([data-theme="dark"]) .trow .rk.hot{background:none;color:#C2410C;-webkit-text-fill-color:#C2410C;filter:none}
   :root:not([data-theme="dark"]) .bigq.warn{color:#C2410C;background:color-mix(in oklab,#C2410C 12%,transparent)}}
 /* A11Y-4: no label under 11px */
-.ml,.vchip,.sexk,.conf,.snone .soon,.abadge,.tlhead,.daylbl,.pwtag,.opl b,.opl i,.src,.trk .cf,.trk .cfw,.trk .src,.lvtag,
+.ml,.vchip,.sexk,.conf,.snone .soon,.abadge,.tlhead,.daylbl,.pwetag,.opl b,.opl i,.src,.trk .cf,.trk .cfw,.trk .src,.lvtag,
 .flag,.flag b,.othv>summary .cvn{font-size:11px}
 .obs{font-size:max(11px, calc(13.2 * var(--k)))}
 .oblater,.obfoot{font-size:max(11px, calc(11.5 * var(--k)))}
@@ -2230,8 +2207,6 @@ html.native .app[data-state="idle"]{height:100vh;height:100dvh}
    and the scan and listen titles are real headings that keep their look */
 [data-fk]:focus,.obh:focus{outline:none}
 .hd h1.ttl{margin:0}
-/* IAP-1: plan rows locked while a purchase runs */
-.pwplan:disabled{opacity:.6}
 /* BN-1: Delete account could not reach the server */
 .pfdelmsg{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:10px 2px 0;padding:10px 12px;border-radius:12px;
   background:rgba(255,90,90,.12);font-size:13.5px;line-height:1.4;color:var(--text)}
@@ -2451,6 +2426,165 @@ html.native:not(.lx2) .splash.lx-draw .lxname{animation:none}
 @keyframes lxdraw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 html.lx-in #s-home > .hd,html.lx-in #tabbar,html.lx-in #s-home .orbwrap,html.lx-in #s-home .tap,
 html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards}
+</style>
+<style id="pwcss">
+/* PAYWALL LIVE 1219 (Roham approved, Sat 19 Dec 2026: "do the full, do Instagram, and then add the paywall in").
+   Ported from the approved mockups (branch paywall-mock-1218, 0ee2e37: ?pwmock=E2r3 and ?pwmock=A2i), same values,
+   same place in the cascade (after the app's sheet above), so the shipped screens draw as the mocks did.
+   - .pwe  E2, the full-screen paywall wherever openPaywall() opens it (#paywall; .pwes is its dialog);
+   - .obpw A2i, the onboarding card's paywall step, the step before "Let's try it on a reel" (#onbbody, card .pwcard).
+   Both lead with one proof (.pwehero): a drawn reel tile, the sound wave, and the exact upload it turned into, then the
+   two-tone question, the plan tiles, the button, Apple's terms and the links. The update nudge keeps the old .pw sheet.
+   iOS 16.0-16.1 (the app targets 16.0) drop color-mix(): a mix with transparent is written as rgba() of the token's
+   triplet (the same colour), and a mix of two solids carries a plain fallback first, so nothing goes see-through there. */
+#paywall.pwe{position:fixed;inset:0;z-index:90;--k:1px; --ob-a:#6A5EDE; --ob-b:#7466EA;
+  --ob-st:env(safe-area-inset-top,0px); --ob-sb:env(safe-area-inset-bottom,0px);
+  /* the dark tokens, held here so E2 is drawn dark in either theme, as the sheet it replaces was (Option A) */
+  --card:#17141F; --raise:#211C2E; --raise2:#2A2439; --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
+  --text:#F4F2FA; --muted:#B4AEC6; --faint:#8C85A1; --accent:#6B5FE0; --accent2:#8C82F0; --good:#5DCAA5;
+  --a1rgb:107,95,224; --a2rgb:140,130,240; --goodrgb:93,202,165}
+#paywall.pwe[hidden]{display:none}
+.pwes{position:relative;height:100%;display:flex;flex-direction:column;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;
+  overscroll-behavior:contain;scrollbar-width:none;touch-action:pan-y;
+  padding:calc(var(--ob-st) + 4px) 0 max(calc(var(--ob-sb) + 6px), 14px);color:var(--text);text-align:left;
+  background:radial-gradient(130% 52% at 12% 0%,rgba(var(--a2rgb),.4),transparent 64%),
+    linear-gradient(180deg,#1d1830,var(--card) 58%);
+  box-shadow:0 -12px 32px rgba(0,0,0,.4);animation:pwUp .28s cubic-bezier(.2,.8,.2,1)}
+.pwes::-webkit-scrollbar{display:none}
+.pwes:focus{outline:none}
+.pwex{position:absolute;z-index:4;top:calc(var(--ob-st) + 2px);right:8px;width:44px;height:44px;display:grid;place-items:center;
+  border-radius:22px;color:var(--muted);-webkit-tap-highlight-color:transparent}
+.pwex::before{content:"";position:absolute;inset:6px;border-radius:50%;background:rgba(255,255,255,.09)}
+.pwex svg{position:relative;width:14px;height:14px}
+.pwex:active::before{background:rgba(255,255,255,.16)}
+/* the proof: a size container, so the reel and its card scale with whatever height the phone leaves them */
+.pwehero{position:relative;flex:1 1 auto;min-height:0;container-type:size}
+.pwes .pwehero{min-height:150px}   /* a phone shorter than an SE keeps the proof and scrolls the rest */
+.pwereel{position:absolute;box-sizing:border-box;aspect-ratio:9/13;border-radius:22px;overflow:hidden;border:1px solid var(--line2);
+  background:radial-gradient(120% 80% at 30% 15%,rgba(var(--a2rgb),.55),transparent 60%),
+    linear-gradient(170deg,#2a2342,#141019 70%);box-shadow:0 22px 44px rgba(0,0,0,.5)}
+.pwereel svg{display:block;width:100%;height:100%}
+.pwe-tt{position:absolute;top:8%;left:11%;width:max(12%,12px);aspect-ratio:1;color:rgba(255,255,255,.9)}   /* the Instagram glyph (the onboarding Try-it's own) */
+.pwe-play{position:absolute;left:46%;top:42%;transform:translate(-50%,-50%);width:24%;aspect-ratio:1;border-radius:50%;
+  background:rgba(255,255,255,.16);color:#fff;padding:7%;box-sizing:border-box}
+.pwe-play svg{transform:translateX(8%)}
+.pwe-cap{position:absolute;left:11%;right:24%;bottom:16%;display:flex;flex-direction:column;gap:5px}
+.pwe-cap u{display:block;height:5px;border-radius:9px;background:rgba(255,255,255,.5)}
+.pwe-cap u+u{width:62%;background:rgba(255,255,255,.3)}
+.pwe-snd{position:absolute;left:11%;right:24%;bottom:7%;display:flex;align-items:center;gap:6%;color:rgba(255,255,255,.85)}
+.pwe-snd svg{flex:none;width:10%;height:auto;aspect-ratio:1}
+.pwe-snd u{flex:1;height:4px;border-radius:9px;background:rgba(255,255,255,.4)}
+/* the scan: one band of the accent light with a bright leading edge, top to bottom, once */
+.pwe-scan{position:absolute;left:0;right:0;top:0;height:34%;opacity:0;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(var(--a2rgb),.16) 55%,rgba(var(--a2rgb),.5) 94%,rgba(255,255,255,.95))}
+.pwecard{position:absolute;box-sizing:border-box;background:var(--raise);border:1px solid var(--line2);border-radius:20px;
+  box-shadow:0 20px 44px rgba(0,0,0,.5),0 2px 8px rgba(0,0,0,.25)}
+.pwe-found{display:inline-flex;align-items:center;gap:6px;padding:5px 11px 5px 9px;border-radius:99px;white-space:nowrap;
+  font-size:12.5px;line-height:16px;font-weight:700;color:var(--good);
+  background:#29333E;background:color-mix(in oklab,var(--good) 13%,var(--raise));border:1px solid rgba(var(--goodrgb),.4)}
+.pwe-found svg{flex:none;width:13px;height:13px}
+.pwe-edit{display:block;color:var(--text);font-weight:800;letter-spacing:-.01em;text-wrap:balance}
+.pwe-by{display:block;color:var(--muted)}
+/* the two tilted tiles on the reel's own light, the edit title set big, the wave between them */
+:is(.pwes,.obpw) .pwereel{left:26px;top:6cqh;height:64cqh;rotate:-7deg}
+:is(.pwes,.obpw) .pwecard{right:18px;bottom:5cqh;width:min(64cqw,260px);padding:22px 18px 16px;rotate:2.5deg}
+:is(.pwes,.obpw) .pwe-found{position:absolute;left:-12px;top:-15px;rotate:-6deg;box-shadow:0 8px 18px rgba(0,0,0,.4)}
+:is(.pwes,.obpw) .pwe-edit{font-size:clamp(16px,6.5cqh,20px);line-height:1.06;font-weight:800;letter-spacing:-.015em}   /* the headline below stays the heavier mass */
+:is(.pwes,.obpw) .pwe-edit span{color:var(--accent2)}
+:is(.pwes,.obpw) .pwe-by{margin-top:8px;font-size:13px;line-height:17px}
+:is(.pwes,.obpw) .pwe-wave{position:absolute;left:calc(26px + 64cqh * 9 / 13 + 4px);right:64px;top:5cqh;height:10cqh;
+  display:flex;align-items:center;gap:5px;rotate:6deg;transform-origin:0 50%}   /* above the pill, clear of the close button */
+@media (max-height:700px){:is(.pwes,.obpw) .pwe-wave{display:none}}
+:is(.pwes,.obpw) .pwe-wave i{flex:1;max-width:5px;border-radius:9px;background:var(--accent2);opacity:.75}
+/* the question in two tones: the opening muted on its own line, so the break always falls at the tone change */
+:is(.pwes,.obpw) h2 .qi{display:block;color:var(--muted)}
+.pwecopy{flex:none;padding:0 24px;margin-top:4px}
+.pwes h2{margin:0;font-size:clamp(25px,3.8vh,32px);line-height:1.08;font-weight:800;letter-spacing:-.028em;text-wrap:pretty}
+.pwesub{margin:8px 0 0;font-size:16px;line-height:1.35;color:var(--muted);text-wrap:balance}
+.pwebuy{flex:none;padding:0 20px;margin-top:clamp(16px,3vh,28px)}
+/* the plans: two tiles side by side, the yearly one first and chosen */
+.pwplans{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:10px}
+.pwplan{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-height:112px;box-sizing:border-box;
+  padding:13px 14px 12px;border-radius:18px;background:var(--raise);border:0;box-shadow:inset 0 0 0 1px var(--line);
+  color:var(--text);font:inherit;text-align:left;transition:background .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent}
+.pwplan[aria-checked="true"]{background:#2E284E;background:color-mix(in oklab,var(--accent) 18%,var(--raise));
+  box-shadow:inset 0 0 0 1.5px rgba(var(--a2rgb),.85)}
+.pwplan:disabled{opacity:.6}   /* IAP-1: locked while a purchase runs */
+.pwplan .tn{font-size:15px;line-height:19px;font-weight:650;color:var(--muted)}
+.pwplan[aria-checked="true"] .tn{color:var(--text)}
+.pwplan .tpr{margin-top:6px;font-size:26px;line-height:1;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pwplan .tper{margin-top:3px;font-size:12.5px;line-height:16px;color:var(--muted)}
+.pwplan .tsm{margin-top:auto;padding-top:6px;font-size:12.5px;line-height:16px;color:var(--muted)}
+.pwplan .tsm.pm{color:var(--good);font-weight:650}
+.pwedot{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;
+  box-shadow:inset 0 0 0 2px rgba(140,133,161,.75)}   /* --faint at 75% */
+.pwedot svg{width:12px;height:12px;display:none}
+.pwplan[aria-checked="true"] .pwedot{background:var(--accent);box-shadow:none}
+.pwplan[aria-checked="true"] .pwedot svg{display:block}
+.pwetag{display:inline-block;padding:2px 7px;border-radius:99px;white-space:nowrap;
+  font-size:11px;line-height:14px;font-weight:750;letter-spacing:.03em;color:var(--good);
+  background:rgba(var(--goodrgb),.13);box-shadow:inset 0 0 0 1px rgba(var(--goodrgb),.4)}
+.pwplan .pwetag{position:absolute;top:-9px;right:12px;margin:0;background:#223134;background:color-mix(in oklab,var(--good) 16%,var(--card))}
+.pwplan .pwedot{position:absolute;top:12px;right:12px}
+.pwplan .pwetag~.pwedot{top:18px}
+/* prices on their way, or not come: one box in the tiles' place and height, so nothing moves when they land */
+.pwewait{grid-column:1/-1;display:grid;place-items:center;min-height:117px;box-sizing:border-box;padding:12px 14px;border-radius:18px;
+  background:var(--raise);box-shadow:inset 0 0 0 1px var(--line);color:var(--muted);font-size:14px;line-height:1.4;text-align:center}
+/* actions */
+:is(.pwes,.obpw) .obcta:disabled{opacity:.55}
+.pwes .obcta{margin-top:12px;height:54px;border-radius:16px;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.pwemsgwrap{position:relative;flex:none;height:0;z-index:5}
+.pwemsg{position:absolute;left:50%;bottom:8px;translate:-50% 0;width:max-content;max-width:min(320px,calc(100% - 32px));box-sizing:border-box;
+  margin:0;padding:9px 14px;border-radius:14px;background:var(--raise2);border:1px solid var(--line2);box-shadow:0 10px 24px rgba(0,0,0,.45);
+  font-size:13px;line-height:1.4;color:var(--text);text-align:center;text-wrap:balance}
+.pwelegal{margin:10px auto 0;max-width:340px;min-height:calc(3 * 1.45em);text-align:center;font-size:11px;line-height:1.45;color:var(--faint);text-wrap:pretty}   /* three lines held, so picking the other plan never resizes the screen */
+.pwelegal[hidden]{display:block!important;visibility:hidden}   /* no terms before the prices, and its space kept (beats the global [hidden] rule) */
+.pwelinks{margin:2px 0 0;text-align:center;font-size:11.5px;line-height:1.45;color:var(--faint)}
+.pwelinks a{color:var(--muted);font-weight:600;text-decoration:underline;text-underline-offset:2px;display:inline-block;padding:14px 3px;margin:-14px 0}
+:is(.pwes,.obpw) :is(button,a):focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+/* past a phone's width (an Android tablet) the phone's column, centred, as the sheet capped at 480; a very narrow window
+   stacks the two tiles */
+@media (min-width:600px){.pwes>:not(.pwex){align-self:center;width:min(100%,480px);box-sizing:border-box}}
+@media (max-width:300px){.pwplans{grid-template-columns:1fr}}
+
+/* A2i: the onboarding's own card (its dots, radius, ground and --k sizes) at full height, dressed in E2's language. The
+   proof runs the card's full width (the card clips it at its rounded edge); the copy and the plans keep the card's padding. */
+.onbcard.pwcard{position:relative;padding-bottom:calc(6 * var(--k));   /* capped like the tall card, so a tablet gets a card, not a tower */
+  height:min(calc(770 * var(--k)), calc(100vh - 16px - var(--ob-st) - var(--ob-sb)));
+  height:min(calc(770 * var(--k)), calc(100dvh - 16px - var(--ob-st) - var(--ob-sb)))}
+.onbbody.obpw{text-align:left;--pwd:.1s}   /* the scan starts once the card's fade has begun */
+.obpw .pwehero{margin:calc(4 * var(--k)) calc(-22.5 * var(--k)) 0}
+.obpw .pwereel{left:calc(20 * var(--k));top:7cqh;height:66cqh}
+.obpw .pwecard{right:calc(16 * var(--k));bottom:5cqh;width:min(66cqw,250px);padding:calc(21 * var(--k)) calc(16 * var(--k)) calc(14 * var(--k))}
+.obpw .pwe-wave{left:calc(20 * var(--k) + 66cqh * 9 / 13 + 4px);right:calc(26 * var(--k));top:6cqh}
+.obpw .obh{margin-top:calc(8 * var(--k));text-align:left;font-size:calc(27 * var(--k));line-height:1.08;font-weight:800;letter-spacing:-.03em;text-wrap:pretty}
+.obpw .obs{margin:calc(7 * var(--k)) 0 0;max-width:none;text-align:left;font-size:max(14px,calc(15 * var(--k)));line-height:1.35;text-wrap:balance}
+.obpw .pwplans{margin-top:calc(16 * var(--k))}
+.obpw .pwplan{min-height:calc(108 * var(--k));padding:calc(12 * var(--k)) calc(11 * var(--k)) calc(11 * var(--k)) calc(12 * var(--k))}
+.obpw .pwplan .tsm{font-size:12px;letter-spacing:-.005em;white-space:nowrap}   /* the card's tiles are narrower than E2's: the anchor stays on one line */
+.obpw .pwplan .pwedot{right:calc(11 * var(--k))}
+.obpw .pwewait{min-height:calc(92px + 23 * var(--k))}   /* a tile: 92 px of type and gaps plus its --k padding */
+.obpw .obcta{margin-top:calc(12 * var(--k));height:max(50px, calc(52 * var(--k)));font-size:max(16px, calc(16 * var(--k)))}
+.obpw .pwelegal{max-width:calc(310 * var(--k))}
+.obpw .pwelinks{font-size:11px}
+.obpw .pwelinks a{padding:28px 3px 0;margin:-28px 0 0}   /* Not now sits right under the links: their 44 pt grows up, over the terms */
+.obpw .obskip{position:relative;z-index:1;margin-top:0;margin-bottom:0}   /* wins any overlap with the links' grown tap area */
+@media (max-height:700px){.obpw .pwereel{top:16cqh}}   /* the reel keeps clear of the dots */
+@media (max-width:359px){.obpw .pwplan .tsm{white-space:normal}}   /* 320 pt (Display Zoom): the anchor wraps rather than spill */
+
+/* the one motion moment: scan, then found. Every element's resting state is its finished state, so with Reduce Motion
+   (the app's global rule near the top of the sheet turns every animation off) the finished proof shows at once. */
+@keyframes pwescan{from{translate:0 -100%;opacity:1}to{translate:0 300%;opacity:1}}
+@keyframes pwein{from{opacity:0;translate:-34px 0;scale:.96;filter:blur(8px)}to{opacity:1;translate:0 0;scale:1;filter:blur(0)}}
+@keyframes pwewipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 -4px 0 0)}}
+@keyframes pwepop{from{opacity:0;scale:.7}to{opacity:1;scale:1}}
+@keyframes pwefade{from{opacity:0}to{opacity:1}}
+.pwe-scan{animation:pwescan 1s cubic-bezier(.45,0,.25,1) calc(var(--pwd,0s) + .25s) backwards}
+.pwecard{animation:pwein .6s var(--ease) calc(var(--pwd,0s) + 1.05s) backwards}
+.pwe-edit{animation:pwewipe .7s var(--ease) calc(var(--pwd,0s) + 1.25s) backwards}
+.pwe-found{animation:pwepop .5s var(--ease) calc(var(--pwd,0s) + 1.55s) backwards}
+:is(.pwes,.obpw) .pwe-wave i{animation:pwefade .3s var(--ease) backwards}
+@media (prefers-reduced-motion:reduce){.pwes,.pwe-scan,.pwecard,.pwe-edit,.pwe-found,.pwe-wave i{animation:none}.pwplan{transition:none}}
 </style>
 </head>
 <body>
@@ -7001,7 +7135,8 @@ var PW_AFTER='', pendT=0;
    uncounted (PRO_LET) rather than being blocked; the first real answer ends that. */
 var PRO_KNOWN=!STORE, STATUS_IN=!STORE, PRO_CAP=10000, PRO_LET=false, proWaiters=[], PRO_T0=Date.now(), proRetryT=0, proRetryN=0;
 function proRelease(){var w=proWaiters; proWaiters=[]; w.forEach(function(f){try{f();}catch(e){}});}
-function proKnownNow(){if(PRO_KNOWN) return; PRO_KNOWN=true; PRO_LET=false; paintPill(); try{renderProf();}catch(e){} proRelease();}
+function proKnownNow(){if(PRO_KNOWN) return; PRO_KNOWN=true; PRO_LET=false; paintPill(); try{renderProf();}catch(e){} proRelease();
+  if(onbOpen()) onbDots();}   // PAYWALL LIVE 1219: the onboarding's dot count follows the answer (the paywall step or not)
 function proCapNow(){if(PRO_KNOWN||PRO_LET) return; PRO_LET=true; proRelease();}
 function proWait(){return new Promise(function(r){if(PRO_KNOWN||PRO_LET) r(); else proWaiters.push(r);});}
 function planNote(on){var e=document.getElementById('err'), n=document.getElementById('plannote'); clearTimeout(planNote.t);
@@ -7012,6 +7147,7 @@ function planNote(on){var e=document.getElementById('err'), n=document.getElemen
     n.hidden=false; n.textContent='Checking your plan...';},400);}
 function proOn(){PRO=true; PW_BUYING=false; PW_NOTE=''; clearTimeout(PW_BUSYT); pendKeep(null);   // ROUND 3: the purchase it waited for is in
   var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; paintPill(); try{renderProf();}catch(e){}
+  if(onbOpen()){if(onbMode==='first'&&onbStep===2) onbGo(3); else onbDots();}   // PAYWALL LIVE 1219: Plus on from the onboarding card: on to Try it
   if(PW_AFTER){var l=PW_AFTER; PW_AFTER=''; setTimeout(function(){run(l);},300);}}
 function storeRefresh(){if(!STORE) return Promise.resolve(false);
   return storeCall('status').then(function(r){var was=PRO; PRO=!!(r&&r.pro)||OWN; var first=!STATUS_IN; STATUS_IN=true;
@@ -7160,9 +7296,9 @@ function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.
     for(var bi=0;bi<FREE_SCANS&&bi<5;bi++) bars+='<i'+(bi<left?' class="on"':'')+'></i>';
     pill.setAttribute('data-lvl',lv); pill.setAttribute('aria-label',left===0?'No free scans left':left+' free scan'+(left===1?'':'s')+' left');
     pill.innerHTML='<span class="sbars" aria-hidden="true">'+bars+'</span><span aria-hidden="true">'+(left===0?'None left':left+' left')+'</span>';}
-  if(!PRO) pill.onclick=openPaywall;
-  // ROUND 5B (FIRST-LAUNCH-R4-04): an open paywall never keeps an old free-scan count under the new one
-  var ps=document.querySelector('#paywall:not([hidden]) .pwsub'); if(ps&&!PRO) ps.textContent=pwSub(left);}
+  // PAYWALL LIVE 1219: the paywall no longer prints the free-scan count (Roham's approved E2 has none), so there is no
+  // count on it to keep current here (ROUND 5B FIRST-LAUNCH-R4-04 did that for the half-height sheet)
+  if(!PRO) pill.onclick=openPaywall;}
 /* PAYWALL, Option A (Konnor, Telegram 2061-2063, 2026-11-10). Same triggers as before: the pill,
    the You tab's Get Addify Plus, a new clip once the 5 free scans are used, and back home after
    the 5th scan. Only the look and the words changed. Every price, billing period and trial comes
@@ -7170,13 +7306,56 @@ function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.
    the two StoreKit prices and rounded down, so it never claims more than the real saving. The
    button only offers a trial when StoreKit says this Apple ID gets one on the selected plan.
    Terms and Privacy open the same pages App Store Connect links to. */
+/* PAYWALL LIVE 1219 (Roham approved, Sat 19 Dec 2026: "do the full, do Instagram, and then add the paywall in"; the
+   mockups ?pwmock=E2r3 and ?pwmock=A2i on branch paywall-mock-1218, 0ee2e37). Two looks over ONE store core (pwCore):
+   - E2: full screen, wherever openPaywall() opens it (the free-scan pill, Upgrade, a clip after the free scans, back
+     home after the last one, the owners' "Show paywall" row). It replaces the half-height sheet.
+   - A2i: the onboarding card's own paywall step (paintOnb step 2), the step before "Let's try it on a reel", so it is
+     seen before the Instagram / TikTok buttons take the person out of the app. "Not now" goes on to Try it.
+   Both lead with one real scan as proof: regression-gate clip "mason" (@masonxantal on TikTok; bench/runs/gate and
+   eval/bench_cases.jsonl), crowned in every gate run as aaron's SoundCloud upload below. The reel tile is drawn, not a
+   frame of the clip, so its screen-reader label says "a reel". The copy is Roham's, word for word (PW_COPY). Prices, the
+   trial, SAVE % and "About $x a month" all come from the store's answer, as before; there is no "Cancel by" line. */
 var PW_TERMS='https://support.addify.app/terms.html', PW_PRIVACY='https://support.addify.app/privacy.html';
-function pwMsg(t){var m=document.getElementById('pwm'); if(m){m.textContent=t; m.hidden=!t;}}
+var PW_PROOF={edit:'Teach Me How to Dougie x Only Time - Cali Swag District x Enya (Mashup)',hi:'(Mashup)',by:'aaron',src:'SoundCloud'};
+var PW_COPY={   // [the question, its muted opening on its own line; the one line under it]
+  onb:['<span class="qi">Shazam not finding</span> that edit from Instagram?','Addify finds exact edits, mashups and remixes.'],
+  full:['<span class="qi">Found the song but</span> not the right version?','Addify searches SoundCloud and YouTube for it.']};
+function pwIco(d,f){return '<svg viewBox="0 0 24 24" aria-hidden="true" '+(f?'fill="currentColor"':'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"')+'>'+d+'</svg>';}
+var PWI={ig:pwIco('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor" stroke="none"/>'),   // the onboarding Try-it's Instagram glyph
+  play:pwIco('<path d="M8 5v14l11-7z"/>',1),
+  note:pwIco('<path d="M20 4.2v11.1a3.2 3.2 0 1 1-1.8-2.87V7.6l-7.4 1.66v8.05a3.2 3.2 0 1 1-1.8-2.87V6.9c0-.42.29-.78.7-.87l9.2-2.06c.56-.13 1.1.3 1.1.87z"/>',1)};
+/* the proof: the reel (scanned once), the wave, and the exact upload it turned into, "(Mashup)" in the accent */
+function pwProof(){var P=PW_PROOF, t=esc(P.edit).replace(' - ','\u00a0- '), hi=esc(P.hi), at=t.lastIndexOf(hi);   // a dash never starts a line
+  var edit=at>=0?t.slice(0,at)+'<span>'+hi+'</span>'+t.slice(at+hi.length):t;
+  var bars=[3,5,8,6,10,13,9,15,11,17,13,19,15,20,16,18].map(function(x,i){
+    return '<i style="height:'+(x*5)+'%;animation-delay:'+(0.95+i*0.03).toFixed(2)+'s"></i>';}).join('');
+  return '<div class="pwehero" role="img" aria-label="'+esc('A reel, found as its exact upload: '+P.edit+', by '+P.by+' on '+P.src+'.')+'">'+
+    '<div class="pwereel"><span class="pwe-tt">'+PWI.ig+'</span><span class="pwe-play">'+PWI.play+'</span>'+
+      '<span class="pwe-cap"><u></u><u></u></span><span class="pwe-snd">'+PWI.note+'<u></u></span><span class="pwe-scan"></span></div>'+
+    '<div class="pwe-wave">'+bars+'</div>'+
+    '<div class="pwecard"><span class="pwe-found">'+OBI.check+'Exact version found</span><b class="pwe-edit">'+edit+'</b>'+
+      '<span class="pwe-by">'+esc(P.by)+' on '+esc(P.src)+'</span></div></div>';}
+/* the plans, the button and the terms; p is the id prefix ('' on E2, 'ob-' on the onboarding card), so the two can
+   never share an id. The terms line keeps its space while hidden (.pwelegal[hidden]), so nothing moves when it fills. */
+function pwBuyHTML(p){return '<div class="pwplans" id="'+p+'pwb" role="radiogroup" aria-label="Plans"></div>'+
+  '<button class="obcta" id="'+p+'pwgo" type="button" disabled>Continue</button>'+
+  '<p class="pwelegal" id="'+p+'pwlegal" hidden></p>'+
+  '<p class="pwelinks"><a href="'+PW_TERMS+'" target="_blank">Terms of Use</a> · '+
+    '<a href="'+PW_PRIVACY+'" target="_blank">Privacy Policy</a> · '+
+    '<a href="#" id="'+p+'pwr" role="button">Restore purchases</a></p>';}
+/* the store's line (a purchase held, a restore's answer, a failure) floats over the proof's bottom edge, right after it,
+   so it never reflows the screen: in the fixed-height onboarding card the proof would have shrunk into the dots */
+function pwMsgHTML(p){return '<div class="pwemsgwrap"><p class="pwemsg" id="'+p+'pwm" role="status" hidden></p></div>';}
+// an amount in the store's own price format ("$24.99" at 24.99 / 12 -> "$2.08"), cut to the cent, never rounded up
+function pwMoney(q,v){var s=String((q&&q.price)||''), m=s.match(/\d[\d.,]*/); if(!m||!(v>0)) return '';
+  var t=(Math.floor(v*100+1e-6)/100).toFixed(2); if(/,\d{2}$/.test(m[0])) t=t.replace('.',',');
+  return s.replace(m[0],t);}
+function pwEls(id){return ['',"ob-"].map(function(p){return document.getElementById(p+id);}).filter(Boolean);}
+function pwMsg(t){pwEls('pwm').forEach(function(m){m.textContent=t; m.hidden=!t;});}
 // ROUND 5C (IAP-R5-1): closed before the first entitlement answer came, the stopped clip stays parked: a subscriber's
 // answer still scans it (proOn), and a 'no' drops it (storeRefresh)
 function closePaywall(){var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; if(STATUS_IN) PW_AFTER='';}
-function pwSub(left){return (left?'You have '+left+' free scan'+(left===1?'':'s')+' left. ':'You used your '+FREE_SCANS+' free scans. ')+
-    'Get unlimited scans and keep finding versions.';}
 function pwAmount(q){if(q&&typeof q.amount==='number'&&q.amount>0) return q.amount;
   // builds before kfix-9 send only the display string: read it only when it is one plain number
   var m=String((q&&q.price)||'').match(/^[^\d]*(\d+)[.,](\d{2})[^\d]*$/); return m?+(m[1]+'.'+m[2]):0;}
@@ -7211,98 +7390,57 @@ function pendKeep(id,until){try{if(id) localStorage.setItem(PEND_KEY,JSON.string
 function pwDone(){clearTimeout(PW_BUSYT); PW_BUYING=false; PW_NOTE=''; pendKeep(null); if(PW_REPAINT) PW_REPAINT();}
 // the button stays off until Plus turns on (proOn ends this), or for `ms` at most
 function pwHold(ms,note){clearTimeout(PW_BUSYT); PW_NOTE=note||'';
-  PW_BUSYT=setTimeout(function(){var m=document.getElementById('pwm'); if(note&&m&&m.textContent.indexOf(note)>=0) pwMsg(''); pwDone();},ms);
+  PW_BUSYT=setTimeout(function(){if(note&&pwEls('pwm').some(function(m){return m.textContent.indexOf(note)>=0;})) pwMsg(''); pwDone();},ms);
   if(note) pwMsg(note); pollPending();}
 function pendRestore(){var k=null; try{k=JSON.parse(localStorage.getItem(PEND_KEY)||'null');}catch(e){}
   if(!k||!k.id) return; var left=(+k.until||0)-Date.now(); if(left<=0){pendKeep(null); return;}
   PW_BUYING=k.id; pwHold(left,PW_PEND);}
-function pwRestoreBusy(on){var a=document.getElementById('pwr'); if(!a) return;
-  a.textContent=on?'Restoring...':'Restore purchases';
-  if(on) a.setAttribute('aria-disabled','true'); else a.removeAttribute('aria-disabled');}
-/* OWNER PAYWALL PREVIEW 1218 (Roham approved, Fri 18 Dec 2026: "Yes show paywall for owner codes"): openPaywall(true),
-   from the owner-only You tab row "Show paywall", opens the real sheet on a phone with Plus or owner mode, plans and all,
-   exactly as a free user sees it. Only force===true does it: the pill and Upgrade pass a click event, setTimeout passes
-   nothing. A browser with no store still gets nothing. PW_PREVIEW keeps that sheet's pw_* events out of the stats
-   (onbEv), and stays on until the next real opening, so a preview purchase answering late is never counted either. */
-var PW_PREVIEW=false;
-function openPaywall(force){
-  if(!STORE) return;
-  if(force!==true){
-    if(PRO) return;                               // ROUND 5C (IAP-R5-1): never to someone who has Plus
-    // ROUND 6 (IAP-R6-02): before a real entitlement answer it waits for one, and opens only if that answer is no Plus
-    if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall();});} return;}}
-  PW_PREVIEW=(force===true);
-  var ov=document.getElementById('paywall');
-  if(!ov){ov=document.createElement('div'); ov.id='paywall'; ov.className='pw'; document.body.appendChild(ov);}
-  var left=Math.max(0,FREE_SCANS-scansUsed());
-  // IAP-5, LIT-3: what it gives, in the You card's words. POLISH 3: the title on screen stays 'Addify+' (Option A, the
-  // co-owners' paywall spec, and the live promise ledger's S6), and the rows on screen read 'Yearly' and 'Monthly'.
-  // ROUND 5B (LITERAL-R4-01, IAP-R4-2): the sheet is the 'Addify Plus' dialog and each row's name starts 'Addify Plus
-  // Yearly' or 'Addify Plus Monthly' (the row's aria-label). ROUND 5C (LITERAL-A-R5-02, LITERAL-B-R5-02): the full name
-  // is on screen too, in the line under the title (#pwfull). 'Addify Plus Yearly' beside the SAVE tag and the price did
-  // not stay on one line at 375 pt, so the row names keep Yearly / Monthly.
-  var sub=pwSub(left);
-  ov.innerHTML='<div class="pws" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
-    '<div class="pwgrab" aria-hidden="true"></div>'+
-    '<div class="pwtop"><div><h2 class="pwh" id="pwh">Addify+</h2><p class="pwfull" id="pwfull">Addify Plus subscription</p></div>'+
-      '<button class="pwx" id="pwx" aria-label="Close">'+IC.x+'</button></div>'+
-    '<p class="pwsub">'+esc(sub)+'</p>'+
-    '<div class="pwplans" id="pwb" role="radiogroup" aria-label="Plans"></div>'+
-    '<div class="pwfoot"><button class="pwgo" id="pwgo" disabled>Continue</button>'+
-      '<p class="pwmsg" id="pwm" role="status" hidden></p>'+
-      '<p class="pwlegal" id="pwlegal" hidden></p>'+
-      '<p class="pwlinks"><a href="'+PW_TERMS+'" target="_blank">Terms of Use</a> · '+
-        '<a href="'+PW_PRIVACY+'" target="_blank">Privacy Policy</a> · '+
-        '<a href="#" id="pwr" role="button">Restore purchases</a></p></div></div>';
-  ov.hidden=false; onbEv('pw_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
-  var S=ov.querySelector('.pws'), go=document.getElementById('pwgo'), plans=[], sel=-1;
-  var live=function(){return document.body.contains(S);};   // false once a reopened sheet replaced this one
-  try{S.focus({preventScroll:true});}catch(e){}
-  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); closePaywall();};
+function pwRestoreBusy(on){pwEls('pwr').forEach(function(a){a.textContent=on?'Restoring...':'Restore purchases';
+  if(on) a.setAttribute('aria-disabled','true'); else a.removeAttribute('aria-disabled');});}
+/* THE STORE CORE (PAYWALL LIVE 1219): the store logic the half-height sheet had, unchanged, now shared by E2 and the
+   onboarding card. o.p: the id prefix; o.S: what keeps the focus while a purchase locks the button; o.alive: an element
+   that leaves the page when this paywall is redrawn or replaced (a reopened E2, the onboarding's next step), so a late
+   answer never paints into a screen that is gone; o.onb: the onboarding card (its own buy and paid events too). */
+function pwCore(o){
+  var g=function(id){return document.getElementById(o.p+id);};
+  var S=o.S, go=g('pwgo'), plans=[], sel=-1;
+  var live=function(){return document.body.contains(o.alive);};   // false once a reopened screen replaced this one
   // ROUND 7C (A11Y-R7-03): the plan radios answer the arrow keys as a radio group does: selection and focus move together
-  document.getElementById('pwb').onkeydown=function(e){var d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],
+  g('pwb').onkeydown=function(e){var d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],
       r=e.target&&e.target.closest?e.target.closest('.pwplan'):null;
     if(!d||!r||PW_BUYING||plans.length<2) return; e.preventDefault();
     sel=(+r.getAttribute('data-i')+d+plans.length)%plans.length; pwMsg(''); paint();
     var n=this.querySelector('.pwplan[data-i="'+sel+'"]'); if(n) try{n.focus({preventScroll:true});}catch(x){}};
-  ov.onclick=function(e){if(e.target===ov) closePaywall();};
-  // drag the sheet down to close it (the handle says it can be dragged)
-  var y0=null, dy=0;
-  S.addEventListener('touchstart',function(e){if(S.scrollTop>0||e.touches.length!==1){y0=null; return;}
-    y0=e.touches[0].clientY; dy=0; S.style.transition='none';},{passive:true});
-  S.addEventListener('touchmove',function(e){if(y0===null) return; dy=Math.max(0,e.touches[0].clientY-y0);
-    S.style.transform=dy?'translateY('+dy+'px)':'';},{passive:true});
-  S.addEventListener('touchend',function(){if(y0===null) return; y0=null; S.style.transition='transform .2s ease';
-    S.style.transform=''; if(dy>90) closePaywall();});
-  var paint=function(){var b=document.getElementById('pwb'); if(!b||!live()) return;
-    // ROUND 6 (CHAOS-R6-01): the button or row that had focus is about to be disabled for a purchase: focus stays in the sheet
+  var paint=function(){var b=g('pwb'); if(!b||!live()) return;
+    // ROUND 6 (CHAOS-R6-01): the button or tile that had focus is about to be disabled for a purchase: focus stays on the paywall
     var _af=document.activeElement, _fin=!!PW_BUYING&&!!_af&&(_af===go||b.contains(_af));
     var y=null, mo=null; plans.forEach(function(q){if(q.period==='year') y=q; else if(q.period==='month') mo=q;});
     var save=0; if(y&&mo&&pwAmount(y)&&pwAmount(mo)) save=Math.floor((1-pwAmount(y)/(12*pwAmount(mo)))*100);
-    // ROUND 3 (SHEETS-A11Y-4): the rows are drawn once per price list. Choosing a plan changes them in place, so the
-    // row that has focus (keyboard, VoiceOver) is never replaced under it.
+    // ROUND 3 (SHEETS-A11Y-4): the tiles are drawn once per price list. Choosing a plan changes them in place, so the
+    // tile that has focus (keyboard, VoiceOver) is never replaced under it.
     var rows=b.querySelectorAll('.pwplan');
     if(rows.length===plans.length&&b.getAttribute('data-for')===plans.map(function(q){return q.id;}).join(' ')){
       [].forEach.call(rows,function(r,i){r.setAttribute('aria-checked',String(i===sel));
         if(PW_BUYING){r.disabled=true; r.setAttribute('aria-disabled','true');} else {r.disabled=false; r.removeAttribute('aria-disabled');}});}
     else {
     b.setAttribute('data-for',plans.map(function(q){return q.id;}).join(' '));
-    b.innerHTML=plans.map(function(q,i){var t=pwTrial(q), on=i===sel;
-      var name=q.period==='year'?'Yearly':q.period==='month'?'Monthly':esc(q.name||'Addify Plus');
-      var line=t?esc(t.words)+', then billed '+esc(pwEvery(q)):(q.period==='year'?'Billed every year':q.period==='month'?'Billed every month':'Billed '+esc(pwEvery(q)));
-      // ROUND 5B (LITERAL-R4-01, IAP-R4-2): what a screen reader hears for the row: the full product name, then all
-      // the row shows, in its order. On screen it still reads Yearly / Monthly.
-      var lbl=[q.period==='year'?'Addify Plus Yearly':q.period==='month'?'Addify Plus Monthly':(q.name||'Addify Plus'),
-               q===y&&save>0?'SAVE '+save+'%':'',
-               t?t.words+', then billed '+pwEvery(q):(q.period==='year'?'Billed every year':q.period==='month'?'Billed every month':'Billed '+pwEvery(q)),
-               q.price+' per '+pwPer(q)].filter(Boolean).join(', ');
-      return '<button class="pwplan" role="radio" aria-checked="'+on+'" aria-label="'+esc(lbl)+'" data-i="'+i+'"'+(PW_BUYING?' disabled aria-disabled="true"':'')+'>'+
-        '<span class="pwdot" aria-hidden="true">'+IC.tick+'</span>'+
-        '<span class="pwname"><b>'+name+'</b>'+(q===y&&save>0?'<span class="pwtag">SAVE '+save+'%</span>':'')+'<small>'+line+'</small></span>'+
-        '<span class="pwprice"><b>'+esc(q.price)+'</b><small>per '+esc(pwPer(q))+'</small></span></button>';}).join('');
+    b.innerHTML=plans.map(function(q,i){var t=pwTrial(q), on=i===sel, yr=q.period==='year', tag=q===y&&save>0?'SAVE '+save+'%':'';
+      var name=yr?'Yearly':q.period==='month'?'Monthly':esc(q.name||'Addify Plus');
+      // the yearly tile's anchor: its price over 12 months, in the store's own format ("About $2.08 a month")
+      var mon=yr?pwMoney(q,pwAmount(q)/12):'';
+      var small=mon?'About '+mon+' a month':(yr?'Billed every year':q.period==='month'?'Billed every month':'Billed '+pwEvery(q));
+      // ROUND 5B (LITERAL-R4-01, IAP-R4-2): what a screen reader hears for the tile: the full product name, then all
+      // the tile shows, in its order, and the trial the button offers. On screen it reads Yearly / Monthly.
+      var lbl=[yr?'Addify Plus Yearly':q.period==='month'?'Addify Plus Monthly':(q.name||'Addify Plus'),
+               tag,small,t?t.words:'',q.price+' per '+pwPer(q)].filter(Boolean).join(', ');
+      return '<button class="pwplan" type="button" role="radio" aria-checked="'+on+'" aria-label="'+esc(lbl)+'" data-i="'+i+'"'+(PW_BUYING?' disabled aria-disabled="true"':'')+'>'+
+        '<span class="tn">'+name+'</span>'+(tag?'<span class="pwetag">'+tag+'</span>':'')+
+        '<span class="pwedot" aria-hidden="true">'+IC.tick+'</span>'+
+        '<b class="tpr">'+esc(q.price)+'</b><span class="tper">per '+esc(pwPer(q))+'</span>'+
+        '<span class="tsm'+(mon?' pm':'')+'">'+esc(small)+'</span></button>';}).join('');
     [].forEach.call(b.querySelectorAll('.pwplan'),function(r){r.onclick=function(){if(PW_BUYING) return;
       sel=+r.getAttribute('data-i'); pwMsg(''); paint();};});}
-    var q=plans[sel], t=pwTrial(q), lg=document.getElementById('pwlegal');
+    var q=plans[sel], t=pwTrial(q), lg=g('pwlegal');
     go.disabled=!!PW_BUYING; go.textContent=t?t.btn:'Continue';
     lg.textContent=(t?t.words+', then ':'')+q.price+' per '+pwPer(q)+'. Auto-renews until cancelled. '+
       (PLAY?'Cancel anytime in the Google Play app under Payments and subscriptions.':
@@ -7312,20 +7450,23 @@ function openPaywall(force){
     // ROUND 6D (FU-2): the purchase ended (cancelled, failed) and its button is on again: the focus goes back to it
     else if(!PW_BUYING&&S._back){var bk=S._back; S._back=null;
       if(document.activeElement===S&&document.body.contains(bk)&&!bk.disabled) try{bk.focus({preventScroll:true});}catch(e){}}};
-  var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return; var pk=/year/i.test(q.id)?'yearly':/month/i.test(q.id)?'monthly':'other'; onbEv('pw_buy'); onbEv('pw_buy_'+pk); PW_BUYING=q.id;   // PAYWALL STATS (Roham Wed 16 Dec 2026): which plan was tapped, and whether Apple's sheet ended in a purchase
+  var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return;
+    // the onboarding card's button sits where "Try it on a reel" was: the second tap of a quick double tap is not a buy
+    if(o.onb&&Date.now()-onbTapOK<450) return;
+    var pk=/year/i.test(q.id)?'yearly':/month/i.test(q.id)?'monthly':'other'; onbEv('pw_buy'); onbEv('pw_buy_'+pk); if(o.onb) onbEv('onb_pw_buy'); PW_BUYING=q.id;   // PAYWALL STATS (Roham Wed 16 Dec 2026): which plan was tapped, and whether Apple's sheet ended in a purchase
     PW_NOTE=''; pwMsg(''); paint();
-    var done=pwDone, hold=pwHold;                 // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
+    var done=pwDone, hold=pwHold, paid=function(){onbEv('pw_paid_'+pk); if(o.onb) onbEv('onb_pw_paid');};   // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
     storeCall('buy',{id:q.id}).then(function(r){
       var e=(r&&r.error)||'';
       // build 28: the app answers 'busy' while an earlier purchase (say, from before a reload) is still on
       // Apple's sheet. Keep the button off with its reason (ROUND 7, IAP-R7-02); the entitlement check turns Plus on
       // when it lands, and the button comes back after 30 s if it never does.
       if(e==='busy'&&!(r&&r.pro)){hold(30000,PW_BUSY); return;}
-      if(r&&r.pro){onbEv('pw_paid_'+pk); done(); proOn(); return;}
+      if(r&&r.pro){paid(); done(); proOn(); return;}
       // IAP-2: the App Store took the purchase but Plus is not on yet (a verified buy whose entitlement lags,
       // or one the phone could not verify): say it was received and keep checking, never "did not go through".
       // ROUND 3 (IAP-RV2-2): and the button stays off meanwhile.
-      if(r&&!e){onbEv('pw_paid_'+pk); hold(PW_GOT_WAIT,PW_GOT); return;}
+      if(r&&!e){paid(); hold(PW_GOT_WAIT,PW_GOT); return;}
       if(e==='unverified'){storeRefresh().then(function(p){if(!p) hold(PW_GOT_WAIT,PW_GOT); else done();}); return;}
       // ROUND 5C (IAP-R5-2): pending holds the sheet (and a reload) until Plus turns on or the poll ends
       if(e==='pending'){pendKeep(q.id,Date.now()+PW_PEND_WAIT); hold(PW_PEND_WAIT,PW_PEND); return;}
@@ -7334,26 +7475,27 @@ function openPaywall(force){
     },function(){done(); pwMsg('The purchase did not go through. Try again.');});};
   PW_REPAINT=function(){if(live()&&plans.length&&sel>=0) paint();};
   // No products, a refusal or a plan without a price: say so, and the button asks StoreKit again.
-  // While it asks, the box reads "Loading prices..." and the button can't be pressed.
-  var noPlans=function(){var b=document.getElementById('pwb'); if(!b||!live()) return; plans=[]; sel=-1;
-    b.innerHTML='<div class="pwwait">Couldn\'t load prices right now.</div>';
-    document.getElementById('pwlegal').hidden=true; go.disabled=false; go.textContent='Try again'; go.onclick=loadPlans;};
-  var loadPlans=function(){var b0=document.getElementById('pwb'); if(!b0||!live()) return; pwMsg('');
-    b0.innerHTML='<div class="pwwait">Loading prices...</div>'; document.getElementById('pwlegal').hidden=true;
+  // While it asks, the tiles' place reads "Loading prices..." and the button can't be pressed.
+  var noPlans=function(){var b=g('pwb'); if(!b||!live()) return; plans=[]; sel=-1; b.removeAttribute('data-for');
+    b.innerHTML='<div class="pwewait">Couldn\'t load prices right now.</div>';
+    g('pwlegal').hidden=true; go.disabled=false; go.textContent='Try again'; go.onclick=loadPlans;};
+  var loadPlans=function(){var b0=g('pwb'); if(!b0||!live()) return; pwMsg('');
+    b0.removeAttribute('data-for'); b0.innerHTML='<div class="pwewait">Loading prices...</div>'; g('pwlegal').hidden=true;
     go.disabled=true; go.textContent='Continue'; go.onclick=null;
     var tok=++PW_LOADTOK, tm=setTimeout(function(){if(tok===PW_LOADTOK){PW_LOADTOK++; noPlans();}},15000);
     storeCall('products').then(function(ps){if(tok!==PW_LOADTOK) return; clearTimeout(tm);
       ps=Array.isArray(ps)?ps.filter(function(q){return q&&q.id&&q.price&&q.period;}):[];
       if(!ps.length){noPlans(); return;}
       var rank=function(q){return q.period==='year'?0:q.period==='month'?1:2;};
-      plans=ps.sort(function(a,b){return rank(a)-rank(b);}); sel=0;   // yearly first and selected
-      // ROUND 3 (IAP-RV2-1): a sheet opened while a purchase runs shows the plan being bought
+      plans=ps.sort(function(a,b){return rank(a)-rank(b);}); sel=0;   // yearly first and chosen
+      // ROUND 3 (IAP-RV2-1): a paywall opened while a purchase runs shows the plan being bought
       if(PW_BUYING) for(var k=0;k<plans.length;k++) if(plans[k].id===PW_BUYING){sel=k; break;}
       paint(); if(PW_NOTE) pwMsg(PW_NOTE);
     },function(){if(tok!==PW_LOADTOK) return; clearTimeout(tm); noPlans();});};
   loadPlans();
   if(PW_RESTORING) pwRestoreBusy(true);
-  document.getElementById('pwr').onclick=function(e){e.preventDefault(); if(PW_RESTORING) return;
+  var rs=g('pwr');
+  rs.onclick=function(e){e.preventDefault(); if(PW_RESTORING) return;
     PW_RESTORING=true; pwRestoreBusy(true); pwMsg('Checking your '+STORE_ACCT+'...');
     // build 28 answers {pro, error}: '' (synced), 'cancelled' (the Apple ID prompt was dismissed) or 'failed';
     // build 27 sends no error, read as ''
@@ -7366,7 +7508,42 @@ function openPaywall(force){
       pwMsg(e==='cancelled'?'':e==='failed'?'Couldn’t reach '+STORE_NAME+'. Try again.':'No active subscription found on this '+STORE_ACCT+'.');},
       function(){PW_RESTORING=false; pwRestoreBusy(false); pwMsg('Couldn’t reach '+STORE_NAME+'. '+(PW_NOTE||'Try again.'));});};
   // ROUND 7C (A11Y-R7-03): Restore purchases is a link that acts as a button, so Space presses it too (Enter already does)
-  document.getElementById('pwr').onkeydown=function(e){if(e.key===' '||e.key==='Spacebar'){e.preventDefault(); this.click();}};}
+  rs.onkeydown=function(e){if(e.key===' '||e.key==='Spacebar'){e.preventDefault(); this.click();}};}
+/* OWNER PAYWALL PREVIEW 1218 (Roham approved, Fri 18 Dec 2026: "Yes show paywall for owner codes"): openPaywall(true),
+   from the owner-only You tab row "Show paywall", opens the real paywall on a phone with Plus or owner mode, plans and all,
+   exactly as a free user sees it. Only force===true does it: the pill and Upgrade pass a click event, setTimeout passes
+   nothing. A browser with no store still gets nothing. PW_PREVIEW keeps that paywall's pw_* events out of the stats
+   (onbEv), and stays on until the next real opening, so a preview purchase answering late is never counted either. */
+var PW_PREVIEW=false;
+function openPaywall(force){
+  if(!STORE) return;
+  if(force!==true){
+    if(PRO) return;                               // ROUND 5C (IAP-R5-1): never to someone who has Plus
+    // ROUND 6 (IAP-R6-02): before a real entitlement answer it waits for one, and opens only if that answer is no Plus
+    if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall();});} return;}}
+  PW_PREVIEW=(force===true);
+  var ov=document.getElementById('paywall');
+  if(!ov){ov=document.createElement('div'); ov.id='paywall'; document.body.appendChild(ov);}
+  ov.className='pwe';
+  // PAYWALL LIVE 1219 (E2): full screen, the close button, the proof, Roham's question and line, then the plan tiles,
+  // the button, Apple's terms and the links. The dialog is still "Addify Plus" to a screen reader.
+  ov.innerHTML='<div class="pwes" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
+    '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof()+pwMsgHTML('')+
+    '<div class="pwecopy"><h2 id="pwh">'+PW_COPY.full[0]+'</h2><p class="pwesub">'+PW_COPY.full[1]+'</p></div>'+
+    '<div class="pwebuy">'+pwBuyHTML('')+'</div></div>';
+  ov.hidden=false; onbEv('pw_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
+  var S=ov.querySelector('.pwes');
+  try{S.focus({preventScroll:true});}catch(e){}
+  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); closePaywall();};
+  // drag the screen down to close it, from the top of its scroll, as the sheet did
+  var y0=null, dy=0;
+  S.addEventListener('touchstart',function(e){if(S.scrollTop>0||e.touches.length!==1){y0=null; return;}
+    y0=e.touches[0].clientY; dy=0; S.style.transition='none';},{passive:true});
+  S.addEventListener('touchmove',function(e){if(y0===null) return; dy=Math.max(0,e.touches[0].clientY-y0);
+    S.style.transform=dy?'translateY('+dy+'px)':'';},{passive:true});
+  S.addEventListener('touchend',function(){if(y0===null) return; y0=null; S.style.transition='transform .2s ease';
+    S.style.transform=''; if(dy>90) closePaywall();});
+  pwCore({p:'', S:S, alive:S, onb:false});}
 if(STORE){setTimeout(storeRefresh,0); setTimeout(proCapNow,PRO_CAP); pendRestore();}   // ROUND 6 (IAP-R6-01): PRO_CAP caps the wait
 function speedLabel(x){return (x.speed&&x.speed!=='as posted')?x.speed:(x.edit||x.note||'original');}   // APPLYALL (finding 20); REVIEWER RUNS 2: a crowned remix says so
 function ago(ts){if(!ts) return ''; var m=(Date.now()-ts)/6e4;
@@ -9617,12 +9794,12 @@ function onbOpen(){var o=document.getElementById('onb'); return !!o&&!o.hidden;}
 /* ONBFIX 1216 (F8): the pin card counts as asked once it was on screen and closed (Got it, the backdrop, Escape, a
    share taking over), so killing the app while it is up asks again after the next scan. A /onb/flags answer that came
    while someone was past slide 1 counts from here (F4). */
-function onbClose(){var wasPin=onbMode==='pin'; document.getElementById('onb').hidden=true; onbMode='first'; onbLitStop();
+function onbClose(){var wasPin=onbMode==='pin'; document.getElementById('onb').hidden=true; onbMode='first'; onbLitStop(); ONB_OWNREPLAY=false;
   if(wasPin) onbSet('addify-pin-shown','1');
   if(ONB_NEW_NEXT!=null){var nx=ONB_NEW_NEXT; ONB_NEW_NEXT=null; if(nx!==ONB_NEW){ONB_NEW=nx; onbFlagsPainted();}}}
 function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbSet('addify-onb-tab',null); onbClose(); paintHome();}
 function openOnb(step,mode){
-  onbMode=mode||'first'; onbStep=Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast='';
+  onbMode=mode||'first'; onbStep=Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false;
   if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');
     var _t=null; try{_t=localStorage.getItem('addify-onb-tab');}catch(e){} if(_t==='ig'||_t==='tt') ONB_TAB=_t;}   // ONBFIX 1216 (F8): the tab they picked survives a reload
   document.getElementById('onb').hidden=false; paintOnb();}
@@ -9671,7 +9848,15 @@ function onbBootOpen(note){var gone=false, open=function(){if(gone) return; gone
 /* OWNER PREVIEW (Roham, 14 Dec): You tab > "Replay onboarding", only with ONB_NEW. Clears this phone's onboarding-seen
    state (and the pin card's once-only mark) and opens the first-run flow from slide 1, as a fresh install sees it. */
 function onbReplayAll(){onbSet('addify-onboarded',null); onbSet('addify-onb-at',null); onbSet('addify-pin-shown',null); onbSet('addify-onb-tab',null);
-  PIN_DUE=false; PIN_SRC=''; ONB_TAB='ig'; ONB_NEW_NEXT=null; nav('idle'); setTimeout(function(){openOnb(0,'first');},250);}
+  PIN_DUE=false; PIN_SRC=''; ONB_TAB='ig'; ONB_NEW_NEXT=null; nav('idle'); setTimeout(function(){ONB_OWNREPLAY=true; openOnb(0,'first');},250);}
+/* PAYWALL LIVE 1219: THE ONBOARDING'S PAYWALL STEP (step 2, A2i), between "Share a reel to Addify" and "Let's try it on a
+   reel", in the new flow only (ONB_NEW; v5 has no Try it). Shown only with a store, and only once a real entitlement
+   answer says no Plus: never to someone with Plus or to the owners (owner mode is Plus), and never while the answer is
+   still out (a subscriber must never see it). Old builds with no store go straight to Try it, as today. An owner's
+   Replay onboarding (ONB_OWNREPLAY, set by onbReplayAll, ended by onbClose) shows it, muted like "Show paywall"
+   (PW_PREVIEW): none of its onb_pw_* or pw_* events reach the stats. */
+var ONB_OWNREPLAY=false, onbPwSeen=false;
+function onbPwDue(){if(!STORE) return false; if(ONB_OWNREPLAY&&OWN) return true; return PRO_KNOWN&&!PRO;}
 var DEMO_RES={"version_card":{"step":4,"kind":"none","q":"Hoodfellas Blow (Electro Remix)","search":{"soundcloud":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29","youtube":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"},"searched":true},"art":"https://is1-ssl.mzstatic.com/image/thumb/Music/82/b4/90/mzi.zksmsdmt.jpg/400x400cc.jpg","base_artist":"Hoodfellas","base_song":"Blow (Electro Remix)","candidates":[{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-XxtW9rlLZ2GH2lLQ-XIPWiQ-t200x200.jpg","bass":0.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":550230,"score":0.999,"slope":1.03,"source":"soundcloud","tempo_unmeasured":null,"title":"Kesha - Blow (Hoodtrap Remix)","uploader":"\u2671\ud83e\udd87\ud83d\ude35\u200d\ud83d\udcab\ud83c\udff3\ufe0f\u200d\ud83c\udf08\ud835\udc28\ud835\udc1c\ud835\udc2d\ud835\udc28\ud835\udc31\ud835\udfd1\ud83c\udff3\ufe0f\u200d\u26a7\ufe0f\ud83c\udfb8\ud83d\ude3b\u2671","url":"https://soundcloud.com/rockocto/kesha-blow-hoodtrap-remix-not","vspeed":1.0008}],"clip_secs":32.2,"closest":{"fig":90,"kind":"crown","title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","why":"the crowned upload"},"creator":{"caption":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","caption_mentions":[],"caption_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"clip_creator":"bouch.szn","clip_creator_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","clip_creator_url":"https://www.tiktok.com/@bouch.szn","errors":[],"ok":true,"origin_delta_s":-15,"origin_desc":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","origin_edit_tags":[],"origin_mentions":[],"origin_plays":103400,"origin_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"origin_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","platform":"tiktok","seed_queries":["creatorsearchinsights hockeyedit connormcdavid"],"seed_terms":["creatorsearchinsights","hockeyedit","connormcdavid"],"sound_age_days":142.2,"sound_author":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_created":1781489091,"sound_id":"7651437385154923271","sound_is_original":true,"sound_is_own":true,"sound_kind":"original","sound_owner":"bouch.szn","sound_owner_url":"https://www.tiktok.com/@bouch.szn","sound_title":"original sound","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","sound_video_count":6,"third_party_edit":false,"took":7.12,"top_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","top_video_plays":103400,"verdict":"@bouch.szn posted their own original sound - they are the editor"},"creator_line":"posted by @bouch.szn | sound by @bouch.szn | 6 videos on it | 142d old","credit":"original sound - \ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","decisive":false,"edit_certain":false,"edit_label":"as posted","edits_pending":false,"exact":{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},"fig_pitched":false,"gates_on_rows":true,"handle":"bouch.szn","hunted":true,"is_original":true,"links":[{"exact":false,"kind":"soundcloud","name":"SoundCloud","url":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"spotify","name":"Spotify","url":"https://open.spotify.com/search/Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"youtube","name":"YouTube","url":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"}],"peaks":[0.888,0.784,0.828,0.863,0.771,0.701,0.886,0.766,0.825,0.763,0.812,0.778,0.822,0.853,0.806,0.799,0.737,0.739,0.888,0.768,0.821,0.758,0.84,0.779,0.79,0.892,0.783,0.923,0.801,0.811,0.896,0.794,0.791,0.867,0.831,0.747,0.857,0.887,0.718,0.803,0.829,0.785,0.803,0.808,0.825,0.803,0.645,0.676,0.702,0.721,0.764,0.619,0.641,0.908,0.936,0.926,0.895,0.919,0.908,0.925,0.885,0.888,0.898,0.838,0.879,0.903,0.891,0.866,0.879,0.906,0.895,0.964,0.863,0.904,0.874,0.842,0.656,0.798,0.842,0.923,0.94,0.873,0.896,0.847,1.0,0.927,0.874,0.84,0.887,0.9,0.949,0.928,0.934,0.795,0.256,0.148],"platform":"tiktok","result":"found","shazam":"https://www.shazam.com/track/61382908/blow-electro-remix","sound_creator":"bouch.szn","sound_match_core":1.0,"sound_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","speed":"as posted","thumb":null,"url":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","vid_ok":true,"wave":{"amp":[0.225,0.756,0.705,0.629,0.72,0.512,0.646,0.601,0.64,0.739,0.68,0.71,0.69,0.842,0.61,0.86,0.649,0.766,0.879,0.712,0.724,0.796,0.676,0.739,0.594,0.88,0.793,1.0,0.866,0.633,0.797,0.699,0.5,0.721,0.572,0.686,0.805,0.773,0.656,0.805,0.697,0.726,0.66,0.676,0.757,0.647,0.496,0.343,0.43,0.67,0.546,0.266,0.46,0.373,0.929,0.941,0.782,0.954,0.794,0.902,0.782,0.802,0.859,0.885,0.768,0.569,0.996,0.772,0.592,0.702,0.829,0.824,0.88,0.938,0.799,0.975,0.492,0.506,0.67,0.868,0.573,0.907,0.821,0.758,0.807,0.924,0.832,0.747,0.845,0.853,0.856,0.77,0.944,0.924,0.223,0.141],"centroid":0.35,"hi":[0.136,0.538,0.556,0.58,0.368,0.431,0.494,0.531,0.465,0.392,0.547,0.503,0.393,0.456,0.439,0.391,0.573,0.666,0.602,0.453,0.481,0.499,0.475,0.446,0.516,0.474,0.516,0.519,0.426,0.474,0.426,0.477,0.455,0.527,0.566,0.457,0.517,0.571,0.484,0.465,0.593,0.505,0.536,0.533,0.443,0.616,0.632,0.473,0.526,0.58,0.524,0.293,0.586,0.548,0.371,0.347,0.34,0.321,0.358,0.317,0.409,0.391,0.308,0.289,0.338,0.558,0.565,0.447,0.557,0.532,0.51,0.384,0.397,0.367,0.339,0.268,0.502,0.395,0.438,0.34,0.489,0.364,0.274,0.309,0.322,0.405,0.321,0.275,0.278,0.475,0.354,0.345,0.453,0.481,0.47,0.434],"lo":[0.649,0.156,0.141,0.108,0.183,0.098,0.075,0.075,0.196,0.126,0.105,0.147,0.112,0.15,0.184,0.104,0.116,0.065,0.075,0.149,0.082,0.112,0.091,0.208,0.11,0.291,0.146,0.145,0.143,0.158,0.163,0.133,0.112,0.105,0.137,0.168,0.097,0.196,0.13,0.09,0.079,0.096,0.087,0.055,0.074,0.058,0.075,0.077,0.009,0.128,0.052,0.466,0.07,0.133,0.244,0.309,0.313,0.274,0.281,0.342,0.319,0.273,0.363,0.34,0.346,0.017,0.225,0.231,0.087,0.25,0.265,0.333,0.341,0.3,0.34,0.319,0.1,0.07,0.256,0.349,0.146,0.364,0.293,0.331,0.408,0.298,0.345,0.295,0.374,0.276,0.352,0.406,0.301,0.306,0.292,0.252],"mid":[0.214,0.306,0.303,0.312,0.449,0.471,0.431,0.394,0.339,0.482,0.348,0.35,0.495,0.394,0.378,0.505,0.311,0.27,0.323,0.398,0.437,0.389,0.434,0.346,0.373,0.235,0.338,0.336,0.431,0.369,0.411,0.39,0.433,0.368,0.297,0.374,0.385,0.233,0.386,0.445,0.328,0.399,0.376,0.412,0.483,0.327,0.293,0.45,0.465,0.292,0.423,0.241,0.344,0.32,0.385,0.343,0.347,0.405,0.361,0.341,0.272,0.336,0.329,0.371,0.316,0.425,0.21,0.321,0.356,0.218,0.226,0.283,0.262,0.333,0.321,0.413,0.398,0.535,0.306,0.311,0.366,0.272,0.433,0.361,0.269,0.297,0.335,0.43,0.348,0.249,0.294,0.249,0.246,0.213,0.238,0.315],"reverb":0.78,"tilt":15.5},"demo":true};
 function demoRes(){var r=JSON.parse(JSON.stringify(DEMO_RES)); r.demo=true; return r;}
 function demoStart(){onbEv('onb_try_scan'); DEMO_DONE=false; onbDone();
@@ -9697,7 +9882,7 @@ function onbShareRows(list,hl){return list.map(function(r,i){
   var ic=r[1]==='ad'?onbLogo():OBI[r[1]], c=r[1]==='ad'?' ad':(r[1]==='iplus'||r[1]==='icheck')?' ios':'';
   return '<div class="obstep'+(hl&&i===0?' hl':'')+'"><span class="sn">'+(i+1)+'</span><span class="sx">'+r[0]+'</span>'+
     '<span class="si2'+c+'">'+ic+'</span></div>';}).join('');}
-function onbEv(e){if(PW_PREVIEW&&/^pw_/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the sheet is not a paywall stat
+function onbEv(e){if(PW_PREVIEW&&/^(pw_|onb_pw_)/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the paywall is not a paywall stat (PAYWALL LIVE 1219: the onboarding card's onb_pw_* too)
   try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
 /* WAVE 3 2026-12-13 (Roham): which platform people open a result in. The result card's Open in tiles and the hero's
    Apple Music line carry data-ev="open_<sc|yt|spotify|apple|other>"; a tap sends that step name to /ev, the same
@@ -9713,13 +9898,19 @@ function onbLitRun(){onbLitStop(); var rows=[].slice.call(document.querySelector
   var i=0, tick=function(){rows.forEach(function(r,j){r.classList.toggle('lit',j===i);}); i=(i+1)%rows.length;};
   tick(); onbLitT=setInterval(function(){if(!onbOpen()){onbLitStop(); return;} tick();},1400);}
 function onbSkip(){onbEv('onb_skip'); onbLetsGo();}
+/* ONBFIX 1216: the new flow's first run is three slides on both platforms, Welcome, Share a reel, Try it, and Try it
+   lights dot 3 (it kept dot 2 lit). A one-screen replay (How to add Addify) and the pin card have no dots (F9).
+   PAYWALL LIVE 1219: with the paywall step due (or already seen in this run) it is four, the paywall lighting dot 3 and
+   Try it dot 4; a phone that skips the step (Plus, owners, no store) keeps three, Try it on dot 3. The row is redrawn
+   when the plan answer lands or Plus turns on (proKnownNow, proOn), so it never changes count between two slides. */
+function onbDots(){var d=document.getElementById('onbdots'); if(!d) return;
+  var _pw4=onbMode==='first'&&ONB_NEW&&(onbPwSeen||onbPwDue());
+  var _nd=(onbMode==='first'&&ONB_NEW)?(_pw4?[0,1,2,3]:[0,1,2]):[0,1], _on=(onbStep===3&&!_pw4)?2:onbStep;
+  d.innerHTML=(onbMode==='pin'||onbMode==='replay')?'':_nd.map(function(i){return '<i class="'+(i===_on?'on':'')+'"></i>';}).join('');}
 function paintOnb(){
   var _oc=document.querySelector('#onb .onbcard'); if(_oc) _oc.setAttribute('aria-label',onbMode==='replay'?'How to add Addify':onbMode==='pin'?'Pin Addify':'Welcome to Addify');
   var pin=onbMode==='pin';
-  /* ONBFIX 1216: the new flow's first run is three slides on both platforms, Welcome, Share a reel, Try it, and Try it
-     lights dot 3 (it kept dot 2 lit). A one-screen replay (How to add Addify) and the pin card have no dots (F9). */
-  var _nd=(onbMode==='first'&&ONB_NEW)?[0,1,2]:[0,1], _on=onbStep===3?2:onbStep;
-  document.getElementById('onbdots').innerHTML=(pin||onbMode==='replay')?'':_nd.map(function(i){return '<i class="'+(i===_on?'on':'')+'"></i>';}).join('');
+  onbDots();
   var b=document.getElementById('onbbody'), h='', cls='';
   var tabs='<div class="obtabs" role="tablist">'+
         '<button role="tab" id="ob-tab-ig" aria-selected="'+(ONB_TAB==='ig')+'">Instagram</button>'+
@@ -9738,6 +9929,10 @@ function paintOnb(){
       '<p class="obs">At first Addify hides under More. Pin it once and it\'s up front on every reel.</p>'+
       tabs+'<div class="obsteps" role="tabpanel">'+onbShareRows(_ps.first,false)+'</div>'+
       '<button class="obcta" id="ob-pinok">Got it</button>';
+  } else if(onbStep===2){                              /* PAYWALL LIVE 1219: Addify Plus (A2i), the step before Try it */
+    cls='obpw'; onbPwSeen=true; PW_PREVIEW=!!(ONB_OWNREPLAY&&OWN);   // the owners' replay: shown, muted (onbEv)
+    h=pwProof()+pwMsgHTML('ob-')+'<h2 class="obh" id="ob-pwh">'+PW_COPY.onb[0]+'</h2><p class="obs">'+PW_COPY.onb[1]+'</p>'+pwBuyHTML('ob-')+
+      '<button class="obskip" id="ob-pwno" type="button">Not now</button>';
   } else if(onbStep===3){                              /* Try it (since 46eb560 it opens Instagram or TikTok; the canned replay below is unused) */
     cls='obv5c';
     /* ONBOARDING 1215 v2 (Roham: "put some visuals"): the three moves as a strip that lights up in turn, in the
@@ -9799,7 +9994,9 @@ function paintOnb(){
   }
   b.className='onbbody '+cls;
   /* ONBFIX 1216 (L1): one card size for the whole iOS first run (Konnor's v3 rule, nothing jumps); the pin card fits its rows */
-  if(_oc){_oc.classList.toggle('tall',cls==='obv6'||(onbMode==='first'&&ONB_NEW&&!PLAY)); _oc.classList.toggle('fit',pin);}
+  // PAYWALL LIVE 1219: the paywall step is the full-height card (.pwcard, the approved A2i), on both platforms
+  if(_oc){_oc.classList.toggle('tall',cls!=='obpw'&&(cls==='obv6'||(onbMode==='first'&&ONB_NEW&&!PLAY))); _oc.classList.toggle('fit',pin);
+    _oc.classList.toggle('pwcard',cls==='obpw');}
   b.innerHTML=h;
   b.style.animation='none'; void b.offsetWidth; b.style.animation='';   // replay the fade per screen
   // One tap at a time: "Get started" and the next screen's button sit in the same spot, so a quick double tap
@@ -9812,7 +10009,8 @@ function paintOnb(){
      card still comes once, after the first real scan (pinNote). "Not now" on Try it lands on Home too. */
   on('ob-go',function(){if(onbMode==='first') onbEv('onb_start'); onbLetsGo();});
   on('ob-skip',onbSkip);
-  on('ob-try',function(){onbEv('onb_try'); onbGo(3);});
+  on('ob-try',function(){onbEv('onb_try'); onbGo(onbPwDue()?2:3);});   // PAYWALL LIVE 1219: the paywall step first, when due
+  on('ob-pwno',function(){onbEv('onb_pw_not_now'); onbGo(3);});
   on('ob-notnow',function(){onbEv('onb_try_skip'); onbLetsGo();});
   on('ob-scan',demoStart);
   var onbLeave=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
@@ -9821,7 +10019,9 @@ function paintOnb(){
   on('ob-pinok',function(){if(onbMode==='first'||PIN_SRC==='onb_pin') onbEv('onb_pin_ok'); PIN_SRC=''; onbLetsGo();});
   ['ig','tt'].forEach(function(t){var el=document.getElementById('ob-tab-'+t);
     if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; if(onbMode==='first') onbSet('addify-onb-tab',t); paintOnb();};});
-  if(onbMode==='first'){var _se=['onb_s1','onb_s2'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
+  if(onbMode==='first'){var _se=['onb_s1','onb_s2','onb_pw_open'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
+  // PAYWALL LIVE 1219: the paywall step runs on the same store core as E2, with its own ids ('ob-') and events
+  if(cls==='obpw') pwCore({p:'ob-', S:_oc||b, alive:document.getElementById('ob-pwb'), onb:true});
   if(!pin&&onbStep===1&&cls!=='obv6') onbLitRun(); else onbLitStop();
 }
 /* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */

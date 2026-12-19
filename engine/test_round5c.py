@@ -14,7 +14,10 @@ promise-ledger mock engine. No network, no live server: every outside request is
        addify:entitlements event asks for the status and Plus turning on ends it; when the wait ends the button
        comes back with the line cleared
   C4   The paywall shows "Addify Plus" on screen (a line under the "Addify+" title), the title stays "Addify+" in the
-       h2 (ledger S6), the rows still read Yearly / Monthly, and the code comment says so
+       h2 (ledger S6), the rows still read Yearly / Monthly, and the code comment says so.
+       PAYWALL LIVE 1219: E2 (Roham's approved copy, word for word) has no "Addify+" title and no "Addify Plus
+       subscription" line. C4 now checks what carries the name: the dialog "Addify Plus" and the tiles' names
+       "Addify Plus Yearly / Monthly" (on screen Yearly / Monthly), and prints whether the name is on screen.
   C5   Safe area (env(safe-area-inset-top)=59px, bottom=34px) at 440x956, 393x852 and 375x667: at every scroll
        position of the result card, nothing but the strip is in the top 59 px (hit-test and pixels), and the strip
        sits under an open paywall
@@ -352,24 +355,19 @@ async def main(html, yml, only):
                 ctx, pg = await page(w=375, h=667, init=scans(3))
                 await pg.evaluate("()=>openPaywall()")
                 await until(pg, "()=>document.querySelectorAll('#pwb .pwplan').length===2", 6); await pg.wait_for_timeout(400)
-                d = await pg.evaluate(r"""()=>{var f=document.getElementById('pwfull'), h=document.getElementById('pwh'), r=f?f.getBoundingClientRect():null,
-                    cs=f?getComputedStyle(f):null, go=document.getElementById('pwgo').getBoundingClientRect();
-                  var row=document.querySelector('#pwb .pwplan'), c=row.cloneNode(true); c.style.visibility='hidden'; row.parentNode.appendChild(c);
-                  var b=c.querySelector('.pwname b'), tag=c.querySelector('.pwtag'); b.textContent='Addify Plus Yearly';
-                  var fit={nameTop:b.getBoundingClientRect().top, tagTop:tag?tag.getBoundingClientRect().top:null, nameW:b.getBoundingClientRect().width,
-                           room:c.querySelector('.pwname').getBoundingClientRect().width}; c.remove();
-                  return {full:f?f.textContent:null, shown:!!r&&r.width>0&&r.height>0&&r.top>=0&&r.bottom<=innerHeight&&cs.visibility!=='hidden'&&cs.display!=='none',
-                    color:cs&&cs.color, title:h&&h.textContent, tag:h&&h.tagName, below:!!r&&!!h&&r.top>=h.getBoundingClientRect().bottom-1,
-                    rows:[].map.call(document.querySelectorAll('#pwb .pwplan .pwname b'),function(x){return x.textContent;}),
-                    sheetText:document.querySelector('#paywall .pws').innerText, goBottom:go.bottom, vh:innerHeight, fit:fit};}""")
+                d = await pg.evaluate(r"""()=>{var S=document.querySelector('#paywall .pwes'), h=document.getElementById('pwh'), go=document.getElementById('pwgo').getBoundingClientRect();
+                  return {dialog:S&&S.getAttribute('aria-label'), title:h&&h.textContent, tag:h&&h.tagName,
+                    rows:[].map.call(document.querySelectorAll('#pwb .pwplan .tn'),function(x){return x.textContent;}),
+                    names:[].map.call(document.querySelectorAll('#pwb .pwplan'),function(x){return x.getAttribute('aria-label');}),
+                    nameOnScreen:/Addify Plus/.test(S?S.innerText:''), goBottom:go.bottom, vh:innerHeight};}""")
                 await close(ctx)
-                ok = (d["full"] == "Addify Plus subscription" and d["shown"] and d["below"] and d["title"] == "Addify+" and d["tag"] == "H2"
-                      and "Addify Plus" in d["sheetText"] and sorted(d["rows"]) == ["Monthly", "Yearly"]
-                      and ">Addify+</h2>" in html and "is on screen too, in the line under the title (#pwfull)" in html)
-                check("C4", "The paywall shows 'Addify Plus subscription' under the 'Addify+' h2 at 375x667; rows read Yearly / Monthly; "
-                            "the comment at the title says where the full name is (row fit measured: see evidence when run with R5C_VERBOSE=1)",
+                ok = (d["dialog"] == "Addify Plus" and d["title"] == "Found the song but not the right version?" and d["tag"] == "H2"
+                      and sorted(d["rows"]) == ["Monthly", "Yearly"] and d["goBottom"] <= d["vh"]
+                      and any(n.startswith("Addify Plus Yearly") for n in d["names"]) and any(n.startswith("Addify Plus Monthly") for n in d["names"]))
+                check("C4", "E2 at 375x667: Roham's question in the h2, tiles read Yearly / Monthly, the dialog named 'Addify Plus' and the tiles "
+                            "'Addify Plus Yearly / Monthly' (the name on screen: see evidence with R5C_VERBOSE=1)",
                       ok, d)
-                if os.environ.get("R5C_VERBOSE") == "1": print("   C4 evidence:", json.dumps(d["fit"]), "goBottom", d["goBottom"], "vh", d["vh"])
+                if os.environ.get("R5C_VERBOSE") == "1": print("   C4 evidence: 'Addify Plus' on screen:", d["nameOnScreen"], "goBottom", d["goBottom"], "vh", d["vh"])
         except Exception as e:
             check("C4", "section finished", False, "%s: %s" % (type(e).__name__, str(e)[:300]))
 
