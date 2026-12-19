@@ -3468,6 +3468,11 @@ def _phase1(url, key, t0):
         src = _get_source_noted(url, key)
         E.tlog("get_source", time.time() - _p0)
         _prog_set(key, 18, "Got the audio")
+        if getattr(E, "HEARD_STT", False) and getattr(E, "HEARD_LINE", False):
+            try:        # CRATE_HEARD_STT: whisper starts with the audio, not with the hunt
+                E.heard_stt_start(src.get("audio"))
+            except Exception:
+                pass
     except RuntimeError as e:
         if str(e) == "tiktok_rate_limited":
             oe = getattr(e, "oembed", {}) or {}

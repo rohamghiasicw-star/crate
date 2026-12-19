@@ -9257,10 +9257,28 @@ except ValueError:
 _STT_LOCK = threading.Lock()
 
 
-def whisper_segs(audio, secs=30, timeout=None):
+def whisper_memo_state(audio, secs=30):
+    """CRATE_HEARD_STT's log: "done" / "running" when whisper_segs already has (or is making) this
+    clip's segments, else None."""
+    try:
+        st = os.stat(audio)
+        key = (audio, st.st_mtime, st.st_size, secs, _tgt_whisper_model())
+    except OSError:
+        return None
+    with _STT_LOCK:
+        hit = _STT_MEMO.get(key)
+    if hit is None:
+        return None
+    return "done" if hit[1] is not None else "running"
+
+
+def whisper_segs(audio, secs=30, timeout=None, nice=None):
     """whisper.cpp's segments (with token p) for the clip's first `secs`, or None. One run per clip:
     the target lane and server._lyric_transcript use the same binary, model and flags, so the
-    second caller gets the first one's segments (text, never audio; kept 10 minutes)."""
+    second caller gets the first one's segments (text, never audio; kept 10 minutes).
+    `nice` (Linux): the run's `nice -n`, 10 when None (as before); the caller that starts the run
+    sets it, a later caller only waits. CRATE_HEARD_STT adds greedy decoding (HEARD_STT_GREEDY) to
+    every run, so every lane still reads one transcript per clip."""
     import shutil
     model = _tgt_whisper_model()
     if not (os.path.exists(_TGT_WHISPER_BIN) and os.path.exists(model)):
@@ -9293,9 +9311,11 @@ def whisper_segs(audio, secs=30, timeout=None):
                         "-ac", "1", "-ar", "16000", wav], check=True, timeout=20)
         # Linux (the server): lowest-priority CPU, like speed-wt's early lyric thread, so whisper
         # takes only what wave 1 leaves idle (whichever caller runs it first, the memo serves both)
-        _nice = ["nice", "-n", "10"] if sys.platform.startswith("linux") else []
-        subprocess.run(_nice + [_TGT_WHISPER_BIN, "-m", model, "-f", wav, "-nt", "-sns", "-np", "-t", str(STT_THREADS),
-                                "-ojf", "-of", os.path.join(tmp, "stt")], capture_output=True,
+        _nn = 10 if nice is None else max(0, min(19, int(nice)))
+        _nice = ["nice", "-n", str(_nn)] if (sys.platform.startswith("linux") and _nn > 0) else []
+        _dec = ["-bs", "1", "-bo", "1"] if (HEARD_LINE and HEARD_STT and HEARD_STT_GREEDY) else []
+        subprocess.run(_nice + [_TGT_WHISPER_BIN, "-m", model, "-f", wav, "-nt", "-sns", "-np", "-t", str(STT_THREADS)]
+                       + _dec + ["-ojf", "-of", os.path.join(tmp, "stt")], capture_output=True,
                        timeout=timeout or 30)
         with open(os.path.join(tmp, "stt.json"), "rb") as f:
             segs = json.loads(f.read().decode("utf-8", "replace")).get("transcription") or []
@@ -9687,12 +9707,138 @@ HEARD_QUOTE_W = 16            # words of the clip's opening searched alone for t
 HEARD_SPK_SONG_SHARE = 0.3    # this share of the quote's titles carrying the song's title = the song's lyric
 HEARD_W1_WAIT = 2.5           # most wave 1 waits for the heard search
 HEARD_WHISPER_S = 12.0
+# HEARD STT (CRATE_HEARD_STT, heardrank-1219, default off; does nothing without CRATE_HEARD_LINE). Under
+# two scans at once the heard line almost never formed (rc-1219 gate, bench b1: whisper hit the 12 s
+# cut on 47 of 52 heard rows, a line on 2 clips; alone 4.9-7.4 s). Three causes, measured on the 4
+# vCPU test box: the run starts at the hunt, 5-16 s after the audio is in (phase 1); whoever calls
+# whisper_segs first owns the run, and that is server's lyric-early thread, niced +10 per thread, so
+# whisper's own `nice -n 10` puts it at nice 19 (CFS weight 15 against 1024); and beam-5 decoding
+# with temperature fallback. With the flag:
+#   - the run starts when the audio is in (server._phase1 calls heard_stt_start after get_source),
+#     from the request thread at nice HEARD_STT_NICE, so every later caller reads the memo;
+#   - greedy decoding (-bs 1 -bo 1, HEARD_STT_GREEDY): same heard line on 5 of 7 test clips alone,
+#     0.6-5.8 s faster a run (killer 15.3 -> 9.6 s);
+#   - the heard lane waits for whisper up to HEARD_WHISPER_LONG instead of HEARD_WHISPER_S, cut to
+#     what is left of the hunt budget's cap while it is armed.
+HEARD_STT = _speed_flag("CRATE_HEARD_STT", False)
+HEARD_STT_NICE = max(0, min(19, int(os.environ.get("CRATE_HEARD_STT_NICE", 0) or 0)))
+HEARD_STT_GREEDY = os.environ.get("CRATE_HEARD_STT_GREEDY", "1").strip().lower() not in ("0", "false", "off", "no")
+HEARD_WHISPER_LONG = float(os.environ.get("CRATE_HEARD_WHISPER_LONG", 20.0))
+HEARD_STT_RUN_S = 40.0        # the early run's own subprocess ceiling
 HEARD_LATE_WAIT = 16.0        # the "hd" lane waits this long after the wave-1 look for searches still out
 HEARD_JOIN_WAIT = 6.0         # the ranking pass waits this long on the late lane's downloads
 HEARD_MAX_SECS = 420.0
 HEARD_PAIR_TEMPO = 0.04
 HEARD_PAIR_MAX_LONE = 4
 HEARD_LRC_TIMEOUT = 2.0
+# HEARD RANK (CRATE_HEARD_RANK, heardrank-1219, default off). The heard line finds the right upload and
+# rank_key still hides it. Tiger reel ig:DhEgmSoIcBx on the test box (rc-1219 gate, 19 Dec): the heard
+# query "you cannot reason with a tiger when your head WE ON GO" brings spawn-of-book's upload (core
+# 1.000, fp 0.843, 1.0x), the W1 cap brings "BIA - WE ON GO (STVSH REMIX)" (core 0.990, fp 0.680, 1.0x),
+# and STVSH ranks first on _artist_own (index 4: its title names BIA, the heard row names nobody), a
+# tier before any score. FP_LEAD only reorders rows that tie every tier but -fq/-plays, and the shelf
+# dedup then folds the heard row under STVSH (same speed, same tilt). So: a row from a heard-LINE
+# query (not the pair or speaker rows) at core >= CORE_SAME whose raw fp leads ranked[0] by
+# HEARD_RANK_LEAD goes first, whatever ranked[0]'s title names, when it is
+#   - no worse on speed_exact (index 7: speed beats bass and title, hard-rules.md; live 12-12..12-19,
+#     the two right-voted crowns with a 0.08 fp row below them, IMPULSIVE and ZSGVYvjJV, both have that
+#     row at another speed),
+#   - not a compilation or a losing rendition (indices 9, 3),
+#   - the best fp of every saturated row in the pool (within FP_COPY_EPS),
+# and ranked[0] is not the owners' correction or the credited creator's own upload (index 1).
+# Before the dedup, like FP_LEAD and FP_BASS, so the heard row is its cluster's survivor.
+HEARD_RANK = _speed_flag("CRATE_HEARD_RANK", False)
+HEARD_RANK_LEAD = float(os.environ.get("CRATE_HEARD_RANK_LEAD", 0.08))
+HEARD_RANK_TIERS = ("heard:line_song", "heard:line", "heard:gram_song", "heard:quote")
+# rank_key's tuple: these indices are pinned by test_heardrank1219.py against the source
+HEARD_RK = {"creator": 1, "rendition": 3, "speed": 7, "comp": 9}
+
+
+def heard_rank_pick(ranked, key, lead=None, eps=None):
+    """CRATE_HEARD_RANK: the heard-line row to move in front of ranked[0], or None, plus a log dict
+    ({} when no heard-line row is in the list). `ranked` is in rank_key order and key(c) is rank_key.
+    Pure: reads the rows, changes nothing."""
+    lead = HEARD_RANK_LEAD if lead is None else lead
+    eps = FP_COPY_EPS if eps is None else eps
+    if not ranked or len(ranked) < 2:
+        return None, {}
+
+    def fp(c):
+        try:
+            return float(c.get("fp") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def core(c):
+        try:
+            return float(c.get("core") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def is_heard(c):
+        return bool(c.get("heard_lane")) and c.get("recall_why") in HEARD_RANK_TIERS
+
+    top = ranked[0]
+    if is_heard(top):
+        return None, {"why": "heard row on top", "top": (top.get("title") or "")[:60],
+                      "top_fp": round(fp(top), 4)}
+    heard = [c for c in ranked[1:] if is_heard(c)]
+    if not heard:
+        return None, {}
+    sat = [c for c in heard if core(c) >= CORE_SAME and c.get("editmatch") and fp(c) > 0]
+    info = {"top": (top.get("title") or "")[:60], "top_fp": round(fp(top), 4),
+            "top_core": round(core(top), 4), "n_heard": len(heard)}
+    if not sat:
+        best = max(heard, key=fp)
+        return None, dict(info, why="no saturated heard row", heard=(best.get("title") or "")[:60],
+                          heard_fp=round(fp(best), 4), heard_core=round(core(best), 4))
+    h = max(sat, key=fp)
+    k0, kh = key(top), key(h)
+    tier = next((i for i, (a, b) in enumerate(zip(kh, k0)) if a != b), None)
+    info.update(heard=(h.get("title") or "")[:60], heard_fp=round(fp(h), 4), heard_core=round(core(h), 4),
+                heard_why=h.get("recall_why"), lead=round(fp(h) - fp(top), 4), tier=tier,
+                heard_sec=h.get("seek_at") is not None or h.get("seek_clip_at") is not None,
+                top_sec=top.get("seek_at") is not None or top.get("seek_clip_at") is not None)
+    ix = HEARD_RK
+    if fp(top) <= 0:
+        return None, dict(info, why="top fp unmeasured")
+    if top.get("correction"):
+        return None, dict(info, why="correction on top")
+    if kh[ix["creator"]] > k0[ix["creator"]]:
+        return None, dict(info, why="creator's own upload on top")
+    if fp(h) - fp(top) < lead - 1e-9:
+        return None, dict(info, why="lead")
+    if kh[ix["speed"]] > k0[ix["speed"]]:
+        return None, dict(info, why="speed")
+    if kh[ix["comp"]] or kh[ix["rendition"]]:
+        return None, dict(info, why="compilation or rendition")
+    rival = max([fp(c) for c in ranked if c is not h and core(c) >= CORE_SAME] or [0.0])
+    if rival > fp(h) + eps:
+        return None, dict(info, why="not the best fp", rival_fp=round(rival, 4))
+    return h, dict(info, why="moved")
+
+
+def heard_stt_start(audio):
+    """CRATE_HEARD_STT: start this clip's whisper run now (server._phase1, the audio just fetched),
+    on its own thread at nice HEARD_STT_NICE, so the heard lane, the target lane and the lyric lane
+    read its segments from whisper_segs' memo. -> True when a thread was started. Never raises."""
+    try:
+        if not (HEARD_LINE and HEARD_STT and audio and os.path.exists(audio)):
+            return False
+        if not (os.path.exists(_TGT_WHISPER_BIN) and os.path.exists(_tgt_whisper_model())):
+            return False
+        t0 = time.time()
+
+        def run():
+            segs = whisper_segs(audio, 30, timeout=HEARD_STT_RUN_S, nice=HEARD_STT_NICE)
+            tlog("heard_stt", time.time() - t0, ok=segs is not None, n=len(segs or []),
+                 nice=HEARD_STT_NICE, greedy=bool(HEARD_STT_GREEDY))
+        threading.Thread(target=run, name="heard-stt", daemon=True).start()
+        return True
+    except Exception:
+        return False
+
+
 _HEARD_NUM = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
               "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
               "twenty": "20", "hundred": "100", "thousand": "1000"}
@@ -10224,9 +10370,12 @@ class _HeardSearch(object):
     and LRCLIB, then the speaker read and its 2 queries. Never fatal; read with collect() at wave 1
     and by the late lane."""
 
-    def __init__(self, clip_audio, base_title, base_artist, heard=None, posted_rival=None, pair=None):
+    def __init__(self, clip_audio, base_title, base_artist, heard=None, posted_rival=None, pair=None,
+                 hb=None):
         self.t0 = time.time()
         self.base_title = base_title
+        self.hb = hb                    # CRATE_HEARD_STT: the hunt budget the long wait is cut to
+        self.stt_src = None             # CRATE_HEARD_STT: the memo's state when the lane asked
         self.lock = threading.Lock()
         self.futs = []                  # [(query, tier, tag, future)]
         self.plan = None
@@ -10267,7 +10416,13 @@ class _HeardSearch(object):
         try:
             lf = self.sx.submit(_heard_lyrics, base_title, base_artist)
             t = time.time()
-            segs = whisper_segs(clip_audio, 30, timeout=HEARD_WHISPER_S)
+            if HEARD_STT:
+                self.stt_src = whisper_memo_state(clip_audio, 30) or "own"
+                _w = _hb_left(self.hb, HEARD_WHISPER_LONG)
+                segs = whisper_segs(clip_audio, 30, timeout=max(1.0, HEARD_WHISPER_LONG if _w is None else _w),
+                                    nice=HEARD_STT_NICE)
+            else:
+                segs = whisper_segs(clip_audio, 30, timeout=HEARD_WHISPER_S)
             self.stt = round(time.time() - t, 2)
             try:
                 lyr = lf.result(timeout=max(0.05, HEARD_LRC_TIMEOUT - (time.time() - t)))
@@ -10372,7 +10527,8 @@ class _HeardSearch(object):
                     lyric_windows=p.get("lyric_windows"), stt=self.stt, lrc=self.lrc,
                     pair=self.pair_title, pair_why=self.pair_why, speaker=self.speaker,
                     speaker_why=self.speaker_why, err=self.err, searched_at=self.searched_at,
-                    planned=self.done.is_set(), speaker_read=self.spk_done.is_set())
+                    planned=self.done.is_set(), speaker_read=self.spk_done.is_set(),
+                    **({"stt_src": self.stt_src} if HEARD_STT else {}))
 
     def launch_late(self, lane, pool, skip, clip_secs, deadline):
         """The late path: wait (at most until `deadline`) for the search, pick from a snapshot of the
@@ -16245,7 +16401,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_search = None
     if HEARD_LINE and base_title and clip_audio:
         try:                        # NEVER FATAL: no search = the hunt exactly as without it
-            _hd_search = _HeardSearch(clip_audio, base_title, base_artist, heard, posted_rival, pair)
+            _hd_search = _HeardSearch(clip_audio, base_title, base_artist, heard, posted_rival, pair,
+                                      hb=_hb)
         except Exception as e:
             tlog("heard_rows", 0.0, setup_error=type(e).__name__)
             _hd_search = None
@@ -18053,6 +18210,17 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                  target_tilt=round(float(target_tilt), 2), **_fbi)
         if _fbp is not None and _fbp is not ranked[0]:
             ranked.remove(_fbp); ranked.insert(0, _fbp)
+    # HEARD RANK (CRATE_HEARD_RANK above): a heard-line row with a raw fp lead over ranked[0] goes
+    # first across the title tiers. After FP_LEAD and FP_BASS, before the dedup.
+    if HEARD_RANK and len(ranked) > 1:
+        try:
+            _hrp, _hri = heard_rank_pick(ranked, rank_key)
+        except Exception as _hrx:
+            _hrp, _hri = None, {"error": type(_hrx).__name__}
+        if _hri:
+            tlog("heard_rank", 0.0, moved=_hrp is not None, **_hri)
+        if _hrp is not None and _hrp is not ranked[0]:
+            ranked = [_hrp] + [c for c in ranked if c is not _hrp]
     # DEDUP THE SHELF. Search results are full of re-uploads of the SAME edit at
     # different quality, so a "top 6" was really the same 2 edits listed 6 times - Dark
     # Horse surfaced three byte-identical Kryd rips as its top three. Two candidates are
