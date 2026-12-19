@@ -10644,7 +10644,7 @@ def early_w1_pick(rows, key, n=EARLY_W1_N, max_dl=14):
     """The early batch from a partial pool: the partial head (_sc_quota over `key` order, the
     rule wave 1 uses), its SoundCloud rows that name the song (title_hits >= 1), first `n`."""
     pool = [c for c in rows if not c.get("fast_carry") and not c.get("_done")]
-    head = _sc_quota(sorted(pool, key=key), max_dl)[:max_dl]
+    head = _head_quota(sorted(pool, key=key), max_dl, "early_w1")[:max_dl]
     return [c for c in head if c.get("source") == "soundcloud"
             and (c.get("title_hits") or 0) >= 1][:max(0, int(n))]
 
@@ -13106,6 +13106,86 @@ def _is_compilation(c):
     return bool(d > 300 and _MIXY.search(c.get("title") or ""))
 
 
+# CRATE_W1_SRC_QUOTA (slot-1218, default OFF). At most W1_YT_MAX YouTube rows in a download head
+# (wave 1, the early batch and dl_main's parity head; never the family wave); the slots it frees go
+# to the next rows of another source in download-priority order (SoundCloud in practice). Why:
+# with CRATE_SC_THUMB_SKIP the broad search lands sooner and the head took 6-8 YouTube rows on
+# Animals (ig_DgspvoFKhDQ) instead of 5, so its right SoundCloud upload (the 9th SoundCloud row,
+# slot 13 of 14) was never downloaded: right 7/12 on base, 0/12 with the flag (search-phase
+# finding, Gate 2026-12-18 evening). Live tlog 13-19 Dec, 232 hunts with a wave-1 cookie plan:
+# 134 put 7+ YouTube rows in the first 14, and YouTube rows past the scan's 6 cookie slots failed
+# 339 of 343 times; YouTube crowns sat at YouTube position 1-5 of wave 1 on 37 of 40 (3 at 6),
+# while 14 of 39 SoundCloud head crowns sat at SoundCloud rank 7-12. A YouTube row the cap moves
+# out of dl_main's head still rides dl_main, appended, while the scan's YouTube cookie budget has
+# a slot for it (_w1_yt_append), so live keeps every YouTube download it makes today.
+W1_SRC_QUOTA = _speed_flag("CRATE_W1_SRC_QUOTA", False)
+try:
+    W1_YT_MAX = max(0, int(os.environ.get("CRATE_W1_YT_MAX") or 5))
+except ValueError:
+    W1_YT_MAX = 5
+
+
+def _yt_cap(head, cands, yt_max):
+    """At most `yt_max` YouTube rows in `head` (the lowest-priority ones go); each freed slot
+    takes the next non-YouTube row of `cands` (priority order) not already in the head. With too
+    few of those, cut YouTube rows come back at the tail, so a slot never sits empty.
+    -> (head, cut YouTube rows not in the returned head)."""
+    kept, cut, ny = [], [], 0
+    for c in head:
+        if _is_yt_row(c):
+            if ny >= yt_max:
+                cut.append(c)
+                continue
+            ny += 1
+        kept.append(c)
+    if not cut:
+        return head, []
+    ids = {id(c) for c in head}
+    fill = [c for c in cands if id(c) not in ids and not _is_yt_row(c)][:len(cut)]
+    back = cut[:len(cut) - len(fill)]
+    return kept + fill + back, cut[len(back):]
+
+
+def _head_quota(cands, max_dl, where="head"):
+    """The download head every main wave uses: _sc_quota, then CRATE_W1_SRC_QUOTA's YouTube cap
+    when on. Off, this is `_sc_quota(cands, max_dl)` exactly. One tlog row when the cap cut."""
+    head = _sc_quota(cands, max_dl)
+    if not W1_SRC_QUOTA:
+        return head
+    head = head[:max_dl]
+    try:                                # NEVER FATAL: an error = the head as without the flag
+        out, cut = _yt_cap(head, cands, W1_YT_MAX)
+    except Exception as e:
+        tlog("w1_src_quota", 0.0, where=where, error=type(e).__name__)
+        return head
+    if cut:
+        tlog("w1_src_quota", 0.0, where=where, yt_max=W1_YT_MAX,
+             yt_before=sum(1 for c in head if _is_yt_row(c)),
+             yt_after=sum(1 for c in out if _is_yt_row(c)), cut=len(cut),
+             sc_before=sum(1 for c in head if c.get("source") == "soundcloud"),
+             sc_after=sum(1 for c in out if c.get("source") == "soundcloud"),
+             added=[(c.get("title") or "")[:50] for c in out if all(c is not h for h in head)])
+    return out
+
+
+def _w1_yt_append(uncapped, head, ck):
+    """CRATE_W1_SRC_QUOTA, dl_main: the YouTube rows the cap kept out of `head` that the uncapped
+    head would have downloaded, best first, as many as the scan's cookie budget `ck` still has
+    slots for (cap minus slots already reserved). No budget (no cookie route) = none: a YouTube
+    row with no cookie slot fails (live 13-19 Dec: 339 of 343)."""
+    if not W1_SRC_QUOTA or ck is None:
+        return []
+    try:
+        room = int(ck.cap) - len(ck.picked)
+    except Exception:
+        return []
+    if room <= 0:
+        return []
+    ids = {id(c) for c in head}
+    out = [c for c in uncapped if _is_yt_row(c) and id(c) not in ids and not c.get("_done")]
+    return out[:room]
+
+
 def _sc_quota(cands, max_dl, min_sc=6):
     """Hold download slots for SoundCloud.
 
@@ -15397,8 +15477,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # carried fast-path rows never take a head slot: they are appended below, the
         # same rule as the creator lane and the comment links, so the 14-row head is the
         # one every clip without hints is scored on.
-        wave1 = _sc_quota(sorted([c for c in cands if not c.get("fast_carry")],
-                                 key=_dl_priority), max_dl)[:max_dl]
+        wave1 = _head_quota(sorted([c for c in cands if not c.get("fast_carry")],
+                                   key=_dl_priority), max_dl, "wave1")[:max_dl]
         # style rows ride wave 1 so they cost no extra wall time; they are re-listed in
         # the WAVE 2 appended block so the parity strip keeps their scores. Only when the
         # genre is unknown (when it is known, genre_hit already puts them in the head) and
@@ -15704,9 +15784,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # spectral, no path), which is exactly what it would have been serially.
     cands.sort(key=_dl_priority)
     _tm0 = time.time()
-    head = _producer_quota(_web_quota(_sc_quota(
-        [c for c in cands if not c.get("fast_carry") and not c.get("rescue_q")],
-        max_dl), max_dl), max_dl)
+    _main_pool = [c for c in cands if not c.get("fast_carry") and not c.get("rescue_q")]
+    head = _producer_quota(_web_quota(_head_quota(_main_pool, max_dl, "dl_main"), max_dl), max_dl)
+    # CRATE_W1_SRC_QUOTA: the YouTube rows the cap kept out of this head still download while the
+    # scan's cookie budget has a slot for them (appended below, after every other lane's rows)
+    _w1_yt_x = []
+    if W1_SRC_QUOTA:
+        try:                            # NEVER FATAL: no append = the capped head alone
+            _w1_yt_x = _w1_yt_append(
+                _producer_quota(_web_quota(_sc_quota(_main_pool, max_dl), max_dl), max_dl),
+                head, _ytckf_scan())
+        except Exception as e:
+            tlog("w1_src_quota", 0.0, where="dl_main_append", error=type(e).__name__)
+            _w1_yt_x = []
     # APPENDED, NOT SUBSTITUTED - see _creator_extra. The head above is exactly what this
     # engine downloaded before the creator lane existed, so nothing that used to be
     # scored stops being scored.
@@ -15757,9 +15847,12 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _xl_extra = [c for c in _xl_rows if not c.get("_done") and id(c) not in _seen_head
                  and id(c) not in _hm_ids][:EXTRA_LANE_DL]
     for c in (_cre_extra + _cm_extra + [c for c in cands if c.get("fast_carry")]
-              + _rx_extra + _hm_extra + _style_x + _xl_extra):
+              + _rx_extra + _hm_extra + _style_x + _xl_extra + _w1_yt_x):
         if id(c) not in _seen_head:
             _seen_head.add(id(c)); _appended.append(c)
+    if _w1_yt_x:
+        tlog("w1_src_quota", 0.0, where="dl_main_append", n=len(_w1_yt_x),
+             added=[(c.get("title") or "")[:50] for c in _w1_yt_x])
     head = head + _appended
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),
