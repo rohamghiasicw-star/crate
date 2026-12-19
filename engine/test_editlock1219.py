@@ -254,6 +254,12 @@ async def main():
                 await pg.click("#tb-prof"); await pg.wait_for_timeout(600)
                 you = await pg.evaluate("()=>(document.querySelector('#profbody .avarow div > span')||{}).textContent||''")
                 check("F2-%d" % N, "Server says %d: the You tab says 'Free · %d scans left'" % (N, N), you == "Free · %d scans left" % N, you)
+                # ONB FREE 1219: the onboarding card's paywall step says the same number on its free button (was "Not now")
+                await pg.evaluate("()=>{nav('idle'); openOnb(2,'first');}"); await pg.wait_for_timeout(600)
+                ob = await pg.evaluate("()=>{var f=document.getElementById('ob-pwno'), b=document.getElementById('onbbody');"
+                                       "return {step:!!b&&b.classList.contains('obpw'), text:f?f.textContent:'', notnow:!!b&&/Not now/.test(b.textContent)};}")
+                check("F5-%d" % N, "Server says %d: the onboarding card's free button reads 'Start with %d free scans', no 'Not now'" % (N, N),
+                      ob["step"] and ob["text"] == "Start with %d free scans" % N and not ob["notnow"], ob)
                 await ctx.close()
             ctx, pg = await fresh(free=4, used=3)
             await pg.fill("#url", LG.CLIP % 42); await pg.click("#gobtn"); await pg.wait_for_function(FINAL, timeout=40000); await pg.wait_for_timeout(1200)

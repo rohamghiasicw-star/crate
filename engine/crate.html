@@ -2012,6 +2012,7 @@ a.clippill{text-decoration:none;color:var(--muted);cursor:pointer;transition:fil
   .vbtn:hover{filter:brightness(1.1)}
   .cta:hover{filter:brightness(1.1)}
   .obcta:hover{filter:brightness(1.1)}
+  .obpw .obfree:hover{background:var(--raise2)}
   .oblater:hover{color:var(--muted)}
   .obrow:hover{filter:brightness(1.07)}
   .artplay:hover{transform:scale(1.06);filter:brightness(1.06)}
@@ -2567,8 +2568,13 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
 .obpw .obcta{margin-top:calc(12 * var(--k));height:max(50px, calc(52 * var(--k)));font-size:max(16px, calc(16 * var(--k)))}
 .obpw .pwelegal{max-width:calc(310 * var(--k))}
 .obpw .pwelinks{font-size:11px}
-.obpw .pwelinks a{padding:28px 3px 0;margin:-28px 0 0}   /* Not now sits right under the links: their 44 pt grows up, over the terms */
-.obpw .obskip{position:relative;z-index:1;margin-top:0;margin-bottom:0}   /* wins any overlap with the links' grown tap area */
+.obpw .pwelinks a{padding:28px 3px 0;margin:-28px 0 0}   /* the links close the card (its edge clips below them): their 44 pt grows up, over the terms */
+/* ONB FREE 1219: the free way in, right under the purple button, full width, in the app's secondary look (.navbtn and the
+   locked card's Send to a friend: the raised ground, a hairline, the text colour), so it reads as a real second choice */
+.obpw .obfree{display:block;width:100%;flex:none;box-sizing:border-box;margin-top:calc(8 * var(--k));height:max(46px, calc(48 * var(--k)));
+  border-radius:calc(14 * var(--k));background:var(--raise);border:1px solid var(--line2);color:var(--text);
+  font-size:max(15px, calc(15.5 * var(--k)));font-weight:650;letter-spacing:-.01em;text-align:center;transition:background .15s}
+.obpw .obfree:active{background:var(--raise2)}
 @media (max-height:700px){.obpw .pwereel{top:16cqh}}   /* the reel keeps clear of the dots */
 @media (max-width:359px){.obpw .pwplan .tsm{white-space:normal}}   /* 320 pt (Display Zoom): the anchor wraps rather than spill */
 
@@ -7157,6 +7163,7 @@ function freeScansSet(v){var n=parseInt(v,10); if(!(n>=1&&n<=50)) return;
   try{localStorage.setItem('addify-free-n',String(n));}catch(e){}
   if(n===FREE_SCANS) return; FREE_SCANS=n;
   try{paintPill();}catch(e){}
+  try{var fb=document.getElementById('ob-pwno'); if(fb) fb.textContent=onbFreeTxt();}catch(e){}   // ONB FREE 1219: the card's free button
   try{if(document.getElementById('app').getAttribute('data-state')==='profile') renderProf();}catch(e){}}
 // before: Roham + Konnor Wed 16 Dec 2026: 3 free scans, an exact edit or a named song both count (was 2). Konnor Fri 11 Dec 2026 9:12pm ET: 2 free exact scans, then Plus (call that night cut it from 5) (people averaged ~2, so 5 never reached the paywall)
 /* PAYWALL 2026-09-30 (launch plan 4B; Roham: "five free scans and then paid"). StoreKit 2
@@ -7205,7 +7212,7 @@ function planNote(on){var e=document.getElementById('err'), n=document.getElemen
     n.hidden=false; n.textContent='Checking your plan...';},400);}
 function proOn(){PRO=true; PW_BUYING=false; PW_NOTE=''; clearTimeout(PW_BUSYT); pendKeep(null);   // ROUND 3: the purchase it waited for is in
   var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; paintPill(); try{renderProf();}catch(e){}
-  if(onbOpen()){if(onbMode==='first'&&onbStep===2) onbGo(3); else onbDots();}   // PAYWALL LIVE 1219: Plus on from the onboarding card: on to Try it
+  if(onbOpen()){if(onbMode==='first'&&onbStep===2) onbPwNext(); else onbDots();}   // PAYWALL LIVE 1219: Plus on from the onboarding card: on to Try it (ONB FREE 1219: or Home, from Start scanning)
   lockClear();                                    // EDIT LOCK 1219: a locked card opens in place, held finds take their full answer
   if(PW_AFTER){var l=PW_AFTER; PW_AFTER=''; setTimeout(function(){run(l);},300);}}
 function storeRefresh(){if(!STORE) return Promise.resolve(false);
@@ -7371,7 +7378,8 @@ function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.
    - E2: full screen, wherever openPaywall() opens it (the free-scan pill, Upgrade, a clip after the free scans, back
      home after the last one, the owners' "Show paywall" row). It replaces the half-height sheet.
    - A2i: the onboarding card's own paywall step (paintOnb step 2), the step before "Let's try it on a reel", so it is
-     seen before the Instagram / TikTok buttons take the person out of the app. "Not now" goes on to Try it.
+     seen before the Instagram / TikTok buttons take the person out of the app. "Not now" goes on to Try it. ONB FREE 1219:
+     "Not now" is now the "Start with N free scans" button, and "Start scanning" shows the step too, as its last screen.
    Both lead with one real scan as proof: regression-gate clip "mason" (@masonxantal on TikTok; bench/runs/gate and
    eval/bench_cases.jsonl), crowned in every gate run as aaron's SoundCloud upload below. The reel tile is drawn, not a
    frame of the clip, so its screen-reader label says "a reel". The copy is Roham's, word for word (PW_COPY). Prices, the
@@ -7400,9 +7408,10 @@ function pwProof(L){var P=L||PW_PROOF, t=esc(P.edit).replace(' - ','\u00a0- '), 
       '<span class="pwe-by">'+by+'</span>'+
       (P.lock?'<span class="pwe-lockln">'+IC.lock+'<span>Your exact edit is ready</span></span>':'')+'</div></div>';}
 /* the plans, the button and the terms; p is the id prefix ('' on E2, 'ob-' on the onboarding card), so the two can
-   never share an id. The terms line keeps its space while hidden (.pwelegal[hidden]), so nothing moves when it fills. */
-function pwBuyHTML(p){return '<div class="pwplans" id="'+p+'pwb" role="radiogroup" aria-label="Plans"></div>'+
-  '<button class="obcta" id="'+p+'pwgo" type="button" disabled>Continue</button>'+
+   never share an id. The terms line keeps its space while hidden (.pwelegal[hidden]), so nothing moves when it fills.
+   ONB FREE 1219: `after` goes right under the button (the onboarding card's "Start with N free scans"); E2 passes none. */
+function pwBuyHTML(p,after){return '<div class="pwplans" id="'+p+'pwb" role="radiogroup" aria-label="Plans"></div>'+
+  '<button class="obcta" id="'+p+'pwgo" type="button" disabled>Continue</button>'+(after||'')+
   '<p class="pwelegal" id="'+p+'pwlegal" hidden></p>'+
   '<p class="pwelinks"><a href="'+PW_TERMS+'" target="_blank">Terms of Use</a> · '+
     '<a href="'+PW_PRIVACY+'" target="_blank">Privacy Policy</a> · '+
@@ -9954,7 +9963,7 @@ function onbClose(){var wasPin=onbMode==='pin'; document.getElementById('onb').h
   if(ONB_NEW_NEXT!=null){var nx=ONB_NEW_NEXT; ONB_NEW_NEXT=null; if(nx!==ONB_NEW){ONB_NEW=nx; onbFlagsPainted();}}}
 function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbSet('addify-onb-tab',null); onbClose(); paintHome();}
 function openOnb(step,mode){
-  onbMode=mode||'first'; onbStep=Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false;
+  onbMode=mode||'first'; onbStep=Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false; onbPwThen='try';
   if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');
     var _t=null; try{_t=localStorage.getItem('addify-onb-tab');}catch(e){} if(_t==='ig'||_t==='tt') ONB_TAB=_t;}   // ONBFIX 1216 (F8): the tab they picked survives a reload
   document.getElementById('onb').hidden=false; paintOnb();}
@@ -10013,6 +10022,11 @@ function onbReplayAll(){onbSet('addify-onboarded',null); onbSet('addify-onb-at',
    (PW_PREVIEW): none of its onb_pw_* or pw_* events reach the stats. */
 var ONB_OWNREPLAY=false, onbPwSeen=false;
 function onbPwDue(){if(!STORE) return false; if(ONB_OWNREPLAY&&OWN) return true; return PRO_KNOWN&&!PRO;}
+/* ONB FREE 1219: the step is reached from "Try it on a reel" (then Try it follows) or from "Start scanning" (then it is the
+   last screen and Home follows). onbPwThen remembers which; its free button and Plus turning on both go there. */
+var onbPwThen='try';
+function onbPwNext(){if(onbPwThen==='home') onbLetsGo(); else onbGo(3);}
+function onbFreeTxt(){return 'Start with '+FREE_SCANS+' free scan'+(FREE_SCANS===1?'':'s');}
 var DEMO_RES={"version_card":{"step":4,"kind":"none","q":"Hoodfellas Blow (Electro Remix)","search":{"soundcloud":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29","youtube":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"},"searched":true},"art":"https://is1-ssl.mzstatic.com/image/thumb/Music/82/b4/90/mzi.zksmsdmt.jpg/400x400cc.jpg","base_artist":"Hoodfellas","base_song":"Blow (Electro Remix)","candidates":[{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-XxtW9rlLZ2GH2lLQ-XIPWiQ-t200x200.jpg","bass":0.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":550230,"score":0.999,"slope":1.03,"source":"soundcloud","tempo_unmeasured":null,"title":"Kesha - Blow (Hoodtrap Remix)","uploader":"\u2671\ud83e\udd87\ud83d\ude35\u200d\ud83d\udcab\ud83c\udff3\ufe0f\u200d\ud83c\udf08\ud835\udc28\ud835\udc1c\ud835\udc2d\ud835\udc28\ud835\udc31\ud835\udfd1\ud83c\udff3\ufe0f\u200d\u26a7\ufe0f\ud83c\udfb8\ud83d\ude3b\u2671","url":"https://soundcloud.com/rockocto/kesha-blow-hoodtrap-remix-not","vspeed":1.0008}],"clip_secs":32.2,"closest":{"fig":90,"kind":"crown","title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","why":"the crowned upload"},"creator":{"caption":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","caption_mentions":[],"caption_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"clip_creator":"bouch.szn","clip_creator_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","clip_creator_url":"https://www.tiktok.com/@bouch.szn","errors":[],"ok":true,"origin_delta_s":-15,"origin_desc":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","origin_edit_tags":[],"origin_mentions":[],"origin_plays":103400,"origin_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"origin_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","platform":"tiktok","seed_queries":["creatorsearchinsights hockeyedit connormcdavid"],"seed_terms":["creatorsearchinsights","hockeyedit","connormcdavid"],"sound_age_days":142.2,"sound_author":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_created":1781489091,"sound_id":"7651437385154923271","sound_is_original":true,"sound_is_own":true,"sound_kind":"original","sound_owner":"bouch.szn","sound_owner_url":"https://www.tiktok.com/@bouch.szn","sound_title":"original sound","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","sound_video_count":6,"third_party_edit":false,"took":7.12,"top_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","top_video_plays":103400,"verdict":"@bouch.szn posted their own original sound - they are the editor"},"creator_line":"posted by @bouch.szn | sound by @bouch.szn | 6 videos on it | 142d old","credit":"original sound - \ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","decisive":false,"edit_certain":false,"edit_label":"as posted","edits_pending":false,"exact":{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},"fig_pitched":false,"gates_on_rows":true,"handle":"bouch.szn","hunted":true,"is_original":true,"links":[{"exact":false,"kind":"soundcloud","name":"SoundCloud","url":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"spotify","name":"Spotify","url":"https://open.spotify.com/search/Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"youtube","name":"YouTube","url":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"}],"peaks":[0.888,0.784,0.828,0.863,0.771,0.701,0.886,0.766,0.825,0.763,0.812,0.778,0.822,0.853,0.806,0.799,0.737,0.739,0.888,0.768,0.821,0.758,0.84,0.779,0.79,0.892,0.783,0.923,0.801,0.811,0.896,0.794,0.791,0.867,0.831,0.747,0.857,0.887,0.718,0.803,0.829,0.785,0.803,0.808,0.825,0.803,0.645,0.676,0.702,0.721,0.764,0.619,0.641,0.908,0.936,0.926,0.895,0.919,0.908,0.925,0.885,0.888,0.898,0.838,0.879,0.903,0.891,0.866,0.879,0.906,0.895,0.964,0.863,0.904,0.874,0.842,0.656,0.798,0.842,0.923,0.94,0.873,0.896,0.847,1.0,0.927,0.874,0.84,0.887,0.9,0.949,0.928,0.934,0.795,0.256,0.148],"platform":"tiktok","result":"found","shazam":"https://www.shazam.com/track/61382908/blow-electro-remix","sound_creator":"bouch.szn","sound_match_core":1.0,"sound_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","speed":"as posted","thumb":null,"url":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","vid_ok":true,"wave":{"amp":[0.225,0.756,0.705,0.629,0.72,0.512,0.646,0.601,0.64,0.739,0.68,0.71,0.69,0.842,0.61,0.86,0.649,0.766,0.879,0.712,0.724,0.796,0.676,0.739,0.594,0.88,0.793,1.0,0.866,0.633,0.797,0.699,0.5,0.721,0.572,0.686,0.805,0.773,0.656,0.805,0.697,0.726,0.66,0.676,0.757,0.647,0.496,0.343,0.43,0.67,0.546,0.266,0.46,0.373,0.929,0.941,0.782,0.954,0.794,0.902,0.782,0.802,0.859,0.885,0.768,0.569,0.996,0.772,0.592,0.702,0.829,0.824,0.88,0.938,0.799,0.975,0.492,0.506,0.67,0.868,0.573,0.907,0.821,0.758,0.807,0.924,0.832,0.747,0.845,0.853,0.856,0.77,0.944,0.924,0.223,0.141],"centroid":0.35,"hi":[0.136,0.538,0.556,0.58,0.368,0.431,0.494,0.531,0.465,0.392,0.547,0.503,0.393,0.456,0.439,0.391,0.573,0.666,0.602,0.453,0.481,0.499,0.475,0.446,0.516,0.474,0.516,0.519,0.426,0.474,0.426,0.477,0.455,0.527,0.566,0.457,0.517,0.571,0.484,0.465,0.593,0.505,0.536,0.533,0.443,0.616,0.632,0.473,0.526,0.58,0.524,0.293,0.586,0.548,0.371,0.347,0.34,0.321,0.358,0.317,0.409,0.391,0.308,0.289,0.338,0.558,0.565,0.447,0.557,0.532,0.51,0.384,0.397,0.367,0.339,0.268,0.502,0.395,0.438,0.34,0.489,0.364,0.274,0.309,0.322,0.405,0.321,0.275,0.278,0.475,0.354,0.345,0.453,0.481,0.47,0.434],"lo":[0.649,0.156,0.141,0.108,0.183,0.098,0.075,0.075,0.196,0.126,0.105,0.147,0.112,0.15,0.184,0.104,0.116,0.065,0.075,0.149,0.082,0.112,0.091,0.208,0.11,0.291,0.146,0.145,0.143,0.158,0.163,0.133,0.112,0.105,0.137,0.168,0.097,0.196,0.13,0.09,0.079,0.096,0.087,0.055,0.074,0.058,0.075,0.077,0.009,0.128,0.052,0.466,0.07,0.133,0.244,0.309,0.313,0.274,0.281,0.342,0.319,0.273,0.363,0.34,0.346,0.017,0.225,0.231,0.087,0.25,0.265,0.333,0.341,0.3,0.34,0.319,0.1,0.07,0.256,0.349,0.146,0.364,0.293,0.331,0.408,0.298,0.345,0.295,0.374,0.276,0.352,0.406,0.301,0.306,0.292,0.252],"mid":[0.214,0.306,0.303,0.312,0.449,0.471,0.431,0.394,0.339,0.482,0.348,0.35,0.495,0.394,0.378,0.505,0.311,0.27,0.323,0.398,0.437,0.389,0.434,0.346,0.373,0.235,0.338,0.336,0.431,0.369,0.411,0.39,0.433,0.368,0.297,0.374,0.385,0.233,0.386,0.445,0.328,0.399,0.376,0.412,0.483,0.327,0.293,0.45,0.465,0.292,0.423,0.241,0.344,0.32,0.385,0.343,0.347,0.405,0.361,0.341,0.272,0.336,0.329,0.371,0.316,0.425,0.21,0.321,0.356,0.218,0.226,0.283,0.262,0.333,0.321,0.413,0.398,0.535,0.306,0.311,0.366,0.272,0.433,0.361,0.269,0.297,0.335,0.43,0.348,0.249,0.294,0.249,0.246,0.213,0.238,0.315],"reverb":0.78,"tilt":15.5},"demo":true};
 function demoRes(){var r=JSON.parse(JSON.stringify(DEMO_RES)); r.demo=true; return r;}
 function demoStart(){onbEv('onb_try_scan'); DEMO_DONE=false; onbDone();
@@ -10087,8 +10101,11 @@ function paintOnb(){
       '<button class="obcta" id="ob-pinok">Got it</button>';
   } else if(onbStep===2){                              /* PAYWALL LIVE 1219: Addify Plus (A2i), the step before Try it */
     cls='obpw'; onbPwSeen=true; PW_PREVIEW=!!(ONB_OWNREPLAY&&OWN);   // the owners' replay: shown, muted (onbEv)
-    h=pwProof()+pwMsgHTML('ob-')+'<h2 class="obh" id="ob-pwh">'+PW_COPY.onb[0]+'</h2><p class="obs">'+PW_COPY.onb[1]+'</p>'+pwBuyHTML('ob-')+
-      '<button class="obskip" id="ob-pwno" type="button">Not now</button>';
+    /* ONB FREE 1219 (Roham, Sat 19 Dec 2026: "it needs to be super clear for them"): the small "Not now" under the links
+       is now a real button right under the purple one, "Start with N free scans" (FREE_SCANS, the server's number), in
+       the app's secondary look, so paying never reads as the only way in. Same id, same onb_pw_not_now, same next step. */
+    h=pwProof()+pwMsgHTML('ob-')+'<h2 class="obh" id="ob-pwh">'+PW_COPY.onb[0]+'</h2><p class="obs">'+PW_COPY.onb[1]+'</p>'+
+      pwBuyHTML('ob-','<button class="obfree" id="ob-pwno" type="button">'+onbFreeTxt()+'</button>');
   } else if(onbStep===3){                              /* Try it (since 46eb560 it opens Instagram or TikTok; the canned replay below is unused) */
     cls='obv5c';
     /* ONBOARDING 1215 v2 (Roham: "put some visuals"): the three moves as a strip that lights up in turn, in the
@@ -10163,10 +10180,13 @@ function paintOnb(){
   /* ONBFIX 1216 (F1, V3, W6): "Start scanning" closes onboarding on Home, as it says and as v5 does. It used to open a
      third card that taught the share-sheet pin again in other words, right after slide 2's First time only rows. The pin
      card still comes once, after the first real scan (pinNote). "Not now" on Try it lands on Home too. */
-  on('ob-go',function(){if(onbMode==='first') onbEv('onb_start'); onbLetsGo();});
+  /* ONB FREE 1219: on the new flow's "Start scanning" (the "Or copy the link and open Addify" way) the paywall step shows
+     too, when due, as the last screen before Home; its free button (or Plus turning on) then lands on Home (onbPwNext). */
+  on('ob-go',function(){if(onbMode==='first') onbEv('onb_start');
+    if(onbMode==='first'&&ONB_NEW&&onbPwDue()){onbPwThen='home'; onbGo(2); return;} onbLetsGo();});
   on('ob-skip',onbSkip);
-  on('ob-try',function(){onbEv('onb_try'); onbGo(onbPwDue()?2:3);});   // PAYWALL LIVE 1219: the paywall step first, when due
-  on('ob-pwno',function(){onbEv('onb_pw_not_now'); onbGo(3);});
+  on('ob-try',function(){onbEv('onb_try'); onbPwThen='try'; onbGo(onbPwDue()?2:3);});   // PAYWALL LIVE 1219: the paywall step first, when due
+  on('ob-pwno',function(){onbEv('onb_pw_not_now'); onbPwNext();});
   on('ob-notnow',function(){onbEv('onb_try_skip'); onbLetsGo();});
   on('ob-scan',demoStart);
   var onbLeave=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
@@ -10178,6 +10198,10 @@ function paintOnb(){
   if(onbMode==='first'){var _se=['onb_s1','onb_s2','onb_pw_open'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
   // PAYWALL LIVE 1219: the paywall step runs on the same store core as E2, with its own ids ('ob-') and events
   if(cls==='obpw') pwCore({p:'ob-', S:_oc||b, alive:document.getElementById('ob-pwb'), onb:true, tag:'onb_pw_'});
+  /* ONB FREE 1219: on a short phone "Start scanning" sits where this step's links land (375x667), so the second tap of a
+     quick double tap opens no Terms or Privacy page and starts no restore (the buy and the free button have their guard) */
+  if(cls==='obpw'){var _lk=b.querySelector('.pwelinks'); if(_lk) _lk.addEventListener('click',function(e){
+    if(Date.now()-onbTapOK<450){e.preventDefault(); e.stopPropagation();}},true);}
   if(!pin&&onbStep===1&&cls!=='obv6') onbLitRun(); else onbLitStop();
 }
 /* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */
