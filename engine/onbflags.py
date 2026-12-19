@@ -10,24 +10,47 @@ real reel (that is a real scan and counts like any other; the canned replay was 
 and "Not now" land on Home; on iOS the pin card comes once, after the first real scan. The page asks GET /onb/flags
 once at boot and opens a fresh install's onboarding after the answer (at most 1.5 s); an older server answers 404 and
 the page keeps v5. stdlib only.
+
+FREE SCANS 1219 (Konnor and Roham, Sat 19 Dec 2026: 4 free scans, the exact edit held back on the 4th; the number is a
+server switch so it can change with no page rebuild). CRATE_FREE_SCANS (default 3, a whole number 1 to 50; anything
+else is 3) rides on the same answer as `free_scans`. The page (crate.html, freeScansSet) takes it into FREE_SCANS, keeps
+it for the next launch, and every count it shows or gates on follows it: the free-scan pill, the You tab's line, the
+"N scans left" note, the paywall's gate and the edit lock on the last free scan. The friend's share page
+(sharelink.py) prints the same number.
 """
 import os
 
 MODE = "0"
+FREE_DEFAULT = 3
+FREE = FREE_DEFAULT
 
 
 def reload(env=None):
-    global MODE
+    global MODE, FREE
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
+    FREE = free_from(env.get("CRATE_FREE_SCANS"))
     return MODE
+
+
+def free_from(raw):
+    """CRATE_FREE_SCANS as a number: a whole number 1 to 50, else the default (3)."""
+    try:
+        n = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return FREE_DEFAULT
+    return n if 1 <= n <= 50 else FREE_DEFAULT
+
+
+def free_scans():
+    return FREE
 
 
 def flags(owner):
     """The /onb/flags answer for a request from `owner` (owners.who: a name or None)."""
     on = MODE in ("1", "all") or (MODE == "owners" and bool(owner))
-    return {"tryit": bool(on)}
+    return {"tryit": bool(on), "free_scans": FREE}
 
 
 reload()

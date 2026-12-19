@@ -40,6 +40,14 @@ class OnbFlags(unittest.TestCase):
     def test_unknown_value_is_off(self):
         self.assertFalse(self.ask("yes", "addify_o=" + CODE))
 
+    def test_free_scans_switch(self):
+        # FREE SCANS 1219: CRATE_FREE_SCANS rides on the same answer; default 3, a whole number 1 to 50, else 3
+        F.reload({}); self.assertEqual(F.flags(None)["free_scans"], 3)
+        F.reload({"CRATE_FREE_SCANS": "4"}); self.assertEqual(F.flags(None)["free_scans"], 4); self.assertEqual(F.free_scans(), 4)
+        F.reload({"CRATE_FREE_SCANS": " 4 ", "CRATE_ONB_TRYIT": "all"}); self.assertEqual(F.flags(None), {"tryit": True, "free_scans": 4})
+        for bad in ("0", "-2", "51", "four", "", "3.5"):
+            F.reload({"CRATE_FREE_SCANS": bad}); self.assertEqual(F.flags(None)["free_scans"], 3, bad)
+
     def test_no_owner_keys_on_the_box(self):
         O.reload({})
         self.assertFalse(self.ask("owners", "addify_o=" + CODE))

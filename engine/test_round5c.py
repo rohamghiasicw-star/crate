@@ -393,7 +393,8 @@ async def main(html, yml, only):
                         rows.append({"y": y, "bad": bad, "uniform": await pg.evaluate(UNIFORM, base64.b64encode(png).decode())})
                     await pg.evaluate("()=>window.scrollTo(0,0)")
                     await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(400)
-                    under = await pg.evaluate("()=>{var e=document.elementFromPoint(20,30); return e?e.id||e.className:'';}")
+                    # PAYWALL LIVE 1219: E2 is full screen, so what is hit there is inside #paywall (its dialog), not a backdrop
+                    under = await pg.evaluate("()=>{var e=document.elementFromPoint(20,30); return e?(e.closest&&e.closest('#paywall')?'paywall':e.id||e.className):'';}")
                     out["%dx%d" % (w, h)] = {"maxy": maxy, "rows": rows, "pw_on_top": under, "errs": pg.errs}
                     await close(ctx)
                 m2.stop()

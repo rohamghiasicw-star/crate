@@ -181,6 +181,15 @@ def _bars(sid, n=34):
     return out
 
 
+def _free_scans():
+    """FREE SCANS 1219: the friend's page offers the same number of free scans the app gives (onbflags, CRATE_FREE_SCANS)."""
+    try:
+        import onbflags
+        return onbflags.free_scans()
+    except Exception:
+        return 3
+
+
 def page(s):
     e = lambda x: html.escape(x or "", quote=True)
     title, by, link, art = s["title"], s["by"], s["link"], s["art"]
@@ -290,7 +299,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--pur2);outline-offse
 %(openin)s
 <div class="cta">
 <p>Hear a song in a reel and want the exact edit?</p>
-<a class="get" href="/get?src=share">Get Addify &middot; 3 free scans</a>
+<a class="get" href="/get?src=share">Get Addify &middot; %(free)d free scans</a>
 <div class="small">Free on the App Store</div>
 </div>
 </main>
@@ -313,4 +322,4 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--pur2);outline-offse
         "name": e(name), "tag": e(tag), "url": e(BASE + "/s/" + s["id"]), "img": e(og_img),
         "card": "summary" if art else "summary_large_image", "cover": cover,
         "title": e(title), "byline": ('<p class="by">%s</p>' % e(by)) if by else "",
-        "play": play, "openin": open_in}
+        "play": play, "openin": open_in, "free": _free_scans()}

@@ -2572,6 +2572,28 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
 @media (max-height:700px){.obpw .pwereel{top:16cqh}}   /* the reel keeps clear of the dots */
 @media (max-width:359px){.obpw .pwplan .tsm{white-space:normal}}   /* 320 pt (Display Zoom): the anchor wraps rather than spill */
 
+/* EDIT LOCK 1219 (B3a / B3b, paywall-mock-1218 3a8acfb): the last free scan's card. The hero's edit chip blurs; the
+   shelf keeps its heading, its upload row blurs (lighter, so the art and the title lines show through) under the lock
+   line and one button; the rest of the shelf waits; Send to a friend steps down to the secondary look. */
+#result.pwlock .hero .badge:not(.xchip){filter:blur(5px);user-select:none;-webkit-user-select:none}
+.pwlist{position:relative}
+#result.pwlock .pwlist>:not(.pwlk){min-height:150px;filter:blur(5px);opacity:.75;pointer-events:none;user-select:none;-webkit-user-select:none}
+#result.pwhunt #livelist{display:none}
+.pwlk{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  padding:16px;border-radius:var(--r-mid);text-align:center;
+  background:rgba(23,20,31,.35);box-shadow:inset 0 0 0 1px rgba(var(--a2rgb),.45)}   /* --card at 35%, --accent2 at 45% */
+.pwlk .lkh{display:flex;align-items:center;gap:8px;margin:0;font-size:16px;line-height:1.3;font-weight:700;color:var(--text)}
+.pwlk .lkh svg{flex:none;width:18px;height:18px;color:var(--accent2)}
+.pwlk .obcta{--k:1px;--ob-a:#6A5EDE;--ob-b:#7466EA;width:100%;height:50px;font-size:16px}
+.pwlk .obcta:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+#result.pwlock .sendbtn.go{background:var(--raise);border-color:var(--line2);color:var(--text)}
+#result.pwlock .sendbtn.go svg{color:var(--text)}
+/* B3b: E2 opened from it carries this scan's edit; the pill stays, the title and uploader blur under the lock line */
+.pwelock .pwe-edit,.pwelock .pwe-by{filter:blur(7px);opacity:.7;user-select:none;-webkit-user-select:none}
+.pwe-lockln{position:absolute;left:12px;right:12px;top:50%;translate:0 -30%;display:flex;align-items:center;justify-content:center;gap:8px;
+  font-size:16px;line-height:1.3;font-weight:700;color:var(--text);text-align:center}
+.pwe-lockln svg{flex:none;width:18px;height:18px;color:var(--accent2)}
+
 /* the one motion moment: scan, then found. Every element's resting state is its finished state, so with Reduce Motion
    (the app's global rule near the top of the sheet turns every animation off) the finished proof shows at once. */
 @keyframes pwescan{from{translate:0 -100%;opacity:1}to{translate:0 300%;opacity:1}}
@@ -6060,6 +6082,9 @@ function setEndTitle(d){var t=document.getElementById('matchttl'); if(t) t.textC
 function renderResult(d,partial){
   if(!partial) d=pageCrown(d);   // RF2: a pre-A2 payload gets its highest honest figure on top
   lastResult=d;
+  // EDIT LOCK 1219: the last free scan's card. _lk: hold back every upload link from the first frame (the hunt may still
+  // be running); _lkOn: the final card, with an upload to hold back, shows the lock (lockCard)
+  var _lk=lockCand(d)&&(partial||HUNT_ON||lockHide(d)), _lkOn=_lk&&!partial&&!HUNT_ON;
   // WAVE 2026-09-30: the card the 4 s budget rebuilds mid-hunt, over the one on screen, is the same card:
   // it does not play its entrance again (the whole card used to fade in a second time right after the finish)
   result.classList.toggle('wl-still', !!((HUNT_ON||VC_REFRESH) && !partial && document.getElementById('app').getAttribute('data-state')==='locked' &&
@@ -6164,6 +6189,7 @@ function renderResult(d,partial){
      with its highest figure first as "Our pick". */
   var _mv=partial?null:mainVersion(d);
   var _htitle=_mv?_mv.title:d.base_song, _hartist=_mv?_mv.artist:(d.base_artist||'');
+  if(_lk){_htitle=d.base_song; _hartist=d.base_artist||'';}   // EDIT LOCK 1219: the song on top, never the upload's own title
   /* ONE MEANING OF "EXACT" ON THE WHOLE SCREEN. The heading said "The exact version
      playing" over every crown, so it sat over a "70% version match, clip 10% slower"
      (#30 on ShazamKit: the official upload, which server.py itself flags
@@ -6292,6 +6318,9 @@ function renderResult(d,partial){
     var t={name:'SoundCloud',kind:'soundcloud',url:pick.url,exact:true};
     if(at>=0) lk[at]=t; else lk.push(t);
   })();
+  // EDIT LOCK 1219: on a locked card the SoundCloud and YouTube tiles search the song, never open the held-back upload
+  if(_lk) lk=lk.map(function(l){var u=l&&lockSearch(l.kind,d);
+    return (u&&((l.exact&&(l.kind==='soundcloud'||l.kind==='youtube'))||!l.exact))?{name:l.name,kind:l.kind,url:u,exact:false}:l;});
   var openin = lk.length ? '<div class="sect">Open in</div><div class="openin">'+lk.map(function(l){
       /* Konnor, item 5: "one row of four, logo on top, name below". He asked twice to strip
          the corner marker off these tiles - first the uppercase SEARCH word, now the little
@@ -6347,7 +6376,7 @@ function renderResult(d,partial){
         honest way out of the app and it already exists.
      It reuses the [data-play] attributes trackRow sets, so the existing delegated handler
      picks it up and there is no second listener anywhere. */
-  var pv=(ex&&ex.url)||'';
+  var pv=_lk?'':((ex&&ex.url)||'');   // EDIT LOCK 1219: no cover button or player for a held-back upload
   var pvsrc=(ex&&(ex.source||'').toLowerCase())||'';
   var pvttl=(ex&&ex.title)||d.base_song||'';
   var pvlbl=ex?(exExact?'Play the exact version':'Play this version'):'Play this track';
@@ -6391,7 +6420,9 @@ function renderResult(d,partial){
   // preview), in the same ring band. No source, no button. Not on the /base card: the final
   // card replaces it a moment later.
   var _cpp=null;
-  if(!corner && !partial && (_cpp=ncPlay(d))) corner=coverPlay(ncLabel(d,_cpp), _cpp.yt||'', _cpp.sc||_cpp.aud||_cpp.url||'');
+  // EDIT LOCK 1219: on a locked card the cover plays the song's own audio preview only, never an upload (lockPlay)
+  var _dp=_lk?lockPlay(d):d;
+  if(!corner && !partial && (_cpp=ncPlay(_dp))) corner=coverPlay(ncLabel(_dp,_cpp), _cpp.yt||'', _cpp.sc||_cpp.aud||_cpp.url||'');
   // TAP THE COVER (Roham 2026-09-26: "a link should be inside the cover when it finds a
   // song"). It opens the version this card is about: the crown (the version on top), else the
   // first exact store link (an Apple Music album, a Spotify track), else the Spotify search
@@ -6408,7 +6439,7 @@ function renderResult(d,partial){
   var hero='<div class="hero"><span class="artwrap">'+artHtml+corner+'</span>'+
     '<h2 class="rtitle">'+esc(_htitle)+'</h2>'+
     '<p class="rartist">'+esc(_hartist)+'</p>'+
-    (_am?'<p class="rartist"><a class="playerout" href="'+esc(_am)+'" target="_blank" rel="noopener" data-ev="open_apple">'+esc(amHeroLabel(_aml.n,_htitle,_aml.same,_mv?_mv.row.title:''))+'</a></p>':'')+
+    (_am?'<p class="rartist"><a class="playerout" href="'+esc(_am)+'" target="_blank" rel="noopener" data-ev="open_apple">'+esc(amHeroLabel(_aml.n,_htitle,_aml.same,(_mv&&!_lk)?_mv.row.title:''))+'</a></p>':'')+
     badge+'</div>';
   // MASHUPS. The engine already splits a multi-song clip and names each part - it has a
   // dedicated mashup pass and returns `sections`/`songs` with per-part timestamps. None of
@@ -6435,7 +6466,7 @@ function renderResult(d,partial){
         // "0:00 to 0:36", not "0:00 - 0:36": no spaced dash in app copy (Roham, Konnor 09-24, U2).
         /* CRATE_CREDIT_PARTNER: a song the sound credit names (server `_credit_partner_attach`), no bar either */
         var when=p.voc?(p.cr?'named in the sound credit':'vocals \u00B7 from the lyrics'):mmss(p.at||0)+(p.to?' to '+mmss(p.to):'');
-        var link=songURL({exact:p.ex,shazam:p.sz,base_song:p.song,base_artist:p.artist});   // APPLYALL (finding 17)
+        var link=songURL({exact:_lk?null:p.ex,shazam:p.sz,base_song:p.song,base_artist:p.artist});   // APPLYALL (finding 17); EDIT LOCK 1219: the song, not its upload
         var art=(secs.length>1?secs[i]:alt[i])||{};
         var bar='';
         if(_clen&&!p.voc){var a0=Math.max(0,Math.min(1,(p.at||0)/_clen)), a1=Math.max(a0,Math.min(1,(p.to||_clen)/_clen));
@@ -6830,7 +6861,7 @@ function renderResult(d,partial){
   // the song card (both in `shelf`). Any other cover with a play button (a plain song, a mashup,
   // no close version) gets the same band right under the title, so the button always has one.
   var heroBand='';
-  if(corner.indexOf('artplay inline')>=0 && shelf.indexOf('id="ipl"')<0) heroBand=_cpp?ncBand(d):inlinePlayer;
+  if(corner.indexOf('artplay inline')>=0 && shelf.indexOf('id="ipl"')<0) heroBand=_cpp?ncBand(_dp):inlinePlayer;
   // The old card's player dies with its markup; drop its timers and handles so the new cover
   // starts clean (a detached <audio> or iframe has already stopped).
   try{ipStop();}catch(e){}
@@ -6839,7 +6870,10 @@ function renderResult(d,partial){
   // KONNOR 2026-12-16: under the vote only two things, Send to a friend and Back to Instagram (or TikTok). Find another
   // song and Back go; the header arrow and the tab bar still lead out. Results with no Send button keep the old row.
   if(sendRow){ sendRow+=(_vid?'<a class="navbtn sendback" id="tikbtn" href="'+esc(_vid)+'" target="_blank" rel="noopener">'+_picon+'<span>'+_plabel+'</span></a>':''); actions=''; }
-  result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+(hunting?'':verdictRow(d))+sendRow+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29
+  if(_lkOn) shelf='<div class="pwshelf">'+shelf+'</div>';   // EDIT LOCK 1219: the shelf lockCard holds back
+  result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+((hunting||_lkOn)?'':verdictRow(d))+sendRow+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29; EDIT LOCK 1219: no vote on a locked card
+  result.classList.toggle('pwlock',_lkOn); result.classList.toggle('pwhunt',_lk&&!_lkOn);
+  if(_lkOn) lockCard(d);
   // the card was just rebuilt, so anything the hunt already verified has to be put back
   if(partial) livePaint();
   var _heroImg=result.querySelector('.hero img.art');   // the cover on screen (a crown: the version's)
@@ -6918,13 +6952,15 @@ function songURL(d){
    Get Addify. If the link can't be made, the song's own link goes instead, as before. */
 function shareKind(d){if(!d||!d.exact) return 'song'; var h=crownHead(d); return h==='exact'?'exact':(h==='source'?'source':'closest');}
 function shareBody(d){var nm=cardName(d), mv=null; try{mv=mainVersion(d);}catch(e){}
+  // EDIT LOCK 1219: a locked card shares the song (its name, its link, the song tag), never the held-back upload
+  if(lockOn(d)) return {title:d.base_song||'', by:d.base_artist||'', kind:'song', art:d.art||'', link:songURL(lockData(d))};
   return {title:nm.title||d.base_song||'', by:nm.by||d.base_artist||'', kind:shareKind(d),
           art:(mv&&mv.art)||d.art||'', link:songURL(d)};}
-function shareLink(d){
-  if(d._sl) return Promise.resolve(d._sl);
+function shareLink(d){var ck=lockOn(d)?'_slk':'_sl';   // EDIT LOCK 1219: the locked link and the full one are kept apart
+  if(d[ck]) return Promise.resolve(d[ck]);
   return fetch(ENGINE+'/sharelink',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(shareBody(d))})
     .then(function(r){return r.json();})
-    .then(function(j){if(j&&j.ok&&j.url){d._sl=j.url; return j.url;} throw new Error('sharelink');});}
+    .then(function(j){if(j&&j.ok&&j.url){d[ck]=j.url; return j.url;} throw new Error('sharelink');});}
 function sendFind(d, done){
   if(!shareable(d)) return;
   var go=function(u){
@@ -6935,7 +6971,7 @@ function sendFind(d, done){
       if(done) done(); return;}
     if(navigator.share){navigator.share({url:u}).then(function(){if(done) done();}).catch(function(){}); return;}
     if(navigator.clipboard) navigator.clipboard.writeText(u).then(function(){if(done) done();});};
-  shareLink(d).then(go, function(){go(songURL(d));});}
+  shareLink(d).then(go, function(){go(songURL(lockOn(d)?lockData(d):d));});}
 /* APPLYALL 2026-09-29 (review finding 20): the card's own verdict when it will not say
    "Original" (editBadge): stored with the find so Finds says the same thing. */
 /* a find saved before this fix may still hold a Shazam page: send it to the search instead */
@@ -6964,6 +7000,7 @@ function saveOne(d,final){
             url:songURL(d),pv:findPrev(d),speed:d.speed||'',note:speedNote(d),
             handle:clipWho(d,d.url?curURL:''),ts:Date.now(),listen:!!d.listen,via:d.via||'',
             clip:d.url?(curURL||d.url):''};   // REVIEWER RUNS 2 (LA-1): the link the user scanned, not the server's echo
+  if(lockOn(d)) item=lockItem(item,d);   // EDIT LOCK 1219: Finds gets the song only; the full find waits for Plus
   if(a.some(function(x){return x.song===item.song&&x.artist===item.artist;})){
     if(final) updateSaved(d);          // the same song: the final result updates it (FLOW-AUDIT 3)
     return false;}
@@ -6979,6 +7016,15 @@ function saveOne(d,final){
 function updateSaved(d,clip){
   if(!d || !d.base_song) return false;
   d=pageCrown(d); clip=clip||(d.url?(curURL||d.url):'');   // REVIEWER RUNS 2: `clip` is the link that scan used
+  // EDIT LOCK 1219: a locked scan never writes its upload into Finds; its full find is held back (lockClear brings it)
+  if(lockOn(d)){var _nm=cardName(d), _a=loadCrate(), _i=-1;
+    for(var _k=0;_k<_a.length;_k++) if(_a[_k].song===d.base_song&&_a[_k].artist===d.base_artist){_i=_k;break;}
+    if(_i>=0&&findClipIs(_a[_i],d,clip)){
+      lockItem({song:d.base_song,artist:d.base_artist,title:_nm.title,by:_nm.by,edit:_nm.edit,art:d.art||_a[_i].art||'',url:songURL(d),
+        pv:findPrev(d),speed:d.speed||'',note:speedNote(d),handle:_a[_i].handle||'',ts:_a[_i].ts,listen:!!d.listen,via:d.via||'',clip:_a[_i].clip||clip},d);
+      var _lx=Object.assign({},_a[_i],{title:d.base_song,by:d.base_artist||'',edit:'',url:songURL(lockData(d)),pv:'',speed:'',note:'',lk:1});
+      if(JSON.stringify(_lx)!==JSON.stringify(_a[_i])){_a[_i]=_lx; storeCrate(_a);}}
+    return false;}
   var a=loadCrate(), i=-1;
   for(var k=0;k<a.length;k++) if(a[k].song===d.base_song&&a[k].artist===d.base_artist){i=k;break;}
   if(i<0) return false;
@@ -7100,7 +7146,19 @@ function unVkeys(u,d){
 /* free scans - a real monthly counter, not a prop. The pill does paywall work all day:
    users always know where they stand (brief). No payment rail on the prototype, so at
    zero it says so instead of ambushing anyone. */
-var FREE_SCANS=3;   // Roham + Konnor Wed 16 Dec 2026: 3 free scans, an exact edit or a named song both count (was 2). Konnor Fri 11 Dec 2026 9:12pm ET: 2 free exact scans, then Plus (call that night cut it from 5) (people averaged ~2, so 5 never reached the paywall)
+/* FREE SCANS 1219 (Konnor and Roham, Sat 19 Dec 2026: 4 free scans, the exact edit held back on the 4th, and the number a
+   server switch): FREE_SCANS is what the server's /onb/flags says (free_scans, CRATE_FREE_SCANS in onbflags.py), kept on
+   this phone (addify-free-n) so the next launch starts with it; 3 until the first answer. Everything that shows or gates
+   on the count reads FREE_SCANS: the pill and its bars, the You tab's line, "N scans left", the paywall's gate, the edit
+   lock on the last free scan (lockDue). The line below is the default and the history. */
+var FREE_SCANS=freeScansKept();
+function freeScansKept(){var n=0; try{n=parseInt(localStorage.getItem('addify-free-n'),10)||0;}catch(e){} return (n>=1&&n<=50)?n:3;}
+function freeScansSet(v){var n=parseInt(v,10); if(!(n>=1&&n<=50)) return;
+  try{localStorage.setItem('addify-free-n',String(n));}catch(e){}
+  if(n===FREE_SCANS) return; FREE_SCANS=n;
+  try{paintPill();}catch(e){}
+  try{if(document.getElementById('app').getAttribute('data-state')==='profile') renderProf();}catch(e){}}
+// before: Roham + Konnor Wed 16 Dec 2026: 3 free scans, an exact edit or a named song both count (was 2). Konnor Fri 11 Dec 2026 9:12pm ET: 2 free exact scans, then Plus (call that night cut it from 5) (people averaged ~2, so 5 never reached the paywall)
 /* PAYWALL 2026-09-30 (launch plan 4B; Roham: "five free scans and then paid"). StoreKit 2
    through the app's addifyStore handler (EngineWebView.swift). Prices always come from
    StoreKit, never from this page. Only an iOS build that ships the handler turns this on,
@@ -7148,6 +7206,7 @@ function planNote(on){var e=document.getElementById('err'), n=document.getElemen
 function proOn(){PRO=true; PW_BUYING=false; PW_NOTE=''; clearTimeout(PW_BUSYT); pendKeep(null);   // ROUND 3: the purchase it waited for is in
   var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; paintPill(); try{renderProf();}catch(e){}
   if(onbOpen()){if(onbMode==='first'&&onbStep===2) onbGo(3); else onbDots();}   // PAYWALL LIVE 1219: Plus on from the onboarding card: on to Try it
+  lockClear();                                    // EDIT LOCK 1219: a locked card opens in place, held finds take their full answer
   if(PW_AFTER){var l=PW_AFTER; PW_AFTER=''; setTimeout(function(){run(l);},300);}}
 function storeRefresh(){if(!STORE) return Promise.resolve(false);
   return storeCall('status').then(function(r){var was=PRO; PRO=!!(r&&r.pro)||OWN; var first=!STATUS_IN; STATUS_IN=true;
@@ -7231,6 +7290,7 @@ function useScan(u,d){if(!PAYWALL_ON||PRO) return; if(!STATUS_IN){SCAN_PARK.push
   lsSet(scanKey()+'-urls',c.concat(keys));
   try{localStorage.setItem(scanKey(),String(scansUsed()+1));}catch(e){} kcPush(); freeGuardSpent(); paintPill();
   scanNote();                                    // Konnor rule 1: show the count right after each result
+  if(scansUsed()===FREE_SCANS&&lockOn(d,u)) lockKeep(u,d);   // EDIT LOCK 1219: the last free scan stays locked when reopened
   if(scansUsed()>=FREE_SCANS) PW_DUE=true;}      // Konnor: the paywall pops once they are back home
 var PW_DUE=false;
 /* ROUND 4 (item 4): the toast belongs to the scan the user is watching. One that fires after they left it (Back while
@@ -7325,17 +7385,20 @@ function pwIco(d,f){return '<svg viewBox="0 0 24 24" aria-hidden="true" '+(f?'fi
 var PWI={ig:pwIco('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor" stroke="none"/>'),   // the onboarding Try-it's Instagram glyph
   play:pwIco('<path d="M8 5v14l11-7z"/>',1),
   note:pwIco('<path d="M20 4.2v11.1a3.2 3.2 0 1 1-1.8-2.87V7.6l-7.4 1.66v8.05a3.2 3.2 0 1 1-1.8-2.87V6.9c0-.42.29-.78.7-.87l9.2-2.06c.56-.13 1.1.3 1.1.87z"/>',1)};
-/* the proof: the reel (scanned once), the wave, and the exact upload it turned into, "(Mashup)" in the accent */
-function pwProof(){var P=PW_PROOF, t=esc(P.edit).replace(' - ','\u00a0- '), hi=esc(P.hi), at=t.lastIndexOf(hi);   // a dash never starts a line
+/* the proof: the reel (scanned once), the wave, and the exact upload it turned into, "(Mashup)" in the accent. EDIT LOCK
+   1219: given a locked scan's proof (lockProof), the card carries that scan's edit, blurred under the lock line (B3b). */
+function pwProof(L){var P=L||PW_PROOF, t=esc(P.edit).replace(' - ','\u00a0- '), hi=P.hi?esc(P.hi):'', at=hi?t.lastIndexOf(hi):-1;   // a dash never starts a line
   var edit=at>=0?t.slice(0,at)+'<span>'+hi+'</span>'+t.slice(at+hi.length):t;
+  var by=esc(P.by)+(P.by&&P.src?' on ':'')+esc(P.src);
   var bars=[3,5,8,6,10,13,9,15,11,17,13,19,15,20,16,18].map(function(x,i){
     return '<i style="height:'+(x*5)+'%;animation-delay:'+(0.95+i*0.03).toFixed(2)+'s"></i>';}).join('');
-  return '<div class="pwehero" role="img" aria-label="'+esc('A reel, found as its exact upload: '+P.edit+', by '+P.by+' on '+P.src+'.')+'">'+
+  return '<div class="pwehero" role="img" aria-label="'+esc(P.lock?'Your exact edit is ready':'A reel, found as its exact upload: '+P.edit+', by '+P.by+' on '+P.src+'.')+'">'+
     '<div class="pwereel"><span class="pwe-tt">'+PWI.ig+'</span><span class="pwe-play">'+PWI.play+'</span>'+
       '<span class="pwe-cap"><u></u><u></u></span><span class="pwe-snd">'+PWI.note+'<u></u></span><span class="pwe-scan"></span></div>'+
     '<div class="pwe-wave">'+bars+'</div>'+
-    '<div class="pwecard"><span class="pwe-found">'+OBI.check+'Exact version found</span><b class="pwe-edit">'+edit+'</b>'+
-      '<span class="pwe-by">'+esc(P.by)+' on '+esc(P.src)+'</span></div></div>';}
+    '<div class="pwecard'+(P.lock?' pwelock':'')+'"><span class="pwe-found">'+OBI.check+'Exact version found</span><b class="pwe-edit">'+edit+'</b>'+
+      '<span class="pwe-by">'+by+'</span>'+
+      (P.lock?'<span class="pwe-lockln">'+IC.lock+'<span>Your exact edit is ready</span></span>':'')+'</div></div>';}
 /* the plans, the button and the terms; p is the id prefix ('' on E2, 'ob-' on the onboarding card), so the two can
    never share an id. The terms line keeps its space while hidden (.pwelegal[hidden]), so nothing moves when it fills. */
 function pwBuyHTML(p){return '<div class="pwplans" id="'+p+'pwb" role="radiogroup" aria-label="Plans"></div>'+
@@ -7400,7 +7463,9 @@ function pwRestoreBusy(on){pwEls('pwr').forEach(function(a){a.textContent=on?'Re
 /* THE STORE CORE (PAYWALL LIVE 1219): the store logic the half-height sheet had, unchanged, now shared by E2 and the
    onboarding card. o.p: the id prefix; o.S: what keeps the focus while a purchase locks the button; o.alive: an element
    that leaves the page when this paywall is redrawn or replaced (a reopened E2, the onboarding's next step), so a late
-   answer never paints into a screen that is gone; o.onb: the onboarding card (its own buy and paid events too). */
+   answer never paints into a screen that is gone; o.onb: the onboarding card (its quick-double-tap guard); o.tag: the
+   extra buy / paid events beside the paywall's own pw_* ('onb_pw_' for the onboarding card, 'lock_' for E2 opened from
+   a locked card: onb_pw_buy / onb_pw_paid, lock_buy / lock_paid). A purchase unlocks a locked card (lockClear). */
 function pwCore(o){
   var g=function(id){return document.getElementById(o.p+id);};
   var S=o.S, go=g('pwgo'), plans=[], sel=-1;
@@ -7453,9 +7518,9 @@ function pwCore(o){
   var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return;
     // the onboarding card's button sits where "Try it on a reel" was: the second tap of a quick double tap is not a buy
     if(o.onb&&Date.now()-onbTapOK<450) return;
-    var pk=/year/i.test(q.id)?'yearly':/month/i.test(q.id)?'monthly':'other'; onbEv('pw_buy'); onbEv('pw_buy_'+pk); if(o.onb) onbEv('onb_pw_buy'); PW_BUYING=q.id;   // PAYWALL STATS (Roham Wed 16 Dec 2026): which plan was tapped, and whether Apple's sheet ended in a purchase
+    var pk=/year/i.test(q.id)?'yearly':/month/i.test(q.id)?'monthly':'other'; onbEv('pw_buy'); onbEv('pw_buy_'+pk); if(o.tag) onbEv(o.tag+'buy'); PW_BUYING=q.id;   // PAYWALL STATS (Roham Wed 16 Dec 2026): which plan was tapped, and whether Apple's sheet ended in a purchase
     PW_NOTE=''; pwMsg(''); paint();
-    var done=pwDone, hold=pwHold, paid=function(){onbEv('pw_paid_'+pk); if(o.onb) onbEv('onb_pw_paid');};   // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
+    var done=pwDone, hold=pwHold, paid=function(){onbEv('pw_paid_'+pk); if(o.tag) onbEv(o.tag+'paid'); lockClear();};   // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
     storeCall('buy',{id:q.id}).then(function(r){
       var e=(r&&r.error)||'';
       // build 28: the app answers 'busy' while an earlier purchase (say, from before a reload) is still on
@@ -7515,20 +7580,21 @@ function pwCore(o){
    nothing. A browser with no store still gets nothing. PW_PREVIEW keeps that paywall's pw_* events out of the stats
    (onbEv), and stays on until the next real opening, so a preview purchase answering late is never counted either. */
 var PW_PREVIEW=false;
-function openPaywall(force){
+// EDIT LOCK 1219: ctx.lock is a locked scan's answer ("See the exact edit"): E2 shows that scan's edit, blurred, as its proof
+function openPaywall(force,ctx){ctx=ctx||{};
   if(!STORE) return;
   if(force!==true){
     if(PRO) return;                               // ROUND 5C (IAP-R5-1): never to someone who has Plus
     // ROUND 6 (IAP-R6-02): before a real entitlement answer it waits for one, and opens only if that answer is no Plus
-    if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall();});} return;}}
+    if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall(undefined,ctx);});} return;}}
   PW_PREVIEW=(force===true);
-  var ov=document.getElementById('paywall');
+  var ov=document.getElementById('paywall'), L=ctx.lock?lockProof(ctx.lock):null;
   if(!ov){ov=document.createElement('div'); ov.id='paywall'; document.body.appendChild(ov);}
   ov.className='pwe';
   // PAYWALL LIVE 1219 (E2): full screen, the close button, the proof, Roham's question and line, then the plan tiles,
   // the button, Apple's terms and the links. The dialog is still "Addify Plus" to a screen reader.
   ov.innerHTML='<div class="pwes" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
-    '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof()+pwMsgHTML('')+
+    '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof(L)+pwMsgHTML('')+
     '<div class="pwecopy"><h2 id="pwh">'+PW_COPY.full[0]+'</h2><p class="pwesub">'+PW_COPY.full[1]+'</p></div>'+
     '<div class="pwebuy">'+pwBuyHTML('')+'</div></div>';
   ov.hidden=false; onbEv('pw_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
@@ -7543,7 +7609,91 @@ function openPaywall(force){
     S.style.transform=dy?'translateY('+dy+'px)':'';},{passive:true});
   S.addEventListener('touchend',function(){if(y0===null) return; y0=null; S.style.transition='transform .2s ease';
     S.style.transform=''; if(dy>90) closePaywall();});
-  pwCore({p:'', S:S, alive:S, onb:false});}
+  pwCore({p:'', S:S, alive:S, onb:false, tag:L?'lock_':''});}
+/* EDIT LOCK 1219 (Roham, Sat 19 Dec 2026, "yes" to idea 2; mockups ?pwmock=B3a / ?pwmock=B3b on paywall-mock-1218, 3a8acfb).
+   THE SCAN THAT USES THE LAST FREE SCAN shows its card as usual (song, artist, the "Matched, exact version" chip, the
+   cover, the Open in tiles) but holds back what Plus is for: the exact upload row (its edit chip, the closest-version
+   rows, the upload's own preview) blurs under "Your exact edit is ready" and one button, "See the exact edit", which
+   opens E2 with this scan's edit on the proof card, blurred under the same line. Scans before it stay fully open.
+   - Which scan: decided when it starts (lockDue): Plus not on, a real entitlement answer in, the clip not counted yet,
+     and exactly one free scan left; a free replay (cached, this phone's copy, a reopened find, the demo) is not it.
+     When it counts (useScan) its keys are kept (addify-lock), so reopening it later is locked too.
+   - Never: Plus, owners (owner mode is Plus), a browser or build with no store, an answer with no upload to hold back
+     (a song-only card stays open), a miss (it never counts).
+   - Nothing gets around it: the SoundCloud and YouTube tiles search the song, the cover links the song, the share sheet,
+     Send to a friend and the app's "Match found" banner carry the song only, Finds stores the song only (the full find
+     waits in addify-lock), and the right / X vote waits.
+   - On a purchase (pw_paid_*) or Plus turning on (proOn), lockClear unlocks the card in place, no rescan, and every
+     held find in Finds takes its full answer.
+   - Stats: lock_shown (once per locked card), lock_tap (See the exact edit), and on a purchase from that paywall the
+     paywall's own pw_* plus lock_buy / lock_paid. */
+var LOCK_RUN='', LOCK_KEY='addify-lock', LOCK_SEEN='';
+function lockAll(){var o=lsGet(LOCK_KEY,'{}')||{}; if(!Array.isArray(o.keys)) o.keys=[]; if(!o.finds||typeof o.finds!=='object') o.finds={}; return o;}
+function lockHasKeys(u,d){var s=lockAll().keys; if(!s.length) return false;
+  return scanKeys(u,d).some(function(k){return s.indexOf(k)>=0;});}
+function lockKeep(u,d){var o=lockAll(); scanKeys(u,d).forEach(function(k){if(o.keys.indexOf(k)<0) o.keys.push(k);});
+  o.keys=o.keys.slice(-200); lsSet(LOCK_KEY,o);}
+// something to hold back: an upload on top, or any version row
+function lockHide(d){return !!(d&&((d.exact&&d.exact.url)||(d.candidates||[]).some(function(c){return c&&c.url;})));}
+function lockDue(u){return PAYWALL_ON&&STATUS_IN&&!PRO&&scansUsed()===FREE_SCANS-1&&(!u||!scanCounted(u));}
+// this card is the locked scan (or a reopen of it): it may still be hunting, so whether there is anything to hide waits
+function lockCand(d,u){if(!PAYWALL_ON||PRO||!d||d.demo||!d.base_song) return false; u=u==null?curURL:u;
+  var live=!!LOCK_RUN&&!d.cached&&!d.dev_hit&&(LOCK_RUN==='listen'?!!d.listen:(!!u&&normClip(LOCK_RUN)===normClip(u)));
+  return live||(!!u&&lockHasKeys(u,d));}
+function lockOn(d,u){return lockCand(d,u)&&lockHide(d);}
+// the song alone: what every way out of a locked card carries
+function lockData(d){return {base_song:d.base_song,base_artist:d.base_artist,shazam:d.shazam,result:d.result,
+  links:(d.links||[]).filter(function(l){return l&&!(l.exact&&(l.kind==='youtube'||l.kind==='soundcloud'));})};}   // store links only
+// the platform's search for the song (an Open in tile on a locked card), never a title that names the edit
+function lockSearch(kind,d){var q=encodeURIComponent(((d.base_artist||'')+' '+(d.base_song||'')).trim());
+  return kind==='soundcloud'?'https://soundcloud.com/search?q='+q:kind==='youtube'?'https://www.youtube.com/results?search_query='+q:
+    kind==='spotify'?'https://open.spotify.com/search/'+q:kind==='apple'?'https://music.apple.com/search?term='+q:
+    kind==='deezer'?'https://www.deezer.com/search/'+q:'';}
+// a find saved from a locked card: the song only, the full find held back until Plus (lockClear)
+function lockItem(item,d){var o=lockAll(); o.finds[item.song+'\n'+item.artist]=item; lsSet(LOCK_KEY,o);
+  return Object.assign({},item,{title:d.base_song,by:d.base_artist||'',edit:'',url:songURL(lockData(d)),pv:'',speed:'',note:'',lk:1});}
+function lockClear(){var o=lockAll(), had=!!LOCK_RUN||o.keys.length||Object.keys(o.finds).length; LOCK_RUN=''; LOCK_SEEN='';
+  if(!had) return; try{localStorage.removeItem(LOCK_KEY);}catch(e){}
+  var a=loadCrate(), ch=false;
+  a.forEach(function(x,i){var f=o.finds[x.song+'\n'+x.artist];
+    if(f){a[i]=Object.assign({},f,{ts:x.ts}); ch=true;} else if(x.lk){delete x.lk; ch=true;}});
+  if(ch) storeCrate(a);
+  // the card on screen unlocks where it is (no rescan, no entrance played again)
+  if(result.classList.contains('pwlock')&&lastResult){VC_REFRESH=true; try{renderResult(lastResult);}finally{VC_REFRESH=false;}}
+  result.classList.remove('pwlock','pwhunt');}
+/* the locked card: the shelf's heading stays, its first list (the upload on top) blurs under the lock, the rest of the
+   shelf (more versions, the closest-version card, the right-version question, a player) waits */
+function lockCard(d){var sh=result.querySelector('.pwshelf'); if(!sh) return;
+  var list=null, head=false;
+  [].slice.call(sh.children).forEach(function(c){
+    if(!head&&!list&&c.classList.contains('sect')){head=true; return;}
+    if(!list&&c.classList.contains('list')){list=c; return;}
+    c.hidden=true; lockStrip(c);});
+  [].forEach.call(result.querySelectorAll('.hero .badge:not(.xchip)'),function(x){x.setAttribute('aria-hidden','true');});
+  // the song's own player band (the cover's button plays the song here, never the upload) stays with the cover
+  var ipl=sh.querySelector('#ipl'), hero=result.querySelector('.hero');
+  if(ipl&&hero&&result.querySelector('.hero .artplay.inline')){ipl.hidden=true; hero.insertAdjacentElement('afterend',ipl);}
+  else if(ipl) ipl.remove();
+  if(!list) return;
+  list.classList.add('pwlist');
+  [].slice.call(list.children).forEach(function(c,i){c.setAttribute('inert',''); c.setAttribute('aria-hidden','true'); if(i) c.hidden=true; lockStrip(c);});
+  var lk=document.createElement('div'); lk.className='pwlk';
+  lk.innerHTML='<p class="lkh">'+IC.lock+'<span>Your exact edit is ready</span></p>'+
+    '<button class="obcta" id="pwlkgo" type="button">See the exact edit</button>';
+  list.appendChild(lk);
+  document.getElementById('pwlkgo').onclick=function(){onbEv('lock_tap'); openPaywall(undefined,{lock:d});};
+  var key=(d.listen?'listen':normClip(curURL))+'|'+(d.base_song||'');
+  if(LOCK_SEEN!==key){LOCK_SEEN=key; onbEv('lock_shown');}}
+// what the cover may play on a locked card: the song's official preview (no store or upload links, no version card)
+function lockPlay(d){return Object.assign({},d,{links:[],version_card:null});}
+// no way out of what the lock holds back: its links, play buttons and players are taken off (a purchase redraws the card)
+function lockStrip(c){[c].concat([].slice.call(c.querySelectorAll('[href],[data-play],[data-src],[data-url],[data-ytid],iframe'))).forEach(function(a){
+  if(a.tagName==='IFRAME'){a.remove(); return;}
+  ['href','target','data-play','data-src','data-url','data-ytid'].forEach(function(k){a.removeAttribute(k);});});}
+/* E2's proof for a locked scan: this scan's edit on the card, its title and uploader blurred under the lock line */
+function lockProof(d){var x=d.exact||(d.candidates||[]).filter(function(c){return c&&c.url;})[0]||{}, nm=cardName(d);
+  var src=String(x.source||'').toLowerCase(), srcName=src==='youtube'?'YouTube':src==='soundcloud'?'SoundCloud':'';
+  return {edit:x.title||nm.title||d.base_song||'', by:x.uploader||'', src:srcName, lock:true};}
 if(STORE){setTimeout(storeRefresh,0); setTimeout(proCapNow,PRO_CAP); pendRestore();}   // ROUND 6 (IAP-R6-01): PRO_CAP caps the wait
 function speedLabel(x){return (x.speed&&x.speed!=='as posted')?x.speed:(x.edit||x.note||'original');}   // APPLYALL (finding 20); REVIEWER RUNS 2: a crowned remix says so
 function ago(ts){if(!ts) return ''; var m=(Date.now()-ts)/6e4;
@@ -8581,9 +8731,9 @@ function ownerOn(){
   try{localStorage.setItem(scanKey(),'0'); localStorage.removeItem(scanKey()+'-urls'); localStorage.removeItem('addify-free-spent');
     localStorage.removeItem('addify-free-checked');}catch(e){}
   OWN=true; PRO=true; try{localStorage.setItem('addify-own','1');}catch(e){}
-  PW_DUE=false; try{kcPush();}catch(e){} try{paintPill();}catch(e){}
+  PW_DUE=false; try{kcPush();}catch(e){} try{paintPill();}catch(e){} try{lockClear();}catch(e){}   // EDIT LOCK 1219: owner mode is Plus
   fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
-    .then(function(f){if(f) ONB_NEW=f.tryit===true; onbReplayAll();});}
+    .then(function(f){if(f){ONB_NEW=f.tryit===true; if(f.free_scans!=null) freeScansSet(f.free_scans);} onbReplayAll();});}
 function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); return;} if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:raw,opt:opt,arr:'arrived' in opt?opt.arrived:shareArrival()}; return;}
   // ROUND 6C (SHARE-R6-01): a link that arrives while Listen records (a share, EngineBridge's run) ends the recording
   // first: the mic is released and nothing is sent, so the recording never replaces the link's card or spends a scan
@@ -8612,6 +8762,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
       return;}
     if(!devHas(_vk)){pwBox(); sheetsOff(true); PW_AFTER=raw||''; openPaywall(); return;}}   // ROUND 5B: the paywall alone, in front
   SCAN_FREE=reopen||let6||demo;
+  LOCK_RUN=(!SCAN_FREE&&p.host&&lockDue(p.url))?p.url:'';   // EDIT LOCK 1219: this scan uses the last free scan
   onbNoteRun(arrived);                             // ONBOARDING v4: a share-sheet arrival marks onboarding done
   sheetsOff();                                     // ROUND 5B: the scan (or its message) is never behind a sheet
   HUNT_ON=false;                                   // TRACKER 2026-09-29: a new scan starts clean
@@ -9002,6 +9153,8 @@ function postBridge(d){if(d&&d.demo) return;   // ONBOARDING 1214: no "Match fou
     // REVIEWER RUNS 2 (LAWYER-02): `exact` only when the card itself crowns that upload. A source recording
     // (crown_is_source) or a crown the engine does not call the closest version is never sent as the exact one.
     var _cr=!!(_mvb&&d.exact&&!(d.closest&&d.closest.kind&&d.closest.kind!=='crown'));
+    // EDIT LOCK 1219: a locked card's banner names the song only: no upload, no uploader, no edit's speed
+    if(lockOn(d)){if(_wk) _wk.postMessage({type:'result',song:d.base_song||'',artist:d.base_artist||'',speed:'',exact:null}); return;}
     // ROUND 3 (NATIVE-2): exact.label is the card's own heading in short form, so the toast never says "Closest
     // version" over "The exact version playing"
     if(_wk) _wk.postMessage({type:'result',song:(_mvb?_mvb.title:d.base_song)||'',
@@ -9039,7 +9192,8 @@ function finish(d,held){stopClock(); busy=false; clearTimeout(phaseT);
   var hl=document.getElementById('listening'); hl.classList.add('ok');
   hl.innerHTML='Match found '+IC.tick;
   var _mvs=mainVersion(d);
-  say(esc(_mvs?_mvs.title:d.base_song)+' &middot; '+esc(d.speed&&d.speed!=='as posted'?d.speed:(speedNote(d)||'original')));   // APPLYALL (finding 20)
+  if(lockOn(d)) say(esc(d.base_song));              // EDIT LOCK 1219: the song only, never the held-back edit
+  else say(esc(_mvs?_mvs.title:d.base_song)+' &middot; '+esc(d.speed&&d.speed!=='as posted'?d.speed:(speedNote(d)||'original')));   // APPLYALL (finding 20)
   tipsOff(); paintTl(0);
   // setState BEFORE hideChip, or the card blinks out a frame early on the screen it is
   // still sitting on.
@@ -9676,6 +9830,7 @@ function listenCall(blob,tok){var n=0, t0=Date.now(), last=null, cut=false, stop
 function sendListen(blob){
   HUNT_ON=false;                                   // TRACKER 2026-09-29: a mic scan never shows the tracker
   SCAN_FREE=PRO_LET&&outOfScans();                 // ROUND 6 (IAP-R6-01): let through with no answer by PRO_CAP: uncounted
+  LOCK_RUN=(!SCAN_FREE&&lockDue(''))?'listen':'';  // EDIT LOCK 1219: a Listen that uses the last free scan
   KIT_AM=[];                                       // SHAZAMKIT ATTRIBUTION: no Apple Music link from the last scan
   // APPLYALL 2026-09-29 (review finding 15): listen mode ends any running link scan first, so
   // the old /base answer or hunt budget cannot draw over the listen result
@@ -9833,6 +9988,7 @@ var ONB_NEW=false, ONB_NEW_NEXT=null, ONB_FLAGS=null;
 function onbFlagsLoad(){var done; ONB_FLAGS=new Promise(function(r){done=r;});
   try{fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
   .then(function(j){var v=!!(j&&j.tryit===true);
+    if(j&&j.free_scans!=null) freeScansSet(j.free_scans);   // FREE SCANS 1219: the server's number
     if(onbOpen()&&onbMode==='first'&&onbStep>0){ONB_NEW_NEXT=v; done(); return;}
     var was=ONB_NEW; ONB_NEW=v; done(); if(was!==ONB_NEW) onbFlagsPainted();})
   .catch(function(){done();});}catch(e){done();}
@@ -9882,7 +10038,7 @@ function onbShareRows(list,hl){return list.map(function(r,i){
   var ic=r[1]==='ad'?onbLogo():OBI[r[1]], c=r[1]==='ad'?' ad':(r[1]==='iplus'||r[1]==='icheck')?' ios':'';
   return '<div class="obstep'+(hl&&i===0?' hl':'')+'"><span class="sn">'+(i+1)+'</span><span class="sx">'+r[0]+'</span>'+
     '<span class="si2'+c+'">'+ic+'</span></div>';}).join('');}
-function onbEv(e){if(PW_PREVIEW&&/^(pw_|onb_pw_)/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the paywall is not a paywall stat (PAYWALL LIVE 1219: the onboarding card's onb_pw_* too)
+function onbEv(e){if(PW_PREVIEW&&/^(pw_|onb_pw_|lock_)/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the paywall is not a paywall stat (PAYWALL LIVE 1219: the onboarding card's onb_pw_* too)
   try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
 /* WAVE 3 2026-12-13 (Roham): which platform people open a result in. The result card's Open in tiles and the hero's
    Apple Music line carry data-ev="open_<sc|yt|spotify|apple|other>"; a tap sends that step name to /ev, the same
@@ -10021,7 +10177,7 @@ function paintOnb(){
     if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; if(onbMode==='first') onbSet('addify-onb-tab',t); paintOnb();};});
   if(onbMode==='first'){var _se=['onb_s1','onb_s2','onb_pw_open'][onbStep]; if(_se&&_se!==onbEvLast) onbEv(_se); onbEvLast=_se||'';} else onbEvLast='';   // step 3 (Try it) is counted by its tap, onb_try
   // PAYWALL LIVE 1219: the paywall step runs on the same store core as E2, with its own ids ('ob-') and events
-  if(cls==='obpw') pwCore({p:'ob-', S:_oc||b, alive:document.getElementById('ob-pwb'), onb:true});
+  if(cls==='obpw') pwCore({p:'ob-', S:_oc||b, alive:document.getElementById('ob-pwb'), onb:true, tag:'onb_pw_'});
   if(!pin&&onbStep===1&&cls!=='obv6') onbLitRun(); else onbLitStop();
 }
 /* PIN PROMPT (v5): once, after the first scan that found a song, when the person is back on Home. */

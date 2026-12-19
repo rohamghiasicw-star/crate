@@ -47,6 +47,18 @@ class ShareLink(unittest.TestCase):
                      "/get?src=share", "Get Addify &middot; 3 free scans", 'property="og:title"'):
             self.assertIn(want, p)
 
+    def test_cta_follows_free_scans(self):
+        # FREE SCANS 1219: the friend's page offers what CRATE_FREE_SCANS gives (onbflags), 4 as decided
+        import onbflags
+        try:
+            onbflags.reload({"CRATE_FREE_SCANS": "4"})
+            r = SL.create({"title": "Geeked", "by": "West Coast 4 Life", "kind": "song", "link": SC})
+            p = SL.page(SL.get(r["id"]))
+            self.assertIn("Get Addify &middot; 4 free scans", p)
+            self.assertNotIn("3 free scans", p)
+        finally:
+            onbflags.reload({})
+
 
 if __name__ == "__main__":
     unittest.main()

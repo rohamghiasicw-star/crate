@@ -404,7 +404,8 @@ async def main():
         names = ["onb_pw_open", "onb_pw_not_now", "onb_pw_buy", "onb_pw_paid", "pw_buy", "pw_buy_yearly", "pw_buy_monthly",
                  "pw_paid_yearly", "pw_paid_monthly", "pw_cancel_yearly", "pw_cancel_monthly", "pw_fail_yearly", "pw_fail_monthly", "pw_open", "pw_close"]
         check("S7", "Every paywall event name is 24 characters or fewer, and each new one is in the page",
-              all(len(n) <= 24 for n in names) and all(("'" + n + "'") in HTML for n in ("onb_pw_not_now", "onb_pw_buy", "onb_pw_paid")) and "'onb_pw_open'" in HTML,
+              all(len(n) <= 24 for n in names) and all(("'" + n + "'") in HTML for n in ("onb_pw_not_now", "onb_pw_open")) and
+              "tag:'onb_pw_'" in HTML and "onbEv(o.tag+'buy')" in HTML and "onbEv(o.tag+'paid')" in HTML,   # onb_pw_buy / onb_pw_paid
               [n for n in names if len(n) > 24])
         check("C5", "The mock code is not in the page (no ?pwmock= reader, no PWMOCK stand-in, no #pwvcss sheet)",
               "PWMOCK" not in HTML and "pwvcss" not in HTML and "[?&]pwmock=" not in HTML and "pwEdge(" not in HTML, "mock code found")
