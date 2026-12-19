@@ -9818,6 +9818,15 @@ def heard_rank_pick(ranked, key, lead=None, eps=None):
     return h, dict(info, why="moved")
 
 
+def _heard_clip_id(audio):
+    """A short id of the clip's temp audio path (log joins only: heard_stt to heard_rows)."""
+    try:
+        import hashlib
+        return hashlib.md5(str(audio).encode("utf-8")).hexdigest()[:8]
+    except Exception:
+        return None
+
+
 def heard_stt_start(audio):
     """CRATE_HEARD_STT: start this clip's whisper run now (server._phase1, the audio just fetched),
     on its own thread at nice HEARD_STT_NICE, so the heard lane, the target lane and the lyric lane
@@ -9832,7 +9841,7 @@ def heard_stt_start(audio):
         def run():
             segs = whisper_segs(audio, 30, timeout=HEARD_STT_RUN_S, nice=HEARD_STT_NICE)
             tlog("heard_stt", time.time() - t0, ok=segs is not None, n=len(segs or []),
-                 nice=HEARD_STT_NICE, greedy=bool(HEARD_STT_GREEDY))
+                 nice=HEARD_STT_NICE, greedy=bool(HEARD_STT_GREEDY), clip=_heard_clip_id(audio))
         threading.Thread(target=run, name="heard-stt", daemon=True).start()
         return True
     except Exception:
@@ -10376,6 +10385,7 @@ class _HeardSearch(object):
         self.base_title = base_title
         self.hb = hb                    # CRATE_HEARD_STT: the hunt budget the long wait is cut to
         self.stt_src = None             # CRATE_HEARD_STT: the memo's state when the lane asked
+        self.clip_id = _heard_clip_id(clip_audio)
         self.lock = threading.Lock()
         self.futs = []                  # [(query, tier, tag, future)]
         self.plan = None
@@ -10528,6 +10538,7 @@ class _HeardSearch(object):
                     pair=self.pair_title, pair_why=self.pair_why, speaker=self.speaker,
                     speaker_why=self.speaker_why, err=self.err, searched_at=self.searched_at,
                     planned=self.done.is_set(), speaker_read=self.spk_done.is_set(),
+                    song=(self.base_title or "")[:40], clip=self.clip_id,
                     **({"stt_src": self.stt_src} if HEARD_STT else {}))
 
     def launch_late(self, lane, pool, skip, clip_secs, deadline):
