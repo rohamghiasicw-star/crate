@@ -14020,6 +14020,12 @@ class H(BaseHTTPRequestHandler):
                     _hb["yt_cookies"] = E.yt_cookie_health()
                 except Exception as _e:
                     _hb["yt_cookies"] = {"state": "error", "err": type(_e).__name__}
+            # CRATE_YTDLP_WORKER (ytworker-1218): the download worker pools, only with the flag on
+            if getattr(E, "YTDLP_WORKER", False):
+                try:
+                    _hb["ytw"] = E.ytw_health()
+                except Exception as _e:
+                    _hb["ytw"] = {"state": "error", "err": type(_e).__name__}
             # APPLYALL 2026-09-29: THIS caller's tier and scans left, only with the limiter on.
             # Installed builds decode only {ok, service, build}, so an extra key is safe.
             if RL.MODE != "off":

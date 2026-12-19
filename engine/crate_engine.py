@@ -894,6 +894,163 @@ YT_HEAD_NOKF = _speed_flag("CRATE_YT_HEAD_NOKF", False)
 def _head_kf():
     """The cut flag a "*0-N" head download passes to yt-dlp ([] under CRATE_YT_HEAD_NOKF)."""
     return [] if YT_HEAD_NOKF else ["--force-keyframes-at-cuts"]
+
+
+# CRATE_YTDLP_WORKER (ytworker-1218, default off). Every yt-dlp download was a fresh interpreter: on the
+# 4 vCPU box a SoundCloud head through the subprocess costs ~2.9-3.2 CPU-s, the same download in a warm
+# process ~1.2-1.4, and ~0.64-0.71 with CRATE_YT_HEAD_NOKF too (cpu-profile-2026-12-18.md, 3 burners,
+# 1-6 at once). The YouTube cookie route is capped at 3 at once (CRATE_YT_CK_CONC) because more starve
+# the box and time out. On: the cookie route (_dl_yt_ckf_go) and dl_clip's SoundCloud yt-dlp fallback
+# hand the SAME argv to a pool of persistent workers (ytdl_pool.py / ytdl_worker.py: yt_dlp imported
+# once, the CLI's own parse_options, a fresh YoutubeDL per request, the PO token memory cache cleared
+# before each one). What does not change: the cookie caps (per scan, per hour, CONC and its wait), the
+# private per-account cookie copy, the 15 s timeouts, the hunt cap's kill (the worker joins abort.procs,
+# so abandon() SIGKILLs its process group like a subprocess) and the SoundCloud direct read. A request
+# past the hunt's deadline is stopped too. A stopped, hung, crashed or over-memory worker is killed and
+# replaced. Any worker error (none could start, a crash mid-request, a broken pipe) runs today's
+# subprocess, with one tlog `ytw` row (route=subprocess, why). So does a request that finds every worker
+# busy (why=busy, at once: it never queues behind another download); a request only waits, up to
+# CRATE_YTDLP_WORKER_WAIT, for a worker that is being started. Lane threads (nice 15 on Linux) get their
+# own pool (CRATE_YTDLP_WORKER_LANE_N, 6: the recall lane starts all its rows at once) started at nice 15
+# when a scan starts, so a lane download keeps its low priority. Test box replay RB1 (v1: a lane pool of 3,
+# started cold by the first lane row, 1 s wait when busy): 13 of the 35 lane downloads that reached yt-dlp
+# waited 1.0 s and then ran as subprocesses anyway.
+# tlog `ytw`: route worker|subprocess, kind sc|ytck, wall, cpu (the worker's own CPU-s for the request,
+# children included), ok, why. The cookie route's `yt_ck` row also carries `route`.
+YTDLP_WORKER = _speed_flag("CRATE_YTDLP_WORKER", False)
+YTW_N = _ytckf_int("CRATE_YTDLP_WORKER_N", 8, 16) or 8
+YTW_LANE_N = _ytckf_int("CRATE_YTDLP_WORKER_LANE_N", 6, 12) or 6
+try:
+    YTW_WAIT = max(0.0, min(10.0, float(os.environ.get("CRATE_YTDLP_WORKER_WAIT") or 1.0)))
+except ValueError:
+    YTW_WAIT = 1.0
+try:                                    # a running request is killed past this RSS (Linux)
+    YTW_RSS_HARD_MB = max(100.0, float(os.environ.get("CRATE_YTDLP_WORKER_RSS_HARD_MB") or 600))
+except ValueError:
+    YTW_RSS_HARD_MB = 600.0
+_YTW_POOLS = {}
+_YTW_LOCK = threading.Lock()
+_YTW_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ytdl_worker.py")
+
+
+def _ytw_split(args):
+    """(interpreter, argv after the runner) for a yt-dlp runner command, or None (no worker)."""
+    try:
+        a = list(args)
+        if len(a) >= 3 and a[1:3] == ["-m", "yt_dlp"]:
+            return a[0], a[3:]                       # YTDLP_SC / _MOD_YTDLP
+        if a and a[0] == _BREW_YTDLP:
+            py = _brew_python()                      # YTDLP_YT: the script's own interpreter
+            return (py, a[1:]) if py else None
+    except Exception:
+        pass
+    return None
+
+
+def _ytw_nice():
+    """How much lower than the process this thread runs (a lane job: nice 15 on Linux), so its
+    downloads go to a pool started at that niceness, as its subprocesses would inherit it."""
+    if not sys.platform.startswith("linux"):
+        return 0
+    n = int(getattr(_LANE_TL, "nice", 0) or 0)       # CRATE_LANE_NICE_CHILD
+    try:
+        n = max(n, os.getpriority(os.PRIO_PROCESS, threading.get_native_id())
+                - os.getpriority(os.PRIO_PROCESS, os.getpid()))
+    except Exception:
+        pass
+    return max(0, min(19, n))
+
+
+def _ytw_pool(py, nice=0):
+    import ytdl_pool as _yp
+    key = (os.path.dirname(os.path.abspath(py)), os.path.realpath(py), nice)
+    with _YTW_LOCK:
+        pool = _YTW_POOLS.get(key)
+        if pool is None:
+            cmd = [py, _YTW_SCRIPT]
+            if nice > 0:
+                # an ABSOLUTE niceness the worker lowers itself to at start: its spawn thread may
+                # already run niced (a lane thread starts it), so a relative `nice -n` would stack
+                try:
+                    base = os.getpriority(os.PRIO_PROCESS, os.getpid())
+                except Exception:
+                    base = 0
+                cmd += ["--nice", str(min(19, base + nice))]
+            tag = "%s%s" % (os.path.basename(py), "+%d" % nice if nice else "")
+
+            def _log(event, **kw):
+                tlog("ytw_" + event, kw.pop("secs", 0.0), pool=tag, **kw)
+            pool = _yp.YtdlPool(cmd, size=(YTW_LANE_N if nice > 0 else YTW_N), wait=YTW_WAIT,
+                                rss_mb=YTW_RSS_HARD_MB, log=_log, name="ytw")
+            _YTW_POOLS[key] = pool
+    return pool
+
+
+def ytw_warm(youtube=False):
+    """Start the worker pools a scan is about to use (no-op with CRATE_YTDLP_WORKER off)."""
+    if not YTDLP_WORKER:
+        return
+    try:
+        _ytw_pool(sys.executable).warm()                       # SoundCloud: the module's python
+        if sys.platform.startswith("linux") and RECALL_NICE > 0:
+            _ytw_pool(sys.executable, RECALL_NICE).warm()      # the lanes' own (niced) pool
+        if youtube and _HAVE_BREW_YTDLP:
+            _py = _brew_python()
+            if _py:
+                _ytw_pool(_py).warm()
+    except Exception as e:                    # never let the pool stop a scan
+        tlog("ytw_warm", 0.0, error=type(e).__name__)
+
+
+def ytw_health():
+    with _YTW_LOCK:
+        pools = list(_YTW_POOLS.items())
+    return {"%s%s" % (os.path.basename(k[1]), "+%d" % k[2] if k[2] else ""): p.health()
+            for k, p in pools}
+
+
+def _ytw_tally(abort, timed_out, timeout):
+    """The download accounting today's runners keep (_run_ytdlp kind=dl, _HuntBudget.run), for a
+    request a worker ran instead. Lanes count nothing, as their run() does."""
+    if _DL_LOG is None:
+        return
+    if abort is not None and not isinstance(abort, _HuntBudget):
+        return
+    if abort is not None and abort.dead and not timed_out:
+        return                                 # abandoned by the budget: not starvation
+    with _DL_LOCK:
+        _DL_LOG.append((time.time(), timed_out))
+    _t = SCAN_TALLY.get()
+    if _t is not None:
+        _t.download(timed_out)
+    if timed_out:
+        tlog("ytdlp_pgroup_killed", float(timeout or 0), kind="dl")
+
+
+def _ytw_run(args, timeout, abort, kind, url):
+    """One yt-dlp argv through a worker. -> ytdl_pool.Result; Result.fallback = run today's
+    subprocess (the caller writes the one `ytw` fallback row with _ytw_fallback_row)."""
+    import ytdl_pool as _yp
+    sp = _ytw_split(args)
+    if sp is None:
+        return _yp.Result(fallback=True, why="runner")
+    try:
+        pool = _ytw_pool(sp[0], _ytw_nice())
+        dl = getattr(abort, "deadline", None) if abort is not None else None
+        return pool.run(sp[1], timeout, abort=abort, deadline=dl)
+    except Exception as e:                    # the pool itself failed: today's path
+        return _yp.Result(fallback=True, why="pool:%s" % type(e).__name__)
+
+
+def _ytw_row(r, kind, url, ok):
+    tlog("ytw", r.wall, route="worker", kind=kind, ok=bool(ok), cpu=r.cpu, why=r.why, pid=r.pid,
+         jobs=r.jobs, rss_mb=(round(r.rss_kb / 1024.0, 1) if r.rss_kb else None),
+         waited=round(r.waited or 0.0, 2), url=(url or "")[:160])
+
+
+def _ytw_fallback_row(r, kind, url, ok, secs):
+    tlog("ytw", secs, route="subprocess", kind=kind, ok=bool(ok), why=r.why,
+         waited=round(r.waited or 0.0, 2), url=(url or "")[:160])
 # COOKIE DOWNLOADS AT ONCE (reliability 2026-12-09, CRATE_YT_CK_CONC, 0 = no limit = as before).
 # Live tlog 2026-12-06..09 (yt-dlp 2026.12.6), each cookie download by how many ran beside it:
 # 1-4 at once 28 ok / 5 timeout; 5 at once 12 / 13; 6 at once 71 / 253 (+6 abandoned). A
@@ -1229,6 +1386,7 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
             pass
     t0 = time.time()
     ok, timed_out, err, ck, p = False, False, "", None, None
+    route, _wr, _wt = None, None, None        # CRATE_YTDLP_WORKER
     try:
         fd, ck = tempfile.mkstemp(prefix=".ytck-", suffix=".txt", dir=os.path.dirname(dst) or None)
         with open(path, "r", encoding="utf-8", errors="replace") as src:
@@ -1243,7 +1401,20 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
             "--cookies", ck]                   # warnings kept: the "no longer valid" one is a verdict
         if YT_CKF_CLIENTS:
             args += ["--extractor-args", "youtube:player_client=" + YT_CKF_CLIENTS]
-        if abort is not None:
+        if YTDLP_WORKER:
+            # CRATE_YTDLP_WORKER: the same argv (this account's private copy) on a warm worker
+            _wr = _ytw_run(args, YT_CKF_TIMEOUT, abort, "ytck", url)
+            if not _wr.fallback:
+                route = "worker"
+                timed_out = _wr.timed_out or _wr.why == "deadline"
+                err = _wr.err or ""
+                ok = _wr.ok and os.path.exists(dst)
+            else:
+                route = "subprocess"
+                _wt = time.time()
+        if route == "worker":
+            pass
+        elif abort is not None:
             with abort.lock:
                 if not abort.dead:
                     p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -1293,8 +1464,13 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
             acct["verdict"], acct["verdict_sig"] = "refused", sig
         hour = len(acct["hour"])
     multi = len(_ytckf_paths()) > 1
+    if route == "worker":
+        _ytw_row(_wr, "ytck", url, ok)
+    elif route == "subprocess" and _wr is not None:
+        _ytw_fallback_row(_wr, "ytck", url, ok, now - (_wt or t0))
     tlog("yt_ck", now - t0, url=url, ok=ok, kind=kind, scan_n=scan.n, hour_n=hour,
          **dict(({"acct": _ytckf_label(path)} if multi else {}),
+                **({"route": route} if route else {}),
                 **({} if ok else {"err": _ytckf_err(err)})))
     if not ok:
         return None
@@ -12337,8 +12513,9 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
                              "-o", dst.replace(".wav", ".%(ext)s"),
                              "--download-sections", "*0-%d" % seconds] + _head_kf()
     _ck = is_yt and ytck is not None          # YOUTUBE COOKIE FILE: a failure may retry once with it
+    _ytw = YTDLP_WORKER and not is_yt and "soundcloud.com" in url   # CRATE_YTDLP_WORKER
 
-    def _sub(a):
+    def _sub_today(a):
         """One yt-dlp subprocess try -> True when the wav landed (and the hunt still wants it)."""
         if abort is not None:
             return bool(abort.run(a, timeout)) and os.path.exists(dst)
@@ -12349,6 +12526,21 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
         except Exception:
             return False
         return os.path.exists(dst)
+
+    def _sub(a):
+        if not _ytw:
+            return _sub_today(a)
+        # CRATE_YTDLP_WORKER: the same argv on a warm worker; a worker error runs today's subprocess
+        r = _ytw_run(a, timeout, abort, "sc", url)
+        if r.fallback:
+            _t = time.time()
+            ok = _sub_today(a)
+            _ytw_fallback_row(r, "sc", url, ok, time.time() - _t)
+            return ok
+        _ytw_tally(abort, r.timed_out, timeout)
+        ok = r.ok and not (abort is not None and abort.dead) and os.path.exists(dst)
+        _ytw_row(r, "sc", url, ok)
+        return ok
 
     ok = _sub(args + (["--extractor-args", _YT_CLIENTS] if is_yt else []))     # see _YT_CLIENTS
     if (not ok and is_yt and YT_SABR_FALLBACK and not (abort is not None and abort.dead)
@@ -15533,6 +15725,8 @@ async def find_edit(*args, **kwargs):
     _HB_TLS.hb = _hb
     # YOUTUBE COOKIE FILE: a fresh per-scan budget, read by _download_and_score (None = off)
     _YTCKF_TLS.scan = _ytckf_arm()
+    if YTDLP_WORKER:                    # CRATE_YTDLP_WORKER: pools warm while the searches run
+        ytw_warm(youtube=_YTCKF_TLS.scan is not None)
     # CRATE_SEEK_MOFF: armed only by server._phase2 (seek_plan_arm), same thread, same 5 s rule
     _skp, _ska = getattr(_SEEK_TLS, "plan", None), getattr(_SEEK_TLS, "armed_at", None)
     _SEEK_TLS.plan = _SEEK_TLS.armed_at = None
