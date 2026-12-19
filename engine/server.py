@@ -9200,6 +9200,16 @@ def _phase2(ctx, on_cand=None):
                        rejected=[[(w or "")[:70]] + _ev(c) for w, c in list(_rejects.values())[:10]])
             except Exception:
                 pass
+            if getattr(E, "HEARD_LINE", False):
+                try:        # CRATE_HEARD_LINE: did a heard-line (or lone-pair) row take the crown?
+                    E.tlog("heard_crown", 0.0, crowned=bool(top is not None and top.get("heard_lane")),
+                           crown_why=(top or {}).get("recall_why"), crown=((top or {}).get("title") or "")[:60],
+                           crown_url=((top or {}).get("url") or "")[:120],
+                           heard_rows=[[(c.get("title") or "")[:50], c.get("recall_why"), c.get("core"),
+                                        c.get("fp"), c.get("vspeed")]
+                                       for c in (candidates or []) if c.get("heard_lane")][:8])
+                except Exception:
+                    pass
             _gate_rows(candidates, verified, _rejects, _clean_all, measured, base_title,
                        _gate_label, mdir, _reup, res)
             # NULL CONTROL on the survivor. Runs last and only on a core >= CORE_SAME

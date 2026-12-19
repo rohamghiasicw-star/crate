@@ -235,6 +235,12 @@ def scan(clip):
 
 
 def _norm_url(u):
+    # a YouTube upload is its video id: dropping the query string folded every watch?v= URL into one,
+    # so any YouTube crown scored right on a clip whose truth is a YouTube upload (heard-1218)
+    import re
+    m = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/)|youtu\.be/)([A-Za-z0-9_-]{6,})", u or "")
+    if m:
+        return "youtube:" + m.group(1)
     return (u or "").split("?")[0].rstrip("/").lower().replace("://m.", "://").replace("://www.", "://")
 
 

@@ -1401,9 +1401,28 @@
     "why_missed": "naming (tempo-titled copy took the name from 6 as-posted windows) + tilt gate (clip 15 dB thinner)"
    },
    "table": true
+  },
+  {
+   "id": "ig_DhEgmSoIcBx",
+   "url": "https://www.instagram.com/reel/DhEgmSoIcBx/",
+   "vote": "wrong",
+   "voted": "2026-12-18",
+   "live_crown": "we on go (cinematic intro mix) - BIA [edit audio]",
+   "live_crown_url": "https://www.youtube.com/watch?v=nSiY_PCbNlM",
+   "truth": {
+    "known": true,
+    "crown_urls": [
+     "https://www.youtube.com/watch?v=YBFb-CePm14",
+     "https://soundcloud.com/spawn-of-book/you-cannot-reason-with-a-tiger",
+     "https://soundcloud.com/idkthevibesouthere/you-cant-reason-with-a-tiger"
+    ],
+    "how": "Roham, Telegram 18 Dec 2026: You Can Not Reason With a Tiger x WE ON GO (B e z i m e n i), YouTube Same audio on SoundCloud (Mac slide 2026-12-18, heard-1218 gt_slide at 0.97/1.00/1.03): spawn-of-book fp 0.841 core 1.000 at 1.000, reversed fp 0.577 (gap 0.264); idkthevibesouthere fp 0.840 core 1.000 at 1.000, reversed gap 0.212; bulledixt fp 0.630 (not it). The YouTube upload could not be read on the Mac (bot wall) to compare."
+   },
+   "table": true
   }
  ],
  "extra": [
-  "ig_DhBDMZoyB9R: not voted, flagged by the coordinator 2026-12-17"
+  "ig_DhBDMZoyB9R: not voted, flagged by the coordinator 2026-12-17",
+  "ig_DhEgmSoIcBx: Roham's Telegram correction 2026-12-18 (heard-1218), table from the live tlog"
  ]
 }

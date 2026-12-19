@@ -252,5 +252,21 @@
   "known": true,
   "how": "verified: head core 1.000 fp 0.777 speed 1.000 (TXKUMOON own upload); phonkxz copy fp 0.773 speed 1.000",
   "why_missed": "naming: 6 as-posted windows named TXKUMOON \"Moonlight #jerseyclub\" (no Shazam track offset, so POSTED_HOLD could not count them); Ren \"Moonlight (Speed)\" (a sped-up copy heard only at 1.18-1.25) took the name; hunt searched \"Ren Moonlight\" (Ren and Stimpy rows); posted lane found the upload but got no download slot (cap). With the right name the tilt gate refuses it (clip 15 dB thinner)"
+ },
+ "ig:DhEgmSoIcBx": {
+  "crown_urls": [
+   "https://www.youtube.com/watch?v=YBFb-CePm14",
+   "https://soundcloud.com/spawn-of-book/you-cannot-reason-with-a-tiger",
+   "https://soundcloud.com/idkthevibesouthere/you-cant-reason-with-a-tiger"
+  ],
+  "known": true,
+  "how": "Roham, Telegram 18 Dec 2026 (audit 2026-12-18 section 5): \"You Can Not Reason With a Tiger When Your Head Is In It's Mouth\" x WE ON GO - BIA (B e z i m e n i), YouTube Same audio on SoundCloud (Mac slide 2026-12-18, heard-1218 gt_slide at 0.97/1.00/1.03): spawn-of-book fp 0.841 core 1.000 at 1.000, reversed fp 0.577 (gap 0.264); idkthevibesouthere fp 0.840 core 1.000 at 1.000, reversed gap 0.212; bulledixt fp 0.630 (not it). The YouTube upload could not be read on the Mac (bot wall) to compare.",
+  "why_missed": "the heard-line rule searched two single words (cannot, reason) and kept only titles with the song name; live crowned we on go (cinematic intro mix) [edit audio] fp 0.652 core 0.665"
+ },
+ "ig:DfqMB_aRscz": {
+  "crown_urls": [],
+  "known": false,
+  "how": "not confirmed by Roham. Mac slide 2026-12-18 (heard-1218 gt_slide, speeds 0.94-1.06): soundcloud.com/renvisz/you-are-like-me fp 0.853 core 1.000 at 0.972, reversed fp 0.599 (gap 0.254); the voice-titled uploads by jett (Goku x Atlantic), saint, kzuke.lifts and Lucas Oliver Bockmann read fp 0.53-0.59, reversed gap under 0.03 (not this audio)",
+  "why_missed": "renvisz was in live's pool at fp 0.852, 2.8% off the clip's speed; the crown went to ski slopes slowed (Lex Amarni) at 1.0096, fp 0.773"
  }
 }
