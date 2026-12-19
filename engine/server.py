@@ -8445,6 +8445,7 @@ def _phase2(ctx, on_cand=None):
     E.CAND_HOOK = lambda: _prog_probe(key, 96)
     loop = asyncio.new_event_loop()
     edit = None     # APPLYALL 2026-09-29: find_edit's result, so the finally sees its tmp
+    _stl = None     # CRATE_SETTLE_SHADOW: this hunt's recorder (settle.py), None when off
     try:
         exact = None
         candidates = []
@@ -8651,6 +8652,8 @@ def _phase2(ctx, on_cand=None):
                                                 - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)))
             if getattr(E, "SEEK_MOFF", False):
                 E.seek_plan_arm(ctx.get("seek_plan"))      # CRATE_SEEK_MOFF (flag-gated)
+            if getattr(E, "SETTLE_SHADOW", False):
+                E.settle_arm(t0, key)                      # CRATE_SETTLE_SHADOW (shadow only)
             edit = loop.run_until_complete(E.find_edit(
                 src["audio"], src.get("credit_title"), src.get("credit_author"),
                 base_title, base_artist, edit_label, known_dir=mdir,
@@ -8672,6 +8675,8 @@ def _phase2(ctx, on_cand=None):
                                 and not res.get("comment_hints")) else None),
                 similar_edits=True,    # CRATE_DIR_ALIGN: a separate list, never in the pool
                 **({"comment_urls_more": _more_fn} if _more_fn is not None else {})))
+            if getattr(E, "SETTLE_SHADOW", False):
+                _stl = E.settle_take()
             E.tlog("find_edit", time.time() - _t,
                    fast=bool(edit.get("fast_path")), nranked=len(edit.get("ranked") or []))
             _hunt_ev(key, "k", 0)                           # PROGRESS 2026-09-29: deciding
@@ -9023,6 +9028,10 @@ def _phase2(ctx, on_cand=None):
                            else (res.get("reupload") or {}).get("speed_vs_credit"))
             _fp_floor_hits = []            # ROOTFIX B: rows the fp floor refused
             _fa_n = [0]                    # FP_FLOOR_ALIGN rows looked at this scan
+            if _stl is not None:           # CRATE_SETTLE_SHADOW: what the gates read (copies, read only)
+                _stl.gate_ctx(res=dict(res), measured=measured, gate_label=_gate_label, mdir=mdir,
+                              reup=_reup, base_title=base_title, audio=src.get("audio"), corr=_corr,
+                              corr_rows=list(edit.get("corr_rows") or []))
             _clean = []
             for _i, _cand in enumerate(_gate_pool or []):
                 _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
@@ -9214,6 +9223,8 @@ def _phase2(ctx, on_cand=None):
                        rejected=[[(w or "")[:70]] + _ev(c) for w, c in list(_rejects.values())[:10]])
             except Exception:
                 pass
+            if _stl is not None:           # CRATE_SETTLE_SHADOW: the real crown (read only)
+                _stl.crown_final(top, verified, _dead_pre)
             if getattr(E, "HEARD_LINE", False):
                 try:        # CRATE_HEARD_LINE: did a heard-line (or lone-pair) row take the crown?
                     E.tlog("heard_crown", 0.0, crowned=bool(top is not None and top.get("heard_lane")),
@@ -9630,6 +9641,13 @@ def _phase2(ctx, on_cand=None):
         return res
     finally:
         E.CAND_HOOK = _prev_cand_hook
+        if _stl is not None:               # CRATE_SETTLE_SHADOW: decide the probes after the answer
+            try:
+                _stl.finish_async(sys.modules[__name__], E._SETTLE.raw_tlog(E),
+                                  {"hunt_budget": bool((edit or {}).get("hunt_budget")),
+                                   "shadow_hunt": bool(ctx.get("shadow"))})
+            except Exception:
+                pass
         E.hunt_hook_set(None)                               # PROGRESS 2026-09-29
         # COLLECT THE REFERENCE HUNT BEFORE THE TEMP DIR IT WRITES INTO IS REMOVED.
         # This is a RETENTION guard, not tidiness: it downloads audio into src["tmp"],
@@ -14612,6 +14630,14 @@ class H(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+# CRATE_SETTLE_SHADOW: the expensive checks the crown chain makes are recorded (never changed) so the
+# shadow's probes can look them up instead of repeating a download (settle.py). Off: untouched.
+if getattr(E, "SETTLE_SHADOW", False):
+    _time_reversed_null = E._SETTLE.wrap_null(_time_reversed_null)
+    _url_is_dead = E._SETTLE.wrap_dead(_url_is_dead)
+    _floor_align = E._SETTLE.wrap_align(_floor_align)
 
 
 if __name__ == "__main__":
