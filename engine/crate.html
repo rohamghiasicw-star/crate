@@ -7219,10 +7219,19 @@ function pendRestore(){var k=null; try{k=JSON.parse(localStorage.getItem(PEND_KE
 function pwRestoreBusy(on){var a=document.getElementById('pwr'); if(!a) return;
   a.textContent=on?'Restoring...':'Restore purchases';
   if(on) a.setAttribute('aria-disabled','true'); else a.removeAttribute('aria-disabled');}
-function openPaywall(){
-  if(!STORE||PRO) return;                         // ROUND 5C (IAP-R5-1): never to someone who has Plus
-  // ROUND 6 (IAP-R6-02): before a real entitlement answer it waits for one, and opens only if that answer is no Plus
-  if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall();});} return;}
+/* OWNER PAYWALL PREVIEW 1218 (Roham approved, Fri 18 Dec 2026: "Yes show paywall for owner codes"): openPaywall(true),
+   from the owner-only You tab row "Show paywall", opens the real sheet on a phone with Plus or owner mode, plans and all,
+   exactly as a free user sees it. Only force===true does it: the pill and Upgrade pass a click event, setTimeout passes
+   nothing. A browser with no store still gets nothing. PW_PREVIEW keeps that sheet's pw_* events out of the stats
+   (onbEv), and stays on until the next real opening, so a preview purchase answering late is never counted either. */
+var PW_PREVIEW=false;
+function openPaywall(force){
+  if(!STORE) return;
+  if(force!==true){
+    if(PRO) return;                               // ROUND 5C (IAP-R5-1): never to someone who has Plus
+    // ROUND 6 (IAP-R6-02): before a real entitlement answer it waits for one, and opens only if that answer is no Plus
+    if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall();});} return;}}
+  PW_PREVIEW=(force===true);
   var ov=document.getElementById('paywall');
   if(!ov){ov=document.createElement('div'); ov.id='paywall'; ov.className='pw'; document.body.appendChild(ov);}
   var left=Math.max(0,FREE_SCANS-scansUsed());
@@ -7976,6 +7985,7 @@ function renderProf(){
       // ONBOARDING v3 2026-09-30 (Konnor): the way back to the share sheet steps, screen 2 replayed
       '<button class="setrow" id="pfhowto"><span class="st">How to add Addify</span><span class="go2">'+IC.rchev+'</span></button>'+
       (OWN?'<button class="setrow" id="pfonbre"><span class="st">Replay onboarding</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // OWNER ONLY (Roham Wed 16 Dec 2026: Replay onboarding is for the two owners, never everyone): shows only on a phone where the owner code was typed
+      (OWN?'<button class="setrow" id="pfpw"><span class="st">Show paywall</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // OWNER ONLY (Roham Fri 18 Dec 2026): the real paywall, even with Plus or owner mode
       '<div class="setrow"><span class="st">Add every match to Finds</span><button class="sw'+(autoOn()?' on':'')+'" id="pfauto" role="switch" aria-checked="'+autoOn()+'" aria-label="Add every match to Finds"></button></div>'+
       '</div>'+   // APPLYALL 2026-09-29 (build 3): the "Notifications / iOS app" placeholder row is gone
     '<div class="sect">Manage</div><div class="setlist">'+
@@ -8002,6 +8012,7 @@ function renderProf(){
   var _pfexp=document.getElementById('pfexp'); if(_pfexp) _pfexp.onclick=exportFinds;
   var _pfh=document.getElementById('pfhowto'); if(_pfh) _pfh.onclick=function(){openOnb(1,'replay');};   // ONBOARDING v3
   var _pfo=document.getElementById('pfonbre'); if(_pfo) _pfo.onclick=onbReplayAll;   // OWNER PREVIEW 1214
+  var _pfp=document.getElementById('pfpw'); if(_pfp) _pfp.onclick=function(){openPaywall(true);};   // OWNER PAYWALL PREVIEW 1218
   document.getElementById('pfclear').onclick=function(){var had=document.activeElement===this;
     // ROUND 6C (RETURNING-R6-02): the likes and the "Not matched yet" rows go too, so nothing cleared comes back in Finds
     if(confirm('Clear all your finds?')){lsSet('addify-liked',[]); lsSet('addify-unmatched',[]); storeCrate([]); lsSet('addify-scanlog',[]); renderProf();
@@ -9686,7 +9697,8 @@ function onbShareRows(list,hl){return list.map(function(r,i){
   var ic=r[1]==='ad'?onbLogo():OBI[r[1]], c=r[1]==='ad'?' ad':(r[1]==='iplus'||r[1]==='icheck')?' ios':'';
   return '<div class="obstep'+(hl&&i===0?' hl':'')+'"><span class="sn">'+(i+1)+'</span><span class="sx">'+r[0]+'</span>'+
     '<span class="si2'+c+'">'+ic+'</span></div>';}).join('');}
-function onbEv(e){try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
+function onbEv(e){if(PW_PREVIEW&&/^pw_/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the sheet is not a paywall stat
+  try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
 /* WAVE 3 2026-12-13 (Roham): which platform people open a result in. The result card's Open in tiles and the hero's
    Apple Music line carry data-ev="open_<sc|yt|spotify|apple|other>"; a tap sends that step name to /ev, the same
    fire-and-forget ping as onboarding (no install, device or person identifier), and the stats page counts it. */
