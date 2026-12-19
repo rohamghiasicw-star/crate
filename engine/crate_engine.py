@@ -882,6 +882,18 @@ def _ytckf_holds(scan, url):
         return (url in scan.picked and url not in scan.tried
                 and scan.n < getattr(scan, "cap", YT_CKF_PER_SCAN))
 YT_CKF_TIMEOUT = 15.0            # dl_clip's own subprocess ceiling
+# CRATE_YT_HEAD_NOKF (cpu-1218, default off). A head download asks yt-dlp for "*0-<s>" with
+# --force-keyframes-at-cuts, which makes its ffmpeg RE-ENCODE the section before FFmpegExtractAudio decodes
+# it to wav. A section that starts at 0 already starts on a keyframe, so the flag only buys an exact end
+# cut, which verify() never reads past (it decodes 20 s). On: head downloads (dl_clip's yt-dlp fallback
+# and the YouTube cookie route) drop the flag, so yt-dlp copies the stream and decodes it once. Section
+# reads that start later keep it. The wav is the source decoded once, not a re-encoded copy.
+YT_HEAD_NOKF = _speed_flag("CRATE_YT_HEAD_NOKF", False)
+
+
+def _head_kf():
+    """The cut flag a "*0-N" head download passes to yt-dlp ([] under CRATE_YT_HEAD_NOKF)."""
+    return [] if YT_HEAD_NOKF else ["--force-keyframes-at-cuts"]
 # COOKIE DOWNLOADS AT ONCE (reliability 2026-12-09, CRATE_YT_CK_CONC, 0 = no limit = as before).
 # Live tlog 2026-12-06..09 (yt-dlp 2026.12.6), each cookie download by how many ran beside it:
 # 1-4 at once 28 ok / 5 timeout; 5 at once 12 / 13; 6 at once 71 / 253 (+6 abandoned). A
@@ -1227,7 +1239,7 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
         args = [a for a in YTDLP_YT if a != "--no-warnings"] + [
             url, "-f", "bestaudio/best", "-x", "--audio-format", "wav",
             "-o", dst.replace(".wav", ".%(ext)s"),
-            "--download-sections", "*0-%d" % seconds, "--force-keyframes-at-cuts",
+            "--download-sections", "*0-%d" % seconds] + _head_kf() + [
             "--cookies", ck]                   # warnings kept: the "no longer valid" one is a verdict
         if YT_CKF_CLIENTS:
             args += ["--extractor-args", "youtube:player_client=" + YT_CKF_CLIENTS]
@@ -8543,6 +8555,36 @@ RECALL_LANDED_WAIT = float(os.environ.get("CRATE_RECALL_LANDED_WAIT", 2.0))
 # leads every settling row by FP_LEAD still joins the pool (see the ranking pass). 0 = off.
 RECALL_SETTLED_LEAD = _speed_flag("CRATE_RECALL_SETTLED_LEAD", True)
 RECALL_NICE = 15             # how much lower a lane job's CPU priority is (Linux; see _RecallLane)
+# CRATE_LANE_NICE_CHILD (cpu-1218, default off). A lane job lowered its whole THREAD to nice 15, and that
+# thread also runs Python (verify()'s numpy loops, the HLS fetch, JSON) while holding the GIL. On a
+# saturated 4 vCPU box a nice-15 thread can wait a long time for a CPU, and every other Python thread in
+# the server (wave 1, searches, the other scans) waits behind it for the GIL. On: the lane thread stays at
+# the server's priority and only the processes it starts (ffmpeg, fpcalc, yt-dlp) run under `nice -n 15`,
+# so the heavy work still yields to wave 1 but the GIL holder is never parked.
+LANE_NICE_CHILD = _speed_flag("CRATE_LANE_NICE_CHILD", False)
+_LANE_TL = threading.local()        # .nice = the niceness this thread's child processes get (LANE_NICE_CHILD)
+
+
+def _lane_nice_install():
+    """CRATE_LANE_NICE_CHILD: subprocess.Popen prefixes `nice -n N` on a lane thread (list args only)."""
+    if not (LANE_NICE_CHILD and sys.platform.startswith("linux")):
+        return
+    if getattr(subprocess.Popen, "_lane_nice", False):
+        return
+    _Base = subprocess.Popen
+
+    class _LaneNicePopen(_Base):
+        _lane_nice = True
+
+        def __init__(self, args, *a, **kw):
+            n = getattr(_LANE_TL, "nice", 0)
+            if n and isinstance(args, (list, tuple)) and args and str(args[0]) != "nice":
+                args = ["nice", "-n", str(int(n))] + list(args)
+            super().__init__(args, *a, **kw)
+    subprocess.Popen = _LaneNicePopen
+
+
+_lane_nice_install()
 EQ_ALIGN_MIN = 5.0           # eq_aligned needs this much clip and upload side by side
 
 
@@ -9029,6 +9071,13 @@ def _tgt_whisper_model():
 
 
 _STT_MEMO = {}                 # (audio path, mtime, size, secs, model) -> whisper segments (text only)
+# CRATE_STT_THREADS (cpu-1218, default 2 = as before). whisper.cpp's -t. On the 4 vCPU test box one
+# base.en pass over 30 s took 10.4 CPU-s at -t 2 and 8.2 CPU-s at -t 1 with a byte-identical JSON
+# (cpu-profile-2026-12-18.md): the second thread mostly waits on the first. 1 = the cheaper run.
+try:
+    STT_THREADS = max(1, min(4, int(os.environ.get("CRATE_STT_THREADS") or 2)))
+except ValueError:
+    STT_THREADS = 2
 _STT_LOCK = threading.Lock()
 
 
@@ -9069,7 +9118,7 @@ def whisper_segs(audio, secs=30, timeout=None):
         # Linux (the server): lowest-priority CPU, like speed-wt's early lyric thread, so whisper
         # takes only what wave 1 leaves idle (whichever caller runs it first, the memo serves both)
         _nice = ["nice", "-n", "10"] if sys.platform.startswith("linux") else []
-        subprocess.run(_nice + [_TGT_WHISPER_BIN, "-m", model, "-f", wav, "-nt", "-sns", "-np", "-t", "2",
+        subprocess.run(_nice + [_TGT_WHISPER_BIN, "-m", model, "-f", wav, "-nt", "-sns", "-np", "-t", str(STT_THREADS),
                                 "-ojf", "-of", os.path.join(tmp, "stt")], capture_output=True,
                        timeout=timeout or 30)
         with open(os.path.join(tmp, "stt.json"), "rb") as f:
@@ -10486,6 +10535,10 @@ class _RecallLane(object):
         nice value back needs privilege, so the lane's own threads are the only ones touched."""
         if not sys.platform.startswith("linux") or RECALL_NICE <= 0:
             return
+        if LANE_NICE_CHILD:                  # CRATE_LANE_NICE_CHILD: children only, the thread stays
+            _LANE_TL.nice = RECALL_NICE
+            inf["nice"] = "child+%d" % RECALL_NICE
+            return
         try:
             tid = threading.get_native_id()
             cur = os.getpriority(os.PRIO_PROCESS, tid)
@@ -10505,6 +10558,7 @@ class _RecallLane(object):
             inf["err"] = type(e).__name__
             return None
         finally:
+            _LANE_TL.nice = 0
             inf["secs"] = round(time.time() - t0, 2)
             self.info[snap.get("url")] = inf
             if "dl" in inf:                 # one row per download the lane made (calls per scan)
@@ -10697,9 +10751,48 @@ SEARCH_TIMEOUT = 25.0
 _SC_POOL = ThreadPoolExecutor(max_workers=32, thread_name_prefix="sc-search")
 
 
+# CRATE_SC_FAST_TS (cpu-1218, default off). py-spy on the 4 vCPU test box, 3 scans at once: 35% of the
+# server process's busy samples sat in _strptime, all under yt-dlp's SoundcloudBaseIE._extract_info_dict ->
+# unified_timestamp, three dates per search row (created_at, release_date, last_modified). unified_timestamp
+# walks 50 strptime formats and SoundCloud's "2023-05-01T12:34:56Z" only parses at the 35th: 667 us a call
+# there against 7 us for this path. On: that exact shape is converted directly; anything else (fractions,
+# offsets, odd strings, impossible dates, a non-default day_first/tz_offset) still goes to yt-dlp. 20,012
+# strings (random 1970-2033 plus edge cases) gave the same integer both ways. Same rows, same timestamps.
+SC_FAST_TS = _speed_flag("CRATE_SC_FAST_TS", False)
+_SC_FAST_TS_DONE = []
+_ISO_Z_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z\Z")
+
+
+def _sc_fast_ts():
+    """CRATE_SC_FAST_TS: swap yt-dlp's SoundCloud module's unified_timestamp for the direct ISO path."""
+    if not SC_FAST_TS or _SC_FAST_TS_DONE:
+        return
+    _SC_FAST_TS_DONE.append(1)
+    try:
+        import calendar as _cal
+        import datetime as _dtm
+        import yt_dlp.extractor.soundcloud as _ysc
+        _orig = _ysc.unified_timestamp
+
+        def _fast(date_str, day_first=True, tz_offset=0):
+            if isinstance(date_str, str) and day_first and not tz_offset:
+                m = _ISO_Z_RE.match(date_str)
+                if m:
+                    try:
+                        d = _dtm.datetime(*map(int, m.groups()))
+                    except ValueError:
+                        return _orig(date_str, day_first, tz_offset)
+                    return _cal.timegm(d.timetuple())
+            return _orig(date_str, day_first, tz_offset)
+        _ysc.unified_timestamp = _fast
+    except Exception as e:                    # never fatal: yt-dlp's own path stays
+        tlog("sc_fast_ts", 0.0, error=type(e).__name__)
+
+
 def _sc_ydl():
     # fresh per search, like the CLI process it replaces (see yt_search_worker._ydl)
     import yt_dlp
+    _sc_fast_ts()
     return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True,
                              "extract_flat": "in_playlist"})
 
@@ -10860,6 +10953,7 @@ def _sc_json_inproc(target, flat=True, timeout=SEARCH_TIMEOUT):
     reads."""
     def _go():
         import yt_dlp
+        _sc_fast_ts()
         opts = {"quiet": True, "no_warnings": True}
         if flat:
             opts["extract_flat"] = "in_playlist"
@@ -11872,6 +11966,15 @@ except ValueError:
     SC_HLS_BUDGET_S = 12.0
 
 
+# CRATE_SC_HLS_ONEPASS (cpu-1218, default off). The head read above copies yt-dlp's two ffmpeg steps:
+# "-t <s> -f mp4" RE-ENCODES the AAC (decode + AAC encode), then a second ffmpeg decodes that new AAC
+# into the wav. On the 4 vCPU test box that pair is the biggest single child-process cost of a scan
+# (cpu-profile-2026-12-18.md). On: one ffmpeg decodes the fetched segments straight into the wav (the
+# section reader, _sc_hls_section, already reads this way). Same rate and channels; the PCM is the
+# source AAC decoded once instead of a re-encoded copy, so it is NOT sample-identical to yt-dlp's.
+SC_HLS_ONEPASS = _speed_flag("CRATE_SC_HLS_ONEPASS", False)
+
+
 class _ScDrm(RuntimeError):
     """CRATE_SC_DRM_FAST: every transcoding of the upload is encrypted HLS; no route can read it."""
 
@@ -11945,13 +12048,19 @@ def _sc_hls_to_wav(e, dst, seconds, budget, t0):
         with open(raw, "wb") as f:
             for r in parts:
                 f.write(r.content)
-        # yt-dlp's own two steps (its -v): the sectioned download, then FFmpegExtractAudio
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", "%.1f" % float(seconds),
-                        "-i", raw, "-f", "mp4", m4a],
-                       capture_output=True, timeout=left(), check=True)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", m4a, "-vn",
-                        "-movflags", "+faststart", dst],
-                       capture_output=True, timeout=left(), check=True)
+        if SC_HLS_ONEPASS:
+            # CRATE_SC_HLS_ONEPASS: one decode, no AAC re-encode in between
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", "%.1f" % float(seconds),
+                            "-i", raw, "-vn", dst],
+                           capture_output=True, timeout=left(), check=True)
+        else:
+            # yt-dlp's own two steps (its -v): the sectioned download, then FFmpegExtractAudio
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-t", "%.1f" % float(seconds),
+                            "-i", raw, "-f", "mp4", m4a],
+                           capture_output=True, timeout=left(), check=True)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", m4a, "-vn",
+                            "-movflags", "+faststart", dst],
+                           capture_output=True, timeout=left(), check=True)
     finally:
         for f in (raw, m4a):
             try:
@@ -12226,8 +12335,7 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
             _yt_wall_note(_dxe)                  # YT DEAD SKIP counts only the bot wall
     args = ytdlp_for(url) + [url, "-f", "bestaudio/best", "-x", "--audio-format", "wav",
                              "-o", dst.replace(".wav", ".%(ext)s"),
-                             "--download-sections", "*0-%d" % seconds,
-                             "--force-keyframes-at-cuts"]
+                             "--download-sections", "*0-%d" % seconds] + _head_kf()
     _ck = is_yt and ytck is not None          # YOUTUBE COOKIE FILE: a failure may retry once with it
 
     def _sub(a):

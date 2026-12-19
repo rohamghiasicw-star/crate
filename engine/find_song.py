@@ -152,7 +152,22 @@ def scrape_music(url):
     }
 
 
+# CRATE_WAV_DUR (cpu-1218, default off): a plain PCM .wav's length is its frame count over its rate,
+# which is what ffprobe's format=duration reports for one; read it from the header instead of
+# starting ffprobe (0.14 CPU-s a call on the 4 vCPU box, ~90 calls a 12-clip bench). Anything that
+# is not an uncompressed wav, or will not open, still goes to ffprobe.
+WAV_DUR = (os.environ.get("CRATE_WAV_DUR") or "0").strip().lower() not in ("0", "false", "no", "off", "")
+
+
 def duration_of(path):
+    if WAV_DUR and str(path).lower().endswith(".wav"):
+        try:
+            import wave as _wave
+            with _wave.open(path) as w:
+                if w.getcomptype() == "NONE" and w.getframerate() > 0:
+                    return round(w.getnframes() / float(w.getframerate()), 6)
+        except Exception:
+            pass
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                           "-of", "csv=p=0", path], capture_output=True, text=True)
     try:

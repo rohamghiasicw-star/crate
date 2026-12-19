@@ -66,6 +66,36 @@ def _hann(n):
         w.setflags(write=False)
         _HANN[n] = w
     return w
+
+
+# CRATE_VERIFY_BATCH (cpu-1218, default off). verify_samples() built the same 4096/2048 averaged magnitude
+# spectrum four times per candidate (_avg_logspec and _tilt_slope on the raw upload, _avg_logspec and
+# _tilt_db on the speed-matched one), each as ~215 separate rfft calls from a Python loop, all while
+# holding the GIL; the server process sits at about one core on the 4 vCPU box (cpu-profile-2026-12-18.md).
+# On: each array's averaged spectrum is built once, its frames in one batched rfft, and _spectrogram's
+# frames too. Same windows, same per-row transforms, same means: every verify() field is bit-identical
+# (checked on random and real audio, flag off vs on).
+VERIFY_BATCH = (os.environ.get("CRATE_VERIFY_BATCH") or "0").strip().lower() not in ("0", "false", "no", "off", "")
+
+
+def _frames(x, n, hop):
+    """The [i:i+n] frames the averaging loops take (i in range(0, max(1, len(x) - n), hop)), as one
+    2-D view (x already padded to >= n)."""
+    idx = np.arange(0, max(1, len(x) - n), hop)
+    return np.lib.stride_tricks.sliding_window_view(x, n)[idx]
+
+
+def _avg_mag(x):
+    """The averaged magnitude spectrum (n 4096, hop 2048) that _avg_logspec, _tilt_db and _tilt_slope
+    each build, x padded the way they pad it."""
+    n, hop = 4096, 2048
+    if len(x) < n:
+        x = np.pad(x, (0, n - len(x)))
+    if VERIFY_BATCH:
+        return np.mean(np.abs(np.fft.rfft(_frames(x, n, hop) * _hann(n), axis=1)), axis=0)
+    frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
+              for i in range(0, max(1, len(x) - n), hop)]
+    return np.mean(frames, axis=0)
 NBINS = 512
 FMIN = 60.0
 FMAX = 8000.0
@@ -144,18 +174,21 @@ def _resample_by(x, speed):
 
 
 # --------------------------------------------------------- averaged spectrum
-def _avg_logspec(x):
+def _avg_logspec(x, mag=None):
     """Averaged magnitude spectrum on a log-frequency axis, mean/std normalised.
     Byte-compatible with crate_engine._log_spec so speed numbers agree with the
-    engine's pitch_ratio()."""
+    engine's pitch_ratio(). `mag` = _avg_mag(x) already built (CRATE_VERIFY_BATCH)."""
     n, hop = 4096, 2048
-    if len(x) < n:
-        x = np.pad(x, (0, n - len(x)))
-    frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
-              for i in range(0, max(1, len(x) - n), hop)]
-    if not frames:
-        return None
-    mag = np.mean(frames, axis=0)
+    if mag is None and VERIFY_BATCH:
+        mag = _avg_mag(x)
+    if mag is None:
+        if len(x) < n:
+            x = np.pad(x, (0, n - len(x)))
+        frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
+                  for i in range(0, max(1, len(x) - n), hop)]
+        if not frames:
+            return None
+        mag = np.mean(frames, axis=0)
     freqs = np.fft.rfftfreq(n, 1.0 / SR)
     lf = np.logspace(np.log10(FMIN), np.log10(FMAX), NBINS)
     interp = np.interp(lf, freqs, mag)
@@ -192,16 +225,19 @@ def _speed_xcorr(clip_s, cand_s, max_ratio=2.0):
     return speed, conf
 
 
-def _tilt_db(x):
+def _tilt_db(x, mag=None):
     """Spectral tilt = low-band minus high-band mean level, in dB. Higher = more
     bass. Computed on the raw magnitude spectrum (no per-spectrum std rescale) so
     the value is a real dB gap, comparable across the two inputs."""
     n, hop = 4096, 2048
-    if len(x) < n:
-        x = np.pad(x, (0, n - len(x)))
-    frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
-              for i in range(0, max(1, len(x) - n), hop)]
-    mag = np.mean(frames, axis=0)
+    if mag is None and VERIFY_BATCH:
+        mag = _avg_mag(x)
+    if mag is None:
+        if len(x) < n:
+            x = np.pad(x, (0, n - len(x)))
+        frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
+                  for i in range(0, max(1, len(x) - n), hop)]
+        mag = np.mean(frames, axis=0)
     freqs = np.fft.rfftfreq(n, 1.0 / SR)
     db = 20.0 * np.log10(mag + 1e-6)
     low = db[(freqs >= 60) & (freqs <= 250)]
@@ -211,7 +247,7 @@ def _tilt_db(x):
     return float(low.mean() - high.mean())
 
 
-def _tilt_slope(x, f0=80.0, f1=8000.0):
+def _tilt_slope(x, f0=80.0, f1=8000.0, mag=None):
     """Spectral tilt as a SLOPE in dB per decade of frequency. Higher = more bass.
 
     Speed-invariant, which _tilt_db is not. _tilt_db compares two FIXED bands
@@ -233,11 +269,14 @@ def _tilt_slope(x, f0=80.0, f1=8000.0):
     recalibrating all three.
     """
     n, hop = 4096, 2048
-    if len(x) < n:
-        x = np.pad(x, (0, n - len(x)))
-    frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
-              for i in range(0, max(1, len(x) - n), hop)]
-    mag = np.mean(frames, axis=0)
+    if mag is None and VERIFY_BATCH:
+        mag = _avg_mag(x)
+    if mag is None:
+        if len(x) < n:
+            x = np.pad(x, (0, n - len(x)))
+        frames = [np.abs(np.fft.rfft(x[i:i + n] * _hann(n)))
+                  for i in range(0, max(1, len(x) - n), hop)]
+        mag = np.mean(frames, axis=0)
     freqs = np.fft.rfftfreq(n, 1.0 / SR)
     m = (freqs >= f0) & (freqs <= f1)
     if m.sum() < 8:
@@ -288,6 +327,12 @@ def _spectrogram(x, n=2048, hop=1024, nbands=48):
     M = np.empty((nfr, nbands), dtype=np.float32)
     freqs = np.fft.rfftfreq(n, 1.0 / SR)
     lf = np.logspace(np.log10(FMIN), np.log10(FMAX), nbands)
+    if VERIFY_BATCH:                       # one batched rfft over the same frames
+        mags = np.abs(np.fft.rfft(np.lib.stride_tricks.sliding_window_view(x, n)[::hop][:nfr] * win,
+                                  axis=1))
+        for t in range(nfr):
+            M[t] = np.log1p(np.interp(lf, freqs, mags[t]) * 1000.0)
+        return M
     for t in range(nfr):
         seg = x[t * hop:t * hop + n] * win
         mag = np.abs(np.fft.rfft(seg))
@@ -487,7 +532,8 @@ def verify_samples(clip_ctx, xk, out=None):
         return out
 
     clip_s = clip_ctx["s"]
-    cand_s = _avg_logspec(xk)
+    mk = _avg_mag(xk) if VERIFY_BATCH else None      # CRATE_VERIFY_BATCH: built once, read 2x
+    cand_s = _avg_logspec(xk, mag=mk)
     out["spectral"] = _content_xcorr(clip_s, cand_s)
 
     # A. speed (tilt-robust), then B. speed-match the candidate to the clip.
@@ -500,14 +546,16 @@ def verify_samples(clip_ctx, xk, out=None):
         speed = 1.0
     speed = float(min(2.0, max(0.5, speed)))
     xk_sm = _resample_by(xk, speed)
+    msm = (mk if xk_sm is xk else _avg_mag(xk_sm)) if VERIFY_BATCH else None
     # one refinement pass: after matching, the residual freq shift should be ~0.
-    cand_sm_s = _avg_logspec(xk_sm)
+    cand_sm_s = _avg_logspec(xk_sm, mag=msm)
     r2, c2 = _speed_xcorr(clip_s, cand_sm_s)
     if c2 >= 0.10 and abs(np.log10(r2)) > _PER_BIN * 2:
         out["speed_conf"] = round(float(max(sconf, c2)), 3)
         speed = float(min(2.0, max(0.5, speed * r2)))
         xk_sm = _resample_by(xk, speed)
-        cand_sm_s = _avg_logspec(xk_sm)
+        msm = (mk if xk_sm is xk else _avg_mag(xk_sm)) if VERIFY_BATCH else None
+        cand_sm_s = _avg_logspec(xk_sm, mag=msm)
     out["speed"] = round(speed, 4)
 
     # C1. chromaprint overlap on the speed-matched pair (EQ/gain-invariant).
@@ -538,7 +586,7 @@ def verify_samples(clip_ctx, xk, out=None):
 
     # D. spectral-tilt delta on the SPEED-MATCHED bands (bass-boost signature).
     clip_tilt = clip_ctx["tilt"]
-    cand_tilt = _tilt_db(xk_sm)
+    cand_tilt = _tilt_db(xk_sm, mag=msm)
     bass_delta = clip_tilt - cand_tilt
     out["bass_delta"] = round(bass_delta, 2)
     out["clip_tilt"] = round(clip_tilt, 2)
@@ -558,7 +606,7 @@ def verify_samples(clip_ctx, xk, out=None):
     # construction, so speed-matching buys nothing here - and _resample_by's np.interp
     # mangles the high end, which is exactly what a slope is most sensitive to
     # (measured: using xk_sm gave slope_delta -4.8 on a pair whose true delta is -0.22).
-    cand_slope = _tilt_slope(xk)
+    cand_slope = _tilt_slope(xk, mag=mk)
     out["clip_slope"] = round(clip_slope, 3)
     out["cand_slope"] = round(cand_slope, 3)
     out["slope_delta"] = round(clip_slope - cand_slope, 3)
