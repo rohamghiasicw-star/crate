@@ -619,8 +619,13 @@ class Shadow(object):
         th.start()
         return th
 
-    def _pool_at(self, t, hist, lane_t):
+    def _pool_at(self, t, hist, lane_t, url_t=None):
+        """The ranking pass's input as it stood at `t`: each final row's latest copy from at or before
+        `t`. A lane row counts from its job's end. A row whose scores were COPIED onto it from a
+        scored row of the same upload (the fast path's carry into the main search's row) counts from
+        when that row was scored. Anything else no hook saw counts from the start (`unhooked`)."""
         pool, unhooked = [], 0
+        url_t = url_t or {}
         for rid, fcp in self.final:
             h = hist.get(rid)
             if h is not None:
@@ -636,6 +641,10 @@ class Shadow(object):
             u = fcp.get("url")
             if u in lane_t:
                 if lane_t[u] <= t:
+                    pool.append(dict(fcp))
+                continue
+            if u in url_t:
+                if url_t[u] <= t:
                     pool.append(dict(fcp))
                 continue
             unhooked += 1
@@ -690,6 +699,15 @@ class Shadow(object):
         for t, u, _p, ok in self.lanes:
             if ok and u not in lane_t:
                 lane_t[u] = t
+        url_t = {}              # url -> when a hooked row of that upload was first scored
+        for t, c, _cp, _ok in self.events:
+            u = c.get("url")
+            if u and u not in url_t:
+                url_t[u] = t
+        hooked_ids = set(hist)
+        carried = sum(1 for rid, fcp in self.final
+                      if rid not in hooked_ids and fcp.get("url") not in lane_t
+                      and fcp.get("url") in url_t)
         memo = {"eq": self.eq, "dead_pre": self.dead_pre}
         real_url = self.crown[0]
         rows, cpu_total, capped, prev_sig, prev_out = [], 0.0, False, None, None
@@ -707,7 +725,7 @@ class Shadow(object):
             if last:
                 pool, unhooked = [dict(fcp) for _r, fcp in self.final], 0
             else:
-                pool, unhooked = self._pool_at(p["t"], hist, lane_t)
+                pool, unhooked = self._pool_at(p["t"], hist, lane_t, url_t)
             psig = tuple((r.get("url"), _sig(r)) for r in pool)
             reuse = psig == prev_sig and prev_out is not None
             if reuse:
@@ -763,7 +781,10 @@ class Shadow(object):
              decided=len(cpu_each),
              cpu_med_ms=(round(cpu_each[len(cpu_each) // 2] * 1000, 2) if cpu_each else None),
              cpu_max_ms=(round(cpu_each[-1] * 1000, 2) if cpu_each else None),
-             n=len(self.events), lanes=len(self.lanes), rules=rules, **dict(base, **extra))
+             n=len(self.events), lanes=len(self.lanes), carried=carried,
+             unhooked=sum(1 for rid, fcp in self.final if rid not in hooked_ids
+                          and fcp.get("url") not in lane_t and fcp.get("url") not in url_t),
+             rules=rules, **dict(base, **extra))
 
 
 def raw_tlog(E):

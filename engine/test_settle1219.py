@@ -368,6 +368,24 @@ class Evaluation(unittest.TestCase):
         self.assertEqual(early[0]["core"], 0.6)
         self.assertEqual(late[0]["core"], 1.0)
 
+    def test_fast_carry_row_counts_from_its_source_row(self):
+        """The fast path's scores copied onto the main search's own row (another dict, same url)."""
+        st = ST.Shadow(time.time() - 10)
+        t_before = time.time()
+        time.sleep(0.01)
+        fc = row(7, "Song (fast)", 1.0, 0.9)
+        st.scored(fc, True)
+        main = dict(fc, fast_carry=True)              # the carry target: never hooked itself
+        st.pool_final([main])
+        url_t = {fc["url"]: st.events[0][0]}
+        before, u1 = st._pool_at(t_before, {}, {}, url_t)
+        after, u2 = st._pool_at(time.time(), {}, {}, url_t)
+        self.assertEqual((before, u1), ([], 0))
+        self.assertEqual(len(after), 1)
+        self.assertEqual(u2, 0)
+        alone, u3 = st._pool_at(t_before, {}, {}, {})
+        self.assertEqual((len(alone), u3), (1, 1))     # with no hooked source it counts from the start
+
     def test_hot_path_never_waits_on_the_probe_lock(self):
         st = ST.Shadow(time.time())
         st._plock.acquire()
