@@ -6165,7 +6165,7 @@ def _probe_log_fields(wav, hit):
 
 
 async def _fingerprint_core(audio, hints=None, _scan_out=None, hints_fn=None, stats=None,
-                            named_fn=None, hints_ready=None):
+                            named_fn=None, hints_ready=None, first_hit_fn=None):
     """Owns the probe temp dir and REMOVES it, whichever way the scan ends (a return, an
     exception, or a cancel from FingerprintJob). The body below used to mkdtemp() and never
     clean up: 1,617 probe WAVs of clip audio sat in $TMPDIR (SPEED-DESIGN-1 "In passing"),
@@ -6176,7 +6176,7 @@ async def _fingerprint_core(audio, hints=None, _scan_out=None, hints_fn=None, st
         return await _fingerprint_core_body(audio, hints=hints, _scan_out=_scan_out,
                                             hints_fn=hints_fn, tmp=tmp, _precut=precut,
                                             stats=stats, named_fn=named_fn,
-                                            hints_ready=hints_ready)
+                                            hints_ready=hints_ready, first_hit_fn=first_hit_fn)
     finally:
         # an ffmpeg cut still writing (a sweep chunk read ahead of an exit) must land
         # before the dir goes, or it could recreate a WAV inside a half-removed dir
@@ -6190,7 +6190,8 @@ async def _fingerprint_core(audio, hints=None, _scan_out=None, hints_fn=None, st
 
 
 async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=None, tmp=None,
-                                 _precut=None, stats=None, named_fn=None, hints_ready=None):
+                                 _precut=None, stats=None, named_fn=None, hints_ready=None,
+                                 first_hit_fn=None):
     """Base song(s) + how they were edited. Phase 1 scans the whole clip in short
     windows CONCURRENTLY and collects DISTINCT songs (a clip can hold two). Phase 2
     is a fine counter-speed sweep in concurrent batches for a heavily-edited song.
@@ -6233,6 +6234,18 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
     _st = stats if stats is not None else {}
     _st.setdefault("psum", 0.0); _st.setdefault("busy", 0.0)
     _st.setdefault("_in", 0); _st.setdefault("_b0", 0.0)
+    # CRATE_SEARCH_FIRST_HIT: the scan's first non-junk hit goes to first_hit_fn, once, when the
+    # early name does not settle the scan. Armed below; the callback only starts a thread.
+    _fh = {"armed": False, "done": first_hit_fn is None}
+
+    def _fh_fire(h):
+        if _fh["done"] or not h or _junk_id(h):
+            return
+        _fh["done"], _fh["armed"] = True, False
+        try:
+            first_hit_fn(dict(h))
+        except Exception:
+            pass
 
     def _cut_task(off, rate, span, kept=False):
         """The probe's WAV, rendered OFF the Shazam lock (SPEED-DESIGN-1 C0): same ffmpeg
@@ -6258,15 +6271,20 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
     async def probe(off, rate, label, span=20, t_sink=None, timeout=None, psum_out=None,
                     kept=False):
         if _conc <= 1 and not SPEED_PRECUT:
-            return await _probe_serial(off, rate, label, span, t_sink, timeout, kept=kept)
-        _ct = _cut_task(off, rate, span, kept=kept)
-        async with sem:
-            if _one_at_a_time() and _conc > 1:
-                async with _serial:
-                    return await _probe_one(off, rate, label, span, t_sink, timeout, _ct,
-                                            psum_out, kept=kept)
-            return await _probe_one(off, rate, label, span, t_sink, timeout, _ct, psum_out,
-                                    kept=kept)
+            h = await _probe_serial(off, rate, label, span, t_sink, timeout, kept=kept)
+        else:
+            _ct = _cut_task(off, rate, span, kept=kept)
+            async with sem:
+                if _one_at_a_time() and _conc > 1:
+                    async with _serial:
+                        h = await _probe_one(off, rate, label, span, t_sink, timeout, _ct,
+                                             psum_out, kept=kept)
+                else:
+                    h = await _probe_one(off, rate, label, span, t_sink, timeout, _ct,
+                                         psum_out, kept=kept)
+        if h and _fh["armed"]:
+            _fh_fire(h)                  # CRATE_SEARCH_FIRST_HIT (after the probe, never inside it)
+        return h
 
     async def _probe_one(off, rate, label, span, t_sink, timeout, ct, psum_out=None,
                          kept=False):
@@ -6560,7 +6578,12 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             _early_extra += await _refire_corrob(_cto)
             _pk = _vk(_first.get("title"))
             _pw_task = None
-            if _pk and all(_vk(h.get("title"), [_pk]) == _pk for h in _early_extra):
+            _unan = bool(_pk and all(_vk(h.get("title"), [_pk]) == _pk for h in _early_extra))
+            if _unan:
+                _fh["done"] = True          # the early name prefetches this song itself
+            else:
+                _fh_fire(_first)            # CRATE_SEARCH_FIRST_HIT: no early name (yet)
+            if _unan:
                 try:
                     named_fn(dict(_first))
                     if FN_EARLY_POSTED_WINS:
@@ -6650,6 +6673,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             _pw_task = None
         if _first is None or _junk_id(_first):
             _pw_task = None
+        if not _fh["done"]:
+            _fh["armed"] = True             # no 1.0x hit or a junk one: the next real hit
         if _i < len(scan):
             _rest = await asyncio.gather(*[probe(o, 1.00, "as posted", span=span,
                                                  t_sink=_scan_to) for o in scan[_i:]])
@@ -6666,6 +6691,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             tlog("early_name_rival", 0.0, n=len(_early_extra[1]) if _early_extra else 0,
                  hints=False, late=True)
     else:
+        _fh["armed"] = not _fh["done"]
         res = await asyncio.gather(*[probe(o, 1.00, "as posted", span=span, t_sink=_scan_to)
                                      for o in scan])
     if not any(res):
@@ -7390,7 +7416,7 @@ async def annotate_mashup(audio, fp, scan, dur=None):
 
 
 async def fingerprint(audio, hints=None, hints_fn=None, stats=None, named_fn=None,
-                      hints_ready=None, decided_fn=None):
+                      hints_ready=None, decided_fn=None, first_hit_fn=None):
     """Name the song(s). Thin wrapper: the Shazam work is _fingerprint_core, then the
     mashup pass looks at the raw window evidence and decides whether this clip is one
     song or two. The pass is free on single-song clips - it returns before probing
@@ -7405,7 +7431,8 @@ async def fingerprint(audio, hints=None, hints_fn=None, stats=None, named_fn=Non
     _heard_tok = _HEARD.set(_heard) if TARGET_LANE else None
     try:
         fp = await _fingerprint_core(audio, hints=hints, _scan_out=scan, hints_fn=hints_fn,
-                                     stats=stats, named_fn=named_fn, hints_ready=hints_ready)
+                                     stats=stats, named_fn=named_fn, hints_ready=hints_ready,
+                                     first_hit_fn=first_hit_fn)
     finally:
         if _heard_tok is not None:
             _HEARD.reset(_heard_tok)
@@ -7493,7 +7520,7 @@ class FingerprintJob(object):
     probe temp dir is removed (_fingerprint_core's finally) before it returns."""
 
     def __init__(self, audio, hints_fn=None, stats=None, named_fn=None, hints_ready=None,
-                 decided_fn=None):
+                 decided_fn=None, first_hit_fn=None):
         self.t0 = time.time()
         self.t_end = None
         self._started = threading.Event()
@@ -7508,7 +7535,7 @@ class FingerprintJob(object):
             try:
                 return await fingerprint(audio, hints_fn=hints_fn, stats=stats,
                                          named_fn=named_fn, hints_ready=hints_ready,
-                                         decided_fn=decided_fn)
+                                         decided_fn=decided_fn, first_hit_fn=first_hit_fn)
             finally:
                 self.t_end = time.time()
                 self._done.set()
@@ -11445,6 +11472,15 @@ def _search_text_inproc(prefix, q):
 # query) spec within PREFETCH_TTL. Same spec, same search, only earlier, so no pool changes
 # beyond ordinary search noise. A spec the hunt never asks is wasted work, nothing more.
 SPEED_PREFETCH = _speed_flag("CRATE_PREFETCH_SEARCH", True)
+# CRATE_SEARCH_FIRST_HIT (fasthit-1219, default off). The prefetch above only fires on an early
+# name, so 142 of 285 live hunts (11-18 Dec) searched cold: their first Shazam hit landed a median
+# 6.1 s before the hunt started (search-phase-2026-12-18.md, fix 2). With the flag on, a scan the
+# early name did not settle hands its FIRST non-junk hit to the caller (first_hit_fn), which starts
+# the same prefetch from it. The hit names the final song on about a third of those scans, so the
+# caller lets go of a first-hit prefetch the moment phase 1 settles on another song
+# (prefetch_drop: queued specs cancelled, running ones ignored). Nothing here waits, probes or
+# touches the Shazam semaphore: the callback only starts a thread.
+SEARCH_FIRST_HIT = _speed_flag("CRATE_SEARCH_FIRST_HIT", False)
 PREFETCH_TTL = 60.0
 _PREFETCH = {}
 _PREFETCH_LOCK = threading.Lock()
@@ -11478,8 +11514,9 @@ def _prefetch_ex():
     return _PREFETCH_EX
 
 
-def prefetch_search(queries, per):
-    """Start search_edits(queries, per)'s specs now. -> how many were started."""
+def prefetch_search(queries, per, out=None):
+    """Start search_edits(queries, per)'s specs now. -> how many were started.
+    `out` (a list, optional): gets (spec, future) for each spec THIS call inserted."""
     if not SPEED_PREFETCH or not queries:
         return 0
     now, n = time.time(), 0
@@ -11491,12 +11528,15 @@ def prefetch_search(queries, per):
             if sp not in _PREFETCH:
                 _PREFETCH[sp] = (now, _pex.submit(_run_search_raw, sp))
                 n += 1
+                if out is not None:
+                    out.append((sp, _PREFETCH[sp][1]))
     return n
 
 
-def prefetch_specs(specs):
+def prefetch_specs(specs, out=None):
     """SPEEDMAX: prefetch_search for explicit (prefix, source, query) specs. Same cache,
-    same TTL, same consumer (_run_search). -> how many were started."""
+    same TTL, same consumer (_run_search). -> how many were started. `out`: as
+    prefetch_search."""
     if not SPEED_PREFETCH or not specs:
         return 0
     now, n = time.time(), 0
@@ -11506,7 +11546,36 @@ def prefetch_specs(specs):
             if sp not in _PREFETCH:
                 _PREFETCH[sp] = (now, _pex.submit(_run_search_raw, sp))
                 n += 1
+                if out is not None:
+                    out.append((sp, _PREFETCH[sp][1]))
     return n
+
+
+def prefetch_drop(started, keep=()):
+    """CRATE_SEARCH_FIRST_HIT: let go of prefetched specs nobody will ask for (a first-hit
+    prefetch whose song phase 1 did not settle on). `started` = the (spec, future) pairs a
+    prefetch_* call put in `out`; `keep` = specs the hunt will still ask for. A spec is only
+    touched while the cache still holds the SAME future it inserted (a later prefetch of the
+    same spec by another scan is never dropped). Queued: cancelled, so it never runs, never
+    takes a prefetch slot and never counts on the scan's search budget. Already running or
+    done: taken out of the cache, so its rows are ignored (it finishes on its own; no
+    search is ever interrupted mid-flight). -> (cancelled, ignored, kept)."""
+    keep = set(keep or ())
+    c = i = k = 0
+    with _PREFETCH_LOCK:
+        for sp, fut in started or ():
+            if sp in keep:
+                k += 1
+                continue
+            got = _PREFETCH.get(sp)
+            if got is None or got[1] is not fut:
+                continue                  # already consumed, expired or replaced
+            _PREFETCH.pop(sp, None)
+            if fut.cancel():
+                c += 1
+            else:
+                i += 1
+    return c, i, k
 
 
 def sc_first_queries(base_title, edit_label):

@@ -2549,36 +2549,109 @@ def _prog_named(key, hit, t0, via=None, speed=None):
         E.tlog("named_early", time.time() - t0, title=(hit.get("title") or "")[:80])
 
 
-def _prefetch_hunt(src, hit, hints):
+def _prefetch_parts(src, hit, hints):
+    """The hunt's prefetchable searches for the song `hit` names: (hint queries, broad
+    queries, SC-first specs), built from what find_edit will build them from, as far as
+    phase 1 knows it. Shared by _prefetch_hunt and _prefetch_keep, so a first-hit prefetch
+    is judged against exactly the specs the settled song would have prefetched."""
+    hs = [h for h in (hints or []) if h]
+    qs = E.build_queries(src.get("credit_title"), src.get("credit_author"),
+                         hit.get("title") or "", hit.get("artist") or "", "",
+                         handle=src.get("handle"), hints=hs, shazam_reliable=True)
+    hq = [q for q in (E._clean(h) for h in hs[:2]) if q and len(q) > 3]
+    scf = ([E.sc_first_spec(q) for q in E.sc_first_queries(hit.get("title") or "", "")]
+           if E.FAST_SC_FIRST else [])
+    return hq, qs, scf
+
+
+def _prefetch_keep(src, hit, hints):
+    """-> the set of (prefix, source, query) specs _prefetch_hunt would start for `hit`."""
+    hq, qs, scf = _prefetch_parts(src, hit, hints)
+    return set(E._edit_specs(hq, 6)) | set(E._edit_specs(qs, 8)) | set(scf)
+
+
+def _prefetch_hunt(src, hit, hints, rec=None):
     """The song was named early: start the edit hunt's searches now (E.SPEED_PREFETCH),
     built from what find_edit will build them from, as far as phase 1 knows it. A query
-    phase 2 builds differently (a later hint, a measured speed word) just runs then."""
+    phase 2 builds differently (a later hint, a measured speed word) just runs then.
+    `rec` (CRATE_SEARCH_FIRST_HIT, a _FirstHit): records the specs this call inserted, so
+    they can be let go if phase 1 settles on another song."""
     if not E.SPEED_PREFETCH:
         return
     _tally = E.SCAN_TALLY.get()      # FIX 4: these searches count on this scan's call budget
 
     def _go():
         _tk = E.SCAN_TALLY.set(_tally) if _tally is not None else None
+        out = [] if rec is not None else None
         try:
-            hs = [h for h in (hints or []) if h]
-            qs = E.build_queries(src.get("credit_title"), src.get("credit_author"),
-                                 hit.get("title") or "", hit.get("artist") or "", "",
-                                 handle=src.get("handle"), hints=hs, shazam_reliable=True)
-            hq = [q for q in (E._clean(h) for h in hs[:2]) if q and len(q) > 3]
-            n = E.prefetch_search(hq, 6) + E.prefetch_search(qs, 8)
-            if E.FAST_SC_FIRST:
+            hq, qs, scf = _prefetch_parts(src, hit, hints)
+            n = E.prefetch_search(hq, 6, out=out) + E.prefetch_search(qs, 8, out=out)
+            if scf:
                 # SPEEDMAX: the SC-first "<song> tiktok" search too (the speed word is not
                 # known yet, so that query runs in the hunt). Same spec, same cache: a
                 # title phase 2 builds differently simply misses and searches then.
-                n += E.prefetch_specs([E.sc_first_spec(q) for q in
-                                       E.sc_first_queries(hit.get("title") or "", "")])
-            E.tlog("prefetch_start", 0.0, n=n, nq=len(qs), nh=len(hq))
+                n += E.prefetch_specs(scf, out=out)
+            if rec is not None:
+                E.tlog("prefetch_start", 0.0, n=n, nq=len(qs), nh=len(hq), via="first_hit")
+            else:
+                E.tlog("prefetch_start", 0.0, n=n, nq=len(qs), nh=len(hq))
         except Exception as ex:
             E.tlog("prefetch_failed", 0.0, err=type(ex).__name__)
         finally:
+            if rec is not None:
+                rec.inserted(out or [])
             if _tk is not None:
                 E.SCAN_TALLY.reset(_tk)
     threading.Thread(target=_go, name="prefetch-hunt", daemon=True).start()
+
+
+class _FirstHit(object):
+    """CRATE_SEARCH_FIRST_HIT, one per scan: the first-hit prefetch's song and the specs it
+    inserted. settle() (phase 1's end) lets go of every spec the settled song would not have
+    prefetched itself (E.prefetch_drop: queued = cancelled, running = ignored). The prefetch
+    thread and settle() can land in either order; whichever comes second does the drop."""
+
+    def __init__(self, key, hit, t0):
+        self.key, self.hit, self.t0 = key, dict(hit), t0
+        self.t_hit = time.time()
+        self.lock = threading.Lock()
+        self.started = None              # [(spec, future)] once the thread has inserted
+        self.keep = None                 # set of specs once settled
+        self.where = None
+        self.log = None
+
+    def inserted(self, started):
+        with self.lock:
+            self.started = list(started)
+            go = self.keep is not None
+        if go:
+            self._drop()
+
+    def settle(self, keep, where):
+        with self.lock:
+            if self.keep is not None:
+                return
+            self.keep, self.where = set(keep), where
+            go = self.started is not None
+        if go:
+            self._drop()
+        else:
+            E.tlog("first_hit_settle", time.time() - self.t0, url=self.key, where=where,
+                   pending=True, title=(self.hit.get("title") or "")[:80])
+
+    def _drop(self):
+        started = self.started or []
+        c, i, k = E.prefetch_drop(started, self.keep)
+        E.tlog("first_hit_settle", time.time() - self.t0, url=self.key, where=self.where,
+               title=(self.hit.get("title") or "")[:80], started=len(started),
+               kept=k, cancelled=c, ignored=i, same=bool(started) and k == len(started),
+               lead=round(time.time() - self.t_hit, 2))
+
+    def kept_specs(self):
+        with self.lock:
+            if self.started is None or self.keep is None:
+                return []
+            return [sp for sp, _f in self.started if sp in self.keep]
 
 
 def _prog_probe(key, ceiling):
@@ -3943,6 +4016,21 @@ def _phase1(url, key, t0):
     def _hints_ready():
         return _hints_fut is None or _hints_fut.done()
 
+    _fhit = {}                          # CRATE_SEARCH_FIRST_HIT: {"rec": _FirstHit} once fired
+
+    def _on_first_hit(h):
+        # called on the fingerprint's loop (crate_engine SEARCH_FIRST_HIT): only starts a thread
+        try:
+            if _fhit or (_PROG.get(key) or {}).get("named") or _dec.get("early"):
+                return                      # an early name went out: its own prefetch covers it
+            rec = _FirstHit(key, h, t0)
+            _fhit["rec"] = rec
+            E.tlog("first_hit", time.time() - t0, url=key, title=(h.get("title") or "")[:80],
+                   artist=(h.get("artist") or "")[:60], rate=h.get("rate"))
+            _prefetch_hunt(src, h, hint_texts, rec=rec)
+        except Exception as _ex:
+            E.tlog("first_hit_failed", 0.0, err=type(_ex).__name__)
+
     if (E.SPEED_EARLY_PROBES and not (src.get("sound_id") in SOUND_CACHE
                                        and key not in _NO_SOUND_CACHE)
             and not (key not in _NO_SOUND_CACHE and _gate_has(res.get("vkey")))):
@@ -3955,7 +4043,8 @@ def _phase1(url, key, t0):
             _early = E.FingerprintJob(
                 src["audio"], hints_fn=(_join_hints_serial if _hints_fn is not None else None),
                 stats=_fpstats, named_fn=_on_named, hints_ready=_hints_ready,
-                decided_fn=(_decided_fn if NAME_AT_DECIDE else None))
+                decided_fn=(_decided_fn if NAME_AT_DECIDE else None),
+                first_hit_fn=(_on_first_hit if E.SEARCH_FIRST_HIT else None))
         except Exception:
             _early = None
             _fp_t["early"] = False
@@ -4069,6 +4158,8 @@ def _phase1(url, key, t0):
             if _hints_ex is not None:
                 _hints_ex.shutdown(wait=False)
             _cleanup(src.get("tmp"))
+            if _fhit.get("rec") is not None:
+                _fhit["rec"].settle((), "gate")      # CRATE_SEARCH_FIRST_HIT: no hunt follows
             return _gate_reply(key, _gh, t0), None
     if AUDIO_GATE and VID_CACHE_ON and src.get("phone_fetched"):
         # this scan's own clip came from the phone: print it, so its answer can be gated
@@ -4100,6 +4191,8 @@ def _phase1(url, key, t0):
         if _hints_ex is not None:
             _hints_ex.shutdown(wait=False)
         _cleanup(src.get("tmp"))
+        if _fhit.get("rec") is not None:
+            _fhit["rec"].settle((), "sound_cache")   # CRATE_SEARCH_FIRST_HIT: no hunt follows
         return _sc, None
 
     # settled, no swap, no sound-cache hit: a decided (or held early) name may go out now
@@ -4127,7 +4220,8 @@ def _phase1(url, key, t0):
                     src["audio"],
                     hints_fn=(_join_hints_serial if _hints_fn is not None else None),
                     stats=_fpstats, named_fn=_on_named, hints_ready=_hints_ready,
-                    decided_fn=(_decided_fn if NAME_AT_DECIDE else None)))
+                    decided_fn=(_decided_fn if NAME_AT_DECIDE else None),
+                    first_hit_fn=(_on_first_hit if E.SEARCH_FIRST_HIT else None)))
                 _fp_end = time.time()
         finally:
             E.PROBE_HOOK = _prev_hook
@@ -4511,6 +4605,17 @@ def _phase1(url, key, t0):
         res["decisive"] = False
         res["secs"] = round(time.time() - t0, 1)
         E.tlog("phase1_done", time.time() - t0)
+        if _fhit.get("rec") is not None:
+            # CRATE_SEARCH_FIRST_HIT: phase 1 has settled. Keep the first-hit specs this song
+            # would have prefetched itself (the hunt takes them as prefetch hits), let go of
+            # the rest (queued: cancelled; running: ignored)
+            try:
+                _fhit["rec"].settle(
+                    _prefetch_keep(src, {"title": base_title or "", "artist": base_artist or ""},
+                                   hint_texts) if (base_title and res.get("base_song")) else (),
+                    "phase1_done")
+            except Exception as _ex:
+                E.tlog("first_hit_failed", 0.0, err=type(_ex).__name__, where="settle")
         _nm = (_PROG.get(key) or {}).get("named")
         if _nm:
             # The early name must equal what /base answers. Logged on every scan so the
@@ -4616,6 +4721,8 @@ def _phase1(url, key, t0):
         _fp_done_ev.set()
         if _hints_ex is not None:
             _hints_ex.shutdown(wait=False)
+        if _fhit.get("rec") is not None:
+            _fhit["rec"].settle((), "phase1_exit")   # no-op once phase1_done settled it
 
 
 # Section-hunt budget. A section hunt is a real search, so it is capped harder than the
