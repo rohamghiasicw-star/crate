@@ -497,6 +497,7 @@ class Shadow(object):
         self.fd = []            # wave                      a download job ended
         self.probes = []        # dicts, see _probe
         self._plock = threading.Lock()
+        self._tl = threading.local()    # the wave of the download job running on this thread
         self._last = None
         self.snap_cpu = 0.0
         self.probe_off = None
@@ -521,9 +522,11 @@ class Shadow(object):
 
     def wrap(self, fn, wave):
         def run(ic):
+            self._tl.wave = wave
             try:
                 return fn(ic)
             finally:
+                self._tl.wave = None
                 self.fd.append(wave)
         return run
 
@@ -532,14 +535,8 @@ class Shadow(object):
         try:
             now = time.time()
             self.events.append((now, c, dict(c), bool(ok)))
-            if (self.probe_off is None and (self._last is None or now - self._last >= GAP_S)
-                    and self._plock.acquire(False)):
-                try:
-                    if self._last is None or now - self._last >= GAP_S:
-                        self._last = now
-                        self._probe(now)
-                finally:
-                    self._plock.release()
+            # the job that scored this row is done with it, but its wrapper has not counted it yet
+            self._maybe_probe(now, getattr(self._tl, "wave", None))
         except Exception as e:
             self.probe_off = self.probe_off or ("scored: %s" % type(e).__name__)
         finally:
@@ -547,13 +544,36 @@ class Shadow(object):
             if self.snap_cpu > SNAP_CAP_S and self.probe_off is None:
                 self.probe_off = "snap_cap"
 
+    def _maybe_probe(self, now, trig=None):
+        if (self.probe_off is None and (self._last is None or now - self._last >= GAP_S)
+                and self._plock.acquire(False)):
+            try:
+                if self._last is None or now - self._last >= GAP_S:
+                    self._last = now
+                    self._probe(now, trig)
+            finally:
+                self._plock.release()
+
     def lane_queued(self, n):
         self.lane_q.append(int(n))
 
     def lane_scored(self, prefix, url, ok):
-        self.lanes.append((time.time(), url, prefix, bool(ok)))
+        """A lane job ended (its row can join the ranking from now). A probe point too: when the
+        last thing to land is a lane row, the pool it changes is seen before the final replay."""
+        _c0 = time.thread_time()
+        try:
+            now = time.time()
+            self.lanes.append((now, url, prefix, bool(ok)))
+            if ok:
+                self._maybe_probe(now)
+        except Exception as e:
+            self.probe_off = self.probe_off or ("lane: %s" % type(e).__name__)
+        finally:
+            self.snap_cpu += time.thread_time() - _c0
+            if self.snap_cpu > SNAP_CAP_S and self.probe_off is None:
+                self.probe_off = "snap_cap"
 
-    def _probe(self, now):
+    def _probe(self, now, trig=None):
         if len(self.probes) >= MAX_PROBES:
             self.probe_off = "max_probes"
             return
@@ -569,6 +589,8 @@ class Shadow(object):
         for w, n in list(self.qd):
             q[w] += n
         f = collections.Counter(list(self.fd))
+        if trig is not None:
+            f[trig] += 1                # the job that triggered this probe has finished its row
         lanes = list(self.lanes)
         ev = list(self.events)
         self.probes.append({

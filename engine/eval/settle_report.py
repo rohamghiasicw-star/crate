@@ -48,6 +48,28 @@ def pct(xs, q):
     return xs[k]
 
 
+EXTRA = ("stable5_idle", "stable8_idle")
+
+
+def extra_rules(probes, final_url, rank_t):
+    """Report-only variants (not logged by the engine): the crown unchanged for X s with NOTHING
+    downloading, wave 1, later waves and lanes alike (pend == 0 and lane == 0)."""
+    out = {r: None for r in EXTRA}
+    run_start, prev = None, KeyError
+    for p in probes:
+        cur = p.get("crown")
+        if prev is KeyError or cur != prev:
+            run_start = p["t"]
+        idle = (p.get("w1q") or 0) > 0 and (p.get("pend") or 0) == 0 and (p.get("lane") or 0) == 0
+        for x in (5, 8):
+            r = "stable%d_idle" % x
+            if out[r] is None and idle and p["t"] - run_start >= x:
+                out[r] = {"t": p["t"], "saved": round(max(0.0, rank_t - p["t"]), 2) if rank_t else None,
+                          "same": cur == final_url, "crown": cur}
+        prev = cur
+    return out
+
+
 def load_tlogs(paths):
     probes, summ = {}, {}
     for p in paths:
@@ -158,7 +180,8 @@ def main():
     if not kept:
         return
 
-    lead, per_rule, lines = [], {r: [] for r in ST.RULES}, []
+    ALL = tuple(ST.RULES) + EXTRA
+    lead, per_rule, lines = [], {r: [] for r in ALL}, []
     for sid in kept:
         s = summ[sid]
         ps = sorted(probes.get(sid, []), key=lambda p: (bool(p.get("final")), p.get("t") or 0))
@@ -167,15 +190,16 @@ def main():
         final = s.get("crown")
         rank_t = s.get("rank_t")
         seq = [{"t": p["t"], "crown": p.get("crown"), "fig": p.get("fig"), "w1q": p.get("w1q"),
-                "w1p": p.get("w1p")} for p in ps]
+                "w1p": p.get("w1p"), "pend": p.get("pend"), "lane": p.get("lane")} for p in ps]
         st_t = ST.settle_time(seq, final)
         if st_t is not None and rank_t is not None:
             lead.append(max(0.0, rank_t - st_t))
         rules = ST.rules_from_probes(seq, final, rank_t)
+        rules.update(extra_rules(seq, final, rank_t))
         u = norm_url(s.get("url"))
         final_right = bool((final and norm_url(final) in right.get(u, set()))
                            or (final is None and u in nocrown))
-        for r in ST.RULES:
+        for r in ALL:
             x = rules.get(r)
             saved = (x or {}).get("saved") or 0.0
             same = True if x is None else bool(x.get("same"))
@@ -184,7 +208,7 @@ def main():
             lines.append("%-60s final=%-40s settle=%s rank=%s %s" % (
                 (s.get("url") or "")[:60], ((s.get("title") or "-")[:40]), st_t, rank_t,
                 " ".join("%s:%s%s" % (r, (rules[r] or {}).get("t"), "" if (rules[r] or {}).get("same", True) else "!")
-                         for r in ST.RULES)))
+                         for r in ALL)))
     if lines:
         print("\n".join(lines))
     print("\n  oracle (the first moment the would-be crown was the final one and stayed it): settled "
@@ -195,7 +219,7 @@ def main():
     print("  hunts with a known right answer: %d" % nv)
     print("\n  %-12s %6s %8s %8s %8s %8s %10s %12s" % ("rule", "cuts", "med_s", "p90_s", "med_cut", "p90_cut",
                                                     "changed", "changed_right"))
-    for r in ST.RULES:
+    for r in ALL:
         xs = per_rule[r]
         if not xs:
             continue
@@ -209,7 +233,8 @@ def main():
             sum(1 for x in xs if x[2])))
     print("\n  med_s / p90_s: seconds saved over every counted hunt (0 where the rule never cut); med_cut / "
           "p90_cut: over the hunts it cut; changed: its answer differs from the final crown; changed_right: "
-          "...and the final crown was the right-voted / known-right answer (of the hunts with one).")
+          "...and the final crown was the right-voted / known-right answer (of the hunts with one). "
+          "*_idle rules are report-only: nothing downloading at all.")
 
 
 if __name__ == "__main__":

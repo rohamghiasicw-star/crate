@@ -341,6 +341,31 @@ class Evaluation(unittest.TestCase):
         self.assertEqual(len(st2.probes), 2)
         self.assertEqual(st2.probe_off, "max_probes")
 
+    def test_the_triggering_job_is_not_pending(self):
+        """A probe point taken inside the last job of a wave sees the wave done (the job has finished
+        its row; only its wrapper's count is still to come)."""
+        st = ST.Shadow(time.time())
+        st.queued("dl_wave1", 2)
+        rows = [row(1, "a", 1.0, 0.9), row(2, "b", 1.0, 0.9)]
+
+        def work(ic):
+            st._last = None
+            st.scored(ic[1], True)
+        run = st.wrap(work, "dl_wave1")
+        run((0, rows[0]))
+        run((1, rows[1]))
+        self.assertEqual([(p["w1q"], p["w1p"], p["pend"]) for p in st.probes], [(2, 1, 1), (2, 0, 0)])
+        self.assertEqual(st.fd, ["dl_wave1", "dl_wave1"])
+
+    def test_a_lane_row_is_a_probe_point(self):
+        st = ST.Shadow(time.time())
+        st.lane_queued(2)
+        st.lane_scored("rc", "https://x/1", False)      # a failed lane job: no probe
+        self.assertEqual(st.probes, [])
+        st.lane_scored("rc", "https://x/2", True)
+        self.assertEqual(len(st.probes), 1)
+        self.assertEqual((st.probes[0]["lane"], st.probes[0]["nl"]), (0, 1))
+
     def test_gap_rate_limits_probe_points(self):
         st = ST.Shadow(time.time())
         for i in range(10):
