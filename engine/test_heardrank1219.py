@@ -343,6 +343,7 @@ class HeardStt(unittest.TestCase):
             E.whisper_segs, E._heard_lyrics = saved
 
     def test_server_starts_it_after_get_source(self):
+        """CRATE_HEARD_STT_AT=audio: right after get_source in _phase1."""
         with open(os.path.join(HERE, "server.py")) as f:
             s = f.read()
         i_ph = s.index("def _phase1(")
@@ -350,7 +351,24 @@ class HeardStt(unittest.TestCase):
         i_st = s.index("E.heard_stt_start(src.get(\"audio\"))", i_ph)
         self.assertLess(i_gs, i_st)
         self.assertIn('getattr(E, "HEARD_STT", False) and getattr(E, "HEARD_LINE", False)', s[i_gs:i_st])
-        self.assertLess(i_st - i_gs, 600)
+        self.assertIn('getattr(E, "HEARD_STT_AT", "") == "audio"', s[i_gs:i_st])
+        self.assertLess(i_st - i_gs, 700)
+
+    def test_server_starts_it_before_the_lyric_threads(self):
+        """CRATE_HEARD_STT_AT=hunt: before the lyric lane and the lyric-early thread can own the run."""
+        with open(os.path.join(HERE, "server.py")) as f:
+            s = f.read()
+        i_st = s.index('E.heard_stt_start(src["audio"])')
+        i_ly = s.index("_lyric_fut = _lyric_ex.submit(_lyric_vocals", i_st)
+        i_le = s.index("_lyric_stt = _lyric_stt_ex.submit(_lyric_stt_early", i_st)
+        i_fe = s.index("edit = loop.run_until_complete(E.find_edit(", i_st)
+        self.assertLess(i_st, i_ly)
+        self.assertLess(i_ly, i_le)
+        self.assertLess(i_le, i_fe)
+        self.assertIn('getattr(E, "HEARD_STT_AT", "") == "hunt"', s[i_st - 400:i_st])
+
+    def test_start_point_default(self):
+        self.assertIn(E.HEARD_STT_AT, ("audio", "hunt"))
 
 
 if __name__ == "__main__":

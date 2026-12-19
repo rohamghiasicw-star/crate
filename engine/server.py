@@ -3468,8 +3468,9 @@ def _phase1(url, key, t0):
         src = _get_source_noted(url, key)
         E.tlog("get_source", time.time() - _p0)
         _prog_set(key, 18, "Got the audio")
-        if getattr(E, "HEARD_STT", False) and getattr(E, "HEARD_LINE", False):
-            try:        # CRATE_HEARD_STT: whisper starts with the audio, not with the hunt
+        if (getattr(E, "HEARD_STT", False) and getattr(E, "HEARD_LINE", False)
+                and getattr(E, "HEARD_STT_AT", "") == "audio"):
+            try:        # CRATE_HEARD_STT_AT=audio: whisper starts with the audio, not with the hunt
                 E.heard_stt_start(src.get("audio"))
             except Exception:
                 pass
@@ -8403,6 +8404,14 @@ def _phase2(ctx, on_cand=None):
         _reup_fut = _reup_ex.submit(_reupload_refs, src, _reup, base_title, base_artist,
                                     hint_texts, None, "pre_ro")
         _reup_ex.shutdown(wait=False)
+    # CRATE_HEARD_STT_AT=hunt: the heard line's whisper run starts here, on this (un-niced) thread's
+    # own process, before the lyric lane / lyric-early threads below can own it (lyric-early: nice 19)
+    if (getattr(E, "HEARD_STT", False) and getattr(E, "HEARD_LINE", False)
+            and getattr(E, "HEARD_STT_AT", "") == "hunt" and base_title and src.get("audio")):
+        try:
+            E.heard_stt_start(src["audio"])
+        except Exception:
+            pass
     # THE LYRIC LANE hides under the hunt the same way (see _lyric_vocals). Its ffmpeg
     # read of src["audio"] is its first step, long before the temp dir is removed.
     _lyric_fut = None
