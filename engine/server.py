@@ -8311,6 +8311,12 @@ EARLY_ORIGINAL = (os.environ.get("CRATE_EARLY_ORIGINAL") or "off").strip().lower
 if EARLY_ORIGINAL not in ("on", "measure", "off"):
     EARLY_ORIGINAL = "off"               # an unknown value never turns the early answer on
 EARLY_ORIG_WAIT_S = max(0.0, float(os.environ.get("CRATE_EARLY_ORIG_WAIT_S", "2.0") or 0))
+# CRATE_EARLY_ORIG_SPEEDCHECK (fasthit-1219, default off): the card also needs the studio check
+# landed at the release's own speed and no landed search row naming this song with an edit word
+# (earlyorig.speed_vetoes). A studio check still pending after the wait above is a veto. The rows
+# are the base song's prefetched searches that have already answered (E.prefetch_rows: no wait).
+EARLY_ORIG_SPEEDCHECK = (os.environ.get("CRATE_EARLY_ORIG_SPEEDCHECK") or "0").strip().lower() \
+    not in ("", "0", "false", "no", "off")
 
 
 def _early_inputs(ctx, deadline=None):
@@ -8365,6 +8371,18 @@ def _early_decide(ctx, wait):
         d = EOR.decide(x)
     elif d["fire"] and "creator" in pending:
         d = EOR.decide(dict(x, creator_pending=True))
+    if EARLY_ORIG_SPEEDCHECK:
+        rows, landed = [], 0
+        try:
+            if ctx.get("base_title"):
+                rows, landed = E.prefetch_rows(_prefetch_keep(
+                    ctx.get("src") or {}, {"title": ctx.get("base_title") or "",
+                                           "artist": ctx.get("base_artist") or ""},
+                    ctx.get("hint_texts")))
+        except Exception:
+            rows, landed = [], 0
+        d = EOR.with_speedcheck(d, x.get("ref"), rows, ctx.get("base_title"))
+        d["signals"]["speedcheck"]["landed"] = landed
     d["waited"], d["pending"] = waited, pending
     return d
 

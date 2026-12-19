@@ -11578,6 +11578,22 @@ def prefetch_drop(started, keep=()):
     return c, i, k
 
 
+def prefetch_rows(specs):
+    """EARLY ORIGINAL speed check: the rows of those prefetched specs that have ALREADY landed
+    (never waits, never pops: the hunt still consumes them). -> (rows, specs landed)."""
+    with _PREFETCH_LOCK:
+        futs = [(_PREFETCH.get(sp) or (None, None))[1] for sp in specs or ()]
+    out, n = [], 0
+    for fut in futs:
+        try:
+            if fut is not None and fut.done() and not fut.cancelled():
+                out.extend(fut.result() or [])
+                n += 1
+        except Exception:
+            continue
+    return out, n
+
+
 def sc_first_queries(base_title, edit_label):
     """SPEEDMAX (FAST_SC_FIRST): "<song> tiktok" and, on a slowed / sped-up clip,
     "<song> <slowed|sped up>". The song is base_title with any (...) / [...] removed.

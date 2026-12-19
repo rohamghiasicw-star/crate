@@ -26,6 +26,7 @@ _orig_inputs, plus whatever studio check and creator evidence has already landed
 `decide`; the replay (`judge_logged`) runs the SAME `judge` on a logged orig_score row.
 """
 import os
+import re
 
 import fastorig as FO
 
@@ -110,15 +111,84 @@ def judge(fo_vetoes, bh, ref):
                         "eq_low": m.get("eq_low"), "bass_delta": ref.get("bass_delta")}}
 
 
+# ---- CRATE_EARLY_ORIG_SPEEDCHECK (fasthit-1219, default off) -------------------------------------
+# With CRATE_EARLY_ORIGINAL=on, live fired 4 cards on 19 Dec and the hunt disagreed on all 4
+# (early_orig_check): two "not sure: clip plays 6% / 10% ... than this upload", one weak
+# ("not sure: 0.01"), one crowned another upload (Iced Coffee o Mango Shake? - Hev Abi). The rule
+# above never needs the studio check: on 2 of those 4 it was still pending at /base. The guard: the
+# card fires only when the studio check has LANDED, located the clip and measured it at the
+# release's own speed (speed and vspeed within fastorig's REF_SPEED_TOL of 1.0, confident, the
+# preview confirmed as the named recording, fp at or over REF_FP_MIN and core at or over
+# REF_CORE_MIN on the located stretch), and no landed search row names this song with an edit word
+# (an upload of an edit of this song is already on SoundCloud / YouTube). A missing reading is a
+# veto, never a pass. The Shazam skew bar stays SKEW_MAX above.
+SPEED_TOL = float(os.environ.get("CRATE_EARLY_ORIG_SPEED_TOL", "") or FO.REF_SPEED_TOL)
+REF_FP_MIN = float(os.environ.get("CRATE_EARLY_ORIG_REF_FP", "") or FO.REF_FP_STRONG)
+REF_CORE_MIN = float(os.environ.get("CRATE_EARLY_ORIG_REF_CORE", "") or 0.95)
+
+
+def edit_uploads(rows, title):
+    """-> how many search rows name the song `title` (fastorig's loose title key, inside the
+    row's own key) and carry an edit word (fastorig.AUDIO_EDIT) in their title."""
+    k = FO._key(title)
+    if not k or len(k) < 3:
+        return 0
+    n = 0
+    for r in rows or ():
+        t = (r or {}).get("title") or ""
+        if t and k in FO._key(re.sub(r"[\(\[]|[\)\]]", " ", t)) and FO.AUDIO_EDIT.search(t):
+            n += 1
+    return n
+
+
+def speed_vetoes(ref, rows=None, title=None):
+    """The speed check's own vetoes (see above). `ref` = the studio check as /base read it,
+    `rows` = the landed prefetch search rows for this song, `title` = the named song."""
+    ref = ref or {}
+    v = []
+    if not ref.get("aligned") or not ref.get("confident"):
+        v.append("speed_unproven")         # pending, late, no preview, not located, unsure
+    else:
+        sp, vs = ref.get("speed"), ref.get("vspeed")
+        if not _num(sp) or abs(float(sp) - 1.0) > SPEED_TOL or \
+                (vs is not None and (not _num(vs) or abs(float(vs) - 1.0) > SPEED_TOL)):
+            v.append("speed_off")
+        fp, core = ref.get("fp"), ref.get("core")
+        if not (_num(fp) and float(fp) >= REF_FP_MIN) or not (_num(core) and float(core) >= REF_CORE_MIN):
+            v.append("ref_weak")
+        if not ref.get("confirm"):
+            v.append("ref_unconfirmed")
+    if edit_uploads(rows, title):
+        v.append("edit_upload")
+    return v
+
+
+def with_speedcheck(d, ref, rows=None, title=None):
+    """`d` (judge / decide) with the speed check's vetoes added; signals gain `speedcheck`."""
+    sv = speed_vetoes(ref, rows, title)
+    out = list(d.get("vetoes") or [])
+    for w in sv:
+        if w not in out:
+            out.append(w)
+    sig = dict(d.get("signals") or {})
+    ref = ref or {}
+    sig["speedcheck"] = {"vetoes": sv, "speed": ref.get("speed"), "vspeed": ref.get("vspeed"),
+                         "fp": ref.get("fp"), "core": ref.get("core"),
+                         "confirm": ref.get("confirm"), "rows": len(rows or ()),
+                         "edit_rows": edit_uploads(rows, title)}
+    return dict(d, fire=not out, vetoes=out, signals=sig)
+
+
 def decide(x):
     """The live decision on fastorig's inputs (server._orig_inputs, with x["ref"] and the
     creator evidence merged when they have landed)."""
     return judge(FO.vetoes(x), FO.base_hits(x), x.get("ref"))
 
 
-def judge_logged(row):
+def judge_logged(row, speedcheck=False, rows=None, title=None):
     """Replay: the same `judge` on one logged `orig_score` tlog row (its fastorig vetoes, its
-    base hits [off, span, moff, fs, ts] and the studio check it read)."""
+    base hits [off, span, moff, fs, ts] and the studio check it read). speedcheck=True adds
+    the speed check (with_speedcheck) on the same studio check and the given rows / title."""
     bh = []
     for h in row.get("bh") or []:
         try:
@@ -126,4 +196,7 @@ def judge_logged(row):
         except TypeError:
             continue
         bh.append({"off": off, "span": span, "moff": moff, "fs": fs, "ts": ts})
-    return judge(row.get("vetoes") or [], bh, row.get("ref") or {})
+    d = judge(row.get("vetoes") or [], bh, row.get("ref") or {})
+    if speedcheck:
+        d = with_speedcheck(d, row.get("ref") or {}, rows, title)
+    return d
