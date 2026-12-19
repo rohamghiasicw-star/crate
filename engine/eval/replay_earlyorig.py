@@ -1,6 +1,17 @@
 """Replay EARLY ORIGINAL (earlyorig.py) against logged live data. Read-only, offline, no Shazam.
 
     /usr/bin/python3 eval/replay_earlyorig.py TLOG.jsonl [TLOG2.jsonl ...] [--votes feedback.jsonl] [--rows]
+                                              [--speedcheck] [--fp X] [--core X]
+
+--speedcheck (fasthit-1219) adds CRATE_EARLY_ORIG_SPEEDCHECK (earlyorig.with_speedcheck) two ways:
+  (1) on every hunt's orig_score row (studio check as phase 2 read it), and (2) on every logged
+  early_orig row (the /base decision itself: a studio check its signals call pending / late is
+  pending, else the same hunt's orig_score reading). The search rows are a PROXY: the titles the
+  hunt itself logged (hunt_pool downloaded rows, crown_evidence pool, closest_pick rows); the
+  live prefetch rows are not logged, so edit_upload can only fire less here than live, never more.
+  Agreement is the live early_orig_check's (_fast_disagrees): where that row exists it is used;
+  otherwise a crown or a "closest upload, not crowned" disagrees, and a song-only answer is
+  counted as agreeing (an upper bound: its weak / speed-label reasons are not in the tlog).
 
 Copy the logs first (read-only on live):
     scp -i ~/.ssh/addify_server root@161.35.185.80:'/var/log/addify/tlog.jsonl*' .   (gunzip the .gz)
@@ -130,17 +141,130 @@ def pct(xs, q):
     return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
 
 
+def _title_of(h, by, rows_all=None):
+    """The named song of hunt h: the early name, else a song-only answer's title, else the
+    hunt pool's first query."""
+    if (h.get("named") or {}).get("title"):
+        return h["named"]["title"]
+    if (h.get("closest") or {}).get("kind") == "song":
+        return h["closest"].get("title") or ""
+    for hp in by.get("hunt_pool", []):
+        if h["t0"] <= hp["t"] <= h["t1"] and hp.get("queries"):
+            return hp["queries"][0]
+    return ""
+
+
+def _proxy_rows(h, by, title):
+    """The titles the hunt logged (see --speedcheck): hunt_pool rows of THIS song (its first
+    query names it), crown_evidence pool, closest_pick rows."""
+    out = []
+    k = EO.FO._key(title)
+    for hp in by.get("hunt_pool", []):
+        if h["t0"] <= hp["t"] <= h["t1"] + 0.01:
+            q0 = EO.FO._key((hp.get("queries") or [""])[0])
+            if k and q0 and (k in q0 or q0 in k):
+                out.extend({"title": r.get("t") or ""} for r in hp.get("rows") or [])
+    for r in ((h.get("ce") or {}).get("pool") or []):
+        if len(r) > 4:
+            out.append({"title": r[4] or ""})
+    for r in ((h.get("closest") or {}).get("rows") or []):
+        if r:
+            out.append({"title": r[0] or ""})
+    return out
+
+
+def _strict(h, chk):
+    """True / False / None (unknown: a song-only answer) per the live early_orig_check."""
+    c = [r for r in chk if norm(r.get("url")) == norm(h["url"]) and abs(r["t"] - h["t1"]) < 3]
+    if c:
+        return bool(c[-1].get("agree"))
+    k = (h.get("closest") or {}).get("kind")
+    if k in ("crown", "upload"):
+        return False
+    return None if k == "song" else False
+
+
+def speedcheck_report(rows, H, show=False):
+    by = collections.defaultdict(list)
+    for r in rows:
+        by[r.get("stage")].append(r)
+    chk = by["early_orig_check"]
+    live4 = {"DhF-C9LuLYM", "Dg27bE-uD5L", "DhGx0k9CPPM", "ZSGbaN2qP"}
+
+    def tally(name, items):
+        # items: [(hunt, fire_base, fire_speed)]
+        for label, idx in (("base rule", 1), ("+ speed check", 2)):
+            f = [it[0] for it in items if it[idx]]
+            st = [_strict(h, chk) for h in f]
+            yes, no, unk = st.count(True), st.count(False), st.count(None)
+            nonedit = sum(1 for h in f if h["oc"] in ("PLAIN", "NOEDIT"))
+            l4 = sorted(u for u in live4 if any(u in h["url"] for h in f))
+            print("  %-26s %-14s fires %3d | agree (early_orig_check) %d to %d of %d, disagree %d"
+                  " | hunt not an edit %d/%d | live failures firing: %s" % (
+                      name, label, len(f), yes, yes + unk, len(f), no, nonedit, len(f),
+                      ", ".join(l4) or "none"))
+    # (1) every hunt's orig_score row
+    items = []
+    for h in H:
+        t = _title_of(h, by)
+        d = EO.judge_logged(h["orig"], speedcheck=True, rows=_proxy_rows(h, by, t), title=t)
+        h["sc"] = d
+        items.append((h, h["eo"]["fire"], d["fire"]))
+    print("SPEED CHECK (REF_FP_MIN %.2f, REF_CORE_MIN %.2f, SPEED_TOL %.3f)" % (
+        EO.REF_FP_MIN, EO.REF_CORE_MIN, EO.SPEED_TOL))
+    tally("(1) orig_score, %d hunts" % len(H), items)
+    vc = collections.Counter(v for h in H if h["eo"]["fire"] for v in h["sc"]["signals"]["speedcheck"]["vetoes"])
+    print("  speed-check vetoes on the base rule's fires: %s" % vc.most_common())
+    # (2) the logged /base decisions
+    eo_rows = by["early_orig"]
+    items2, nb = [], 0
+    for r in eo_rows:
+        if "fire" not in r:
+            continue
+        hs = [h for h in H if norm(h["url"]) == norm(r.get("url")) and h["t0"] - 1 <= r["t"] <= h["t1"]]
+        if not hs:
+            continue
+        h = hs[0]
+        nb += 1
+        sref = (r.get("signals") or {}).get("ref")
+        ref = {"why": "pending"} if sref in ("pending", "late") else (h["orig"].get("ref") or {})
+        t = _title_of(h, by)
+        d = EO.with_speedcheck({"fire": bool(r["fire"]), "vetoes": list(r.get("vetoes") or []),
+                                "signals": {}}, ref, _proxy_rows(h, by, t), t)
+        h["sc_base"] = d
+        items2.append((h, bool(r["fire"]), d["fire"]))
+    tally("(2) early_orig rows, %d" % nb, items2)
+    for h, fb, fs in items2:
+        if fb:
+            c = [x for x in chk if norm(x.get("url")) == norm(h["url"]) and abs(x["t"] - h["t1"]) < 3]
+            print("    fired live: %s  hunt %-6s check %-5s why %-46s | speed check %s %s" % (
+                h["url"][-14:], h["oc"], (c[-1].get("agree") if c else None),
+                ((c[-1].get("why") if c else "") or "")[:46],
+                "FIRES" if fs else "blocks", h["sc_base"]["signals"]["speedcheck"]["vetoes"]))
+    if show:
+        for h, fb, fs in items:
+            if fs:
+                print("    (1) fires: %s %-6s %s" % (h["url"][-14:], h["oc"], h["sc"]["signals"]["speedcheck"]))
+
+
 def main(argv):
-    votes_path, paths, show = None, [], False
+    votes_path, paths, show, spd = None, [], False, False
     it = iter(argv)
     for a in it:
         if a == "--votes":
             votes_path = next(it)
         elif a == "--rows":
             show = True
+        elif a == "--speedcheck":
+            spd = True
+        elif a == "--fp":
+            EO.REF_FP_MIN = float(next(it))
+        elif a == "--core":
+            EO.REF_CORE_MIN = float(next(it))
         else:
             paths.append(a)
-    H = [h for h in hunts(load(paths)) if h["orig"]]
+    rows_all = load(paths)
+    H = [h for h in hunts(rows_all) if h["orig"]]
     for h in H:
         h["oc"] = outcome(h)
         h["eo"] = EO.judge_logged(h["orig"])
@@ -210,6 +334,8 @@ def main(argv):
             print("  %s %-6s %5.1f %5.1f %s %s" % (h["url"][-28:], h["oc"], (h["p1"] or {}).get("secs", 0),
                                                  h["total"], h["eo"]["signals"],
                                                  ((h["named"] or {}).get("title") or "")[:30]))
+    if spd:
+        speedcheck_report(rows_all, H, show)
 
 
 if __name__ == "__main__":
