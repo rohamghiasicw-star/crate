@@ -103,9 +103,50 @@ class FloorSect(unittest.TestCase):
             S._floor_align = real
 
     def test_flag_off_keeps_the_inline_read(self):
-        src = open(os.path.join(HERE, "server.py"), encoding="utf-8").read()
-        self.assertRegex(src, r"if _why and FLOOR_SECT and .*\n(?:.*\n){2}\s+elif \(_why and FP_FLOOR_ALIGN")
+        with open(os.path.join(HERE, "server.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertRegex(src, r"if _why and _floor_sect_takes\(_cand, mash\):\n(?:.*\n){2}\s+elif \(_why and FP_FLOOR_ALIGN")
         self.assertEqual(len(re.findall(r"if top is None and _fs_read:", src)), 1)
+
+
+class WithPairRead(unittest.TestCase):
+    """The split agreed with CRATE_PAIR_READ (mashup-1221)."""
+
+    def setUp(self):
+        S.FLOOR_SECT = True
+
+    def tearDown(self):
+        S.FLOOR_SECT = False
+        S.CLOSEST_PROVEN = False
+
+    def test_a_one_song_clip_is_ours(self):
+        self.assertTrue(S._floor_sect_takes(KSEN, None))
+
+    def test_a_confirmed_two_song_clip_is_never_ours(self):
+        self.assertFalse(S._floor_sect_takes(KSEN, {"shape": "sequential", "pair": ["a", "b"]}))
+
+    def test_a_row_pair_read_already_judged_is_not_read_again(self):
+        self.assertFalse(S._floor_sect_takes(dict(KSEN, pair_read="refused"), None))
+
+    def test_a_row_pair_read_adopted_never_reaches_the_floor(self):
+        self.assertIsNone(S._crown_fp_floor(dict(KSEN, fp=0.7275, core=1.0, seek_at=23.65, pair_read="adopted")))
+
+    def test_the_three_mashup_reels_are_not_ours_on_their_live_heads(self):
+        # ZSGVYM3NY, live 21 Dec: core 0.0912 never reaches the crown walk's floor
+        self.assertFalse(S._floor_sect_takes(cand("Wildest dreams x could be us (slowed and reverbed)",
+                                                  "https://soundcloud.com/user-201199217/wildest-dreams-x-could-be-us", 0.0912, 0.4987), None))
+
+    def test_flag_off_takes_nothing(self):
+        S.FLOOR_SECT = False
+        self.assertFalse(S._floor_sect_takes(KSEN, None))
+
+    def test_the_card_keeps_todays_pick_on_a_two_song_clip(self):
+        S.CLOSEST_PROVEN = True
+        rows = [shown(ONEHEART, TILT, 45), shown(ITALO, TEMPO, 25)]
+        r = {"result": "found", "base_song": "Outside", "url": "https://x/r", "exact": None, "base_artist": "x",
+             "candidates": rows, "mashup": {"pair": ["a", "b"]}}
+        S._closest_pick(r)
+        self.assertEqual(r["closest"]["url"], ONEHEART["url"])
 
 
 ITALO = cand("outside (mylancore remix) - hoodtrap (youtube).mp3", "https://soundcloud.com/italo/outside-mylancore-remix", 1.0, 0.902, 0.8917)

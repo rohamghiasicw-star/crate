@@ -5972,6 +5972,18 @@ def _floor_sect_row(cand, fa):
                 core_head=cand.get("core"), fp_head=cand.get("fp"), floor_sect=True)
 
 
+def _floor_sect_takes(cand, mash):
+    """May CRATE_FLOOR_SECT read this floor-refused row? Shared rule with CRATE_PAIR_READ (mashup-1221),
+    so one upload never gets two whole reads or two verdicts:
+      - a clip the audio confirmed holds two songs (`mash`, fp["mashup"]) is PAIR_READ's: a section of
+        ONE song's upload lining up with the clip's first 20 s says nothing about the other song. This
+        rule stays out whether PAIR_READ is on or not, and the walk runs as it does without the flag;
+      - a row PAIR_READ read whole carries `pair_read` and keeps that verdict on any clip (it also runs
+        on fp["multi"], which one stray Shazam name can set)."""
+    return (FLOOR_SECT and not mash and not cand.get("pair_read")
+            and (cand.get("core") or 0) >= E.CORE_EDIT)
+
+
 def _floor_reads(src, rows):
     """{pool index: _floor_align's reading} for [(i, cand, sv)], read at once; a read that is not
     back after FLOOR_SECT_WAIT is left out (its thread ends on its own fetch timeouts)."""
@@ -6911,7 +6923,9 @@ def _closest_usable(r, song_words, artist_words=(), artist_names=()):
 #   - the best proven row (core >= CORE_SAME, raw fp >= CLOSEST_PROVEN_FP, refused for tempo, EQ or
 #     a speed title only, its title naming the song) joins the shown list when it sat past row 6;
 #   - _closest_pick chooses among proven rows when there is one.
-# Display only: no crown, no rank and no row's figure changes. Off by default.
+# Never on a clip the audio confirmed holds two songs: there a proven upload of ONE song would push
+# the mashup's own upload off the card. Display only: no crown, no rank and no row's figure changes.
+# Off by default.
 CLOSEST_PROVEN = os.environ.get("CRATE_CLOSEST_PROVEN", "0").strip().lower() not in ("", "0", "false", "off", "no")
 CLOSEST_PROVEN_FP = float(os.environ.get("CRATE_CLOSEST_PROVEN_FP", 0.70))
 _CLOSEST_PROVEN_KINDS = ("tempo", "tilt", "speedclaim")
@@ -6972,7 +6986,7 @@ def _closest_pick(res, where="hunt"):
             src = {"url": ex.get("url"), "title": ex.get("title"), "fig": ex.get("fig")}
             ok = [r for r in ok if r.get("url") != ex.get("url")]
             ex = None
-        if CLOSEST_PROVEN and not ex:
+        if CLOSEST_PROVEN and not ex and not res.get("mashup"):
             ok = [r for r in ok if _fp_proven(r.get("core"), r.get("fp_raw"))] or ok
         if ex and (ex.get("url") or ex.get("title")):
             pick = {"kind": "crown", "url": ex.get("url"), "title": ex.get("title"),
@@ -9170,11 +9184,12 @@ def _phase2(ctx, on_cand=None):
                     _why = _rendition_original_why(_cand, res.get("rendition"))
                 if not _why:
                     _why = _crown_fp_floor(_cand, _sv)          # ROOTFIX B, flag-gated
-                    if _why and FLOOR_SECT and (_cand.get("core") or 0) >= E.CORE_EDIT:
+                    if _why and _floor_sect_takes(_cand, mash):
                         # CRATE_FLOOR_SECT: read after the loop, all at once (below)
                         _fs_rows.append((_i, _cand, _sv))
                     elif (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS
-                            and (_cand.get("core") or 0) >= E.CORE_EDIT):
+                            and (_cand.get("core") or 0) >= E.CORE_EDIT
+                            and not _cand.get("pair_read")):    # CRATE_PAIR_READ read it whole
                         _fa_n[0] += 1                   # graded #41: head fp misaligned?
                         _fa = _floor_align(src.get("audio"), _cand, src.get("tmp"))
                         if _fa and _fa.get("pass"):
@@ -9405,7 +9420,7 @@ def _phase2(ctx, on_cand=None):
                     pass
             _gate_rows(candidates, verified, _rejects, _clean_all, measured, base_title,
                        _gate_label, mdir, _reup, res)
-            if CLOSEST_PROVEN and top is None:
+            if CLOSEST_PROVEN and top is None and not mash:
                 try:
                     _pv = _show_proven_row(candidates, _rejects, base_title, base_artist)
                     if _pv:
