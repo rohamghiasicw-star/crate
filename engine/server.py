@@ -6257,7 +6257,47 @@ def _tilt_thin(top, title):
             and not _BASS_WORD.search(title or ""))
 
 
-def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None):
+# CRATE_SAME_SOUND (onesong-1221, Monday 21 December 2026), default OFF. TWO TITLE RULES THREW AWAY
+# UPLOADS THE AUDIO HAD PROVED. The speed-claim rule and the official-release rule below read words,
+# and on 9 of 389 one-song reels between 14 and 21 December the upload they refused was the clip's own
+# audio at the clip's own speed: core 1.000, vspeed 1.000 to 1.002, raw fp 0.817 to 0.972. Wrong pairs
+# do not get there (738 labelled wrong pairs on the test box: 0.690 at most). Examples:
+# "Light Triad - Give Me Everything Tonight (slowed + reverb ...)" 0.931 on DhHGZ0Bhie6, "Baby Hamo
+# (Official Video Music)" 0.953 on DhIUgfZou6R, on a clip that plays the plain song. The case the
+# speed-claim rule was built on is not this one: "ATM (slowed + reverb)" read vspeed 1.234 (accuracy.md).
+# So when NO row passed the gates, a row whose only refusal is one of those two sentences is offered
+# again if its own audio clears the bar below, and every other gate then runs on it as on any row: tempo
+# (already passed), tilt, other song, rendition, fp floor and the time-reversed null. It never competes
+# with a row that passed the gates, so no crown given today can change. tlog `same_sound`.
+SAME_SOUND = os.environ.get("CRATE_SAME_SOUND", "0").strip().lower() in ("1", "true", "yes", "on")
+SAME_SOUND_FP = 0.80        # raw fp on the head read
+SAME_SOUND_CORE = 0.999
+SAME_SOUND_SPEED = 0.0145   # |log2 v|: within 1% of the clip's speed
+_SAME_SOUND_KINDS = ("speedclaim", "official")
+
+
+def _same_sound(c, why):
+    """True when `c` was refused for its title alone and its own audio says it is this clip at this
+    speed (CRATE_SAME_SOUND). A speed nothing measured does not count as the clip's speed: verify()
+    writes a bare 1.0 when it could not read one, so that needs its confidence or the lock."""
+    if not SAME_SOUND or _gate_kind(why) not in _SAME_SOUND_KINDS:
+        return False
+    try:
+        if float(c.get("fp") or 0.0) < SAME_SOUND_FP or float(c.get("core") or 0.0) < SAME_SOUND_CORE:
+            return False
+        if c.get("heard_lane") or (c.get("vspeed_locked") is None
+                                   and float(c.get("speed_conf") or 0.0) < 0.10):
+            return False
+        for v in (c.get("vspeed"), c.get("vspeed_locked")):
+            if v is not None and (float(v) <= 0 or abs(math.log2(float(v))) > SAME_SOUND_SPEED):
+                return False
+        return c.get("vspeed") is not None
+    except (TypeError, ValueError):
+        return False
+
+
+def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None,
+                       title_rules=True):
     """Why this candidate must not be crowned as the exact edit, or None if it may be.
 
     The two speed rules only fire when the clip was measured to be AT NORMAL SPEED. On a
@@ -6288,7 +6328,7 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
       So the ordering fix is scoped to the rule it is actually about.
     """
     title = "%s %s" % (top.get("title") or "", top.get("uploader") or "")
-    if _OFFICIAL.search(title):
+    if title_rules and _OFFICIAL.search(title):
         return "candidate is the official release, not an edit of it"
 
     # -- RULE 1: the speed claim, judged on the MEASURED view. THIS is cog A.
@@ -6321,7 +6361,7 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
         # NOT "clip measured as posted" - nothing measured it. Saying so was the visible
         # half of cog A: the refusal asserted a finding the engine did not have.
         _phrase = "nothing measured a speed shift on this clip"
-    if speed_as_posted and _SPEED_CLAIM.search(title):
+    if title_rules and speed_as_posted and _SPEED_CLAIM.search(title):
         # ...and only for an upload that plays at the clip's own speed (rank_key's speed_exact
         # band): the consistency argument is "the clip IS Shazam's speed edit at 1.0x", so an
         # upload of it must measure 1.0x too. Test box 2026-12-09, FOCUS II with the YouTube
@@ -9074,6 +9114,32 @@ def _phase2(ctx, on_cand=None):
                     _rejects[_i] = (_why, _cand)
                     continue
                 _clean.append((_i, _cand, _sv))
+            if SAME_SOUND and not _clean:
+                # CRATE_SAME_SOUND: nothing passed, and a row was refused for its title alone
+                # while its audio is this clip's at this clip's speed. Every other gate runs.
+                for _i in sorted(_rejects):
+                    _w0, _cand = _rejects[_i]
+                    if not _same_sound(_cand, _w0):
+                        continue
+                    _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                    if not _why:
+                        _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                  tilt_readable=(_sv is None), named=base_title,
+                                                  title_rules=False)
+                    if not _why:
+                        _why = _crown_other_song(_cand, base_title, _reup, res)
+                    if not _why:
+                        _why = _rendition_original_why(_cand, res.get("rendition"))
+                    if not _why:
+                        _why = _crown_fp_floor(_cand, _sv)
+                    E.tlog("same_sound", 0.0, ok=not _why, was=_gate_kind(_w0),
+                           why=(_why or "")[:100], fp=round(float(_cand.get("fp") or 0.0), 4),
+                           v=_cand.get("vspeed"), bass=_cand.get("bass_delta"),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if not _why:
+                        _clean.append((_i, _cand, _sv))
+                for _i, _cand, _sv in _clean:
+                    _rejects.pop(_i, None)
             _clean_all = list(_clean)      # the walk below consumes _clean; rows read this
 
             def _tempo_d(c):
