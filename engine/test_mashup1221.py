@@ -186,6 +186,25 @@ class Read(Flags):
         finally:
             E.PAIR_READ_MAX = old
 
+    def test_fetch_beside_the_head(self):
+        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+        row = lambda t, u="https://soundcloud.com/u/right": {"url": u, "title": t, "duration": 80}
+        self.assertIsNone(run.pair_fetch(row("Naza - Tout Donner"), self.tmp, 1, None))
+        self.assertIsNone(run.pair_fetch(row("red cum", "https://youtu.be/x"), self.tmp, 1, None))
+        fs = [run.pair_fetch(row("red cum"), self.tmp, 20 + i, None, fast=True) for i in range(6)]
+        self.assertEqual(sum(1 for f in fs if f is not None), E.PAIR_FETCH_FAST)
+        path = fs[0].result(timeout=30)[0]
+        self.assertTrue(os.path.exists(path))
+        for f in fs:
+            run.pair_drop(f)                                # the head matched: nothing is left behind
+        for f in fs[:E.PAIR_FETCH_FAST]:
+            if not f.cancelled():
+                f.result(timeout=30)
+        time.sleep(0.2)
+        self.assertEqual([x for x in os.listdir(self.tmp) if x.startswith("pr2")], [])
+        run.close()
+        self.assertIsNone(run.pair_fetch(row("red cum"), self.tmp, 9, None))
+
     def test_join_never_waits_long(self):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})
         from concurrent.futures import Future
