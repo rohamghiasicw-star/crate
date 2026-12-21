@@ -13694,7 +13694,8 @@ class _SeekRun(object):
             return self._pclip
 
     def _pair_read(self, j):
-        """The read itself. -> {"adopt", "v", "path", "row", "fp", "core"} or None (the head stands)."""
+        """The read itself. -> {"adopt", "v", "path", "row", "fp", "core"}; {"adopt": False} when the whole
+        upload was read and does not hold the clip; None when it could not be read (the head stands)."""
         c, v, tmp, idx, bud = j["row"], j["v"], j["tmp"], j["idx"], j["bud"]
         clip_audio, clip_ctx = j["clip"], j["ctx"]
         hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
@@ -13755,7 +13756,7 @@ class _SeekRun(object):
                     break
             if best is None:
                 info["skip"] = "no line"
-                return None
+                return {"adopt": False}
             al, rv, vh, tag = best
             segs = al["segs"]
             cover = sum(1 for x in segs if x[2] >= PAIR_SEG_FP) / float(len(segs))
@@ -13764,7 +13765,7 @@ class _SeekRun(object):
                         at=round(al["off"] * _FP_DT * vh, 2), segs=[round(x[2], 3) for x in segs])
             if al["mean"] < PAIR_SEG_FP or al["mean"] - rv < PAIR_GAP or cover < PAIR_COVER:
                 info["skip"] = "no line"
-                return None
+                return {"adopt": False}
             # the clip window to verify: its first 20 s, else the best aligned 20 s (talking over
             # the start, DhByLyGIZ57)
             cd = self.clip_dur(clip_audio) or 24.0
@@ -13800,7 +13801,7 @@ class _SeekRun(object):
                     break
             info["adopted"] = bool(ok)
             if not ok or dead():
-                return None
+                return None if dead() else {"adopt": False}
             keep = w
             with self.lock:
                 self.pair_adopted += 1
@@ -13843,7 +13844,9 @@ class _SeekRun(object):
                 self.pair_late += 1
                 continue
             got = fut.result()
-            if not got or (c.get("_seek") or {}).get("state") == "section":
+            if got and not got.get("adopt"):
+                c["pair_tried"] = True          # read whole and refused: no later check reads it again
+            if not got or not got.get("adopt") or (c.get("_seek") or {}).get("state") == "section":
                 continue
             c["_seek"] = {"entry": "pair|" + (c.get("url") or ""), "meas": "section",
                           "head_ok": False, "mix": False, "head": head, "sec": got,
