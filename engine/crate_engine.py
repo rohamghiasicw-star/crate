@@ -12962,7 +12962,7 @@ _SC_SNIP_MEMO = {}        # track url -> (t, None | {"policy", "dur", "full"}), 
 PAIR_READ = _speed_flag("CRATE_PAIR_READ", False)
 PAIR_READ_MAX = int(os.environ.get("CRATE_PAIR_READ_MAX", 14))        # reads a scan, best title first
 PAIR_FETCH_MAX = int(os.environ.get("CRATE_PAIR_FETCH_MAX", 12))      # of which SoundCloud whole-upload fetches
-PAIR_FETCH_FAST = 4         # ...and of those, how many the fast lane may start
+PAIR_FETCH_FAST = 4         # ...and of those, how many fast lane rows get one (pair_release)
 PAIR_READ_WORKERS = int(os.environ.get("CRATE_PAIR_READ_WORKERS", 5))
 PAIR_SPAN = 240.0           # seconds of the upload read
 PAIR_MAX_DUR = 900.0        # a longer upload is a set or a compilation
@@ -13522,6 +13522,7 @@ class _SeekRun(object):
         self._pq = []               # queued reads, taken best title first
         self._pfx = None            # the whole-upload fetches' executor
         self.pair_fetches = 0
+        self.pair_held = []         # fast lane rows whose head did not match, read once wave 1 starts
         self.pair_n = 0
         self.pair_adopted = 0
         self.pair_late = 0
@@ -13582,11 +13583,11 @@ class _SeekRun(object):
         one of the clip's songs and the scan has a fetch left. -> a future of the wav path, or None."""
         u = c.get("url") or ""
         dur = _dur_s(c)
-        if (not PAIR_READ or not self.pair or self.closed or "soundcloud.com" not in u
+        if (not PAIR_READ or not self.pair or self.closed or fast or "soundcloud.com" not in u
                 or (dur and (dur < 12 or dur > PAIR_MAX_DUR)) or not self._pair_rank(c.get("title"))):
             return None
         with self.lock:
-            if self.closed or self.pair_fetches >= (PAIR_FETCH_FAST if fast else PAIR_FETCH_MAX):
+            if self.closed or self.pair_fetches >= PAIR_FETCH_MAX:
                 return None
             self.pair_fetches += 1
             if self._pfx is None:
@@ -13624,7 +13625,17 @@ class _SeekRun(object):
         if pre is not None and not pre.cancel():
             pre.add_done_callback(rm)
 
-    def pair_offer(self, c, v, path, clip_audio, clip_ctx, tmp, idx, bud, pre=None):
+    def pair_release(self):
+        """The main search is in: read the fast lane's best-titled rows now. Fetched inside the lane
+        they slowed that search down (test box, 2026-12-21: it came in 3 to 4 s later)."""
+        held, self.pair_held = self.pair_held, []
+        held.sort(key=lambda a: (-self._pair_rank(a[0].get("title")), -float(a[1].get("fp") or 0)))
+        for a in held[:PAIR_FETCH_FAST]:
+            fut = self.pair_offer(*a)
+            if fut is not None:
+                a[0]["_pair_fut"] = (fut, {"v": a[1], "path": a[2]}, True)
+
+    def pair_offer(self, c, v, path, clip_audio, clip_ctx, tmp, idx, bud, pre=None, fast=False):
         """Queue the whole-upload read of a row whose head did not match. -> its future, or None.
         The workers take the row whose title names the most of the clip's songs first, so
         PAIR_READ_MAX is spent on those."""
@@ -13635,6 +13646,10 @@ class _SeekRun(object):
             return None                         # a head that matched is its own aligned reading
         yt = _is_yt_row(c)
         if yt and not self.pair_head_s(c):
+            return None
+        if fast:
+            if not yt and self._pair_rank(c.get("title")):
+                self.pair_held.append((c, v, path, clip_audio, clip_ctx, tmp, idx, bud))
             return None
         if not yt and pre is None:              # a lane row: its fetch starts now
             pre = self.pair_fetch(c, tmp, idx, bud)
@@ -15638,7 +15653,7 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         if PAIR_READ and _seek is not None and _seek.pair and not (_sk or {}).get("adopt"):
             # CRATE_PAIR_READ: a two-song clip, and this head (or its section) did not match
             _pfu = _seek.pair_offer(c, v, got, clip_audio, clip_ctx, tmp, start + i, _bud,
-                                    pre=(_pp or {}).get("pre"))
+                                    pre=(_pp or {}).get("pre"), fast=(start == FAST_FILE_BASE))
             if _pfu is not None:
                 (_pp or {})["pre"] = None       # the read owns the file now
                 _pf = (_pfu, {"v": v, "path": got}, _seek._pair_rank(c.get("title")) > 0)
@@ -17236,6 +17251,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         raise
     # the declined fast-path rows join the pool: scores and files travel with them, a URL
     # the broad search also found inherits them instead of being fetched again.
+    if _fast_carry and PAIR_READ and _seek_run() is not None and _seek_run().pair:
+        try:
+            _seek_run().pair_release()          # CRATE_PAIR_READ: the carried rows' whole uploads
+        except Exception as e:
+            tlog("pair_read", 0.0, error="release " + type(e).__name__)
     if _fast_carry:
         _by_fast = {c["url"]: c for c in cands}
         _carry_keys = ("_spec", "path", "spectral", "fp", "arr", "core", "vscore", "score",

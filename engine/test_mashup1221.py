@@ -231,13 +231,14 @@ class Read(Flags):
         row = lambda t, u="https://soundcloud.com/u/right": {"url": u, "title": t, "duration": 80}
         self.assertIsNone(run.pair_fetch(row("Naza - Tout Donner"), self.tmp, 1, None))
         self.assertIsNone(run.pair_fetch(row("red cum", "https://youtu.be/x"), self.tmp, 1, None))
-        fs = [run.pair_fetch(row("red cum"), self.tmp, 20 + i, None, fast=True) for i in range(6)]
-        self.assertEqual(sum(1 for f in fs if f is not None), E.PAIR_FETCH_FAST)
+        self.assertIsNone(run.pair_fetch(row("red cum"), self.tmp, 1, None, fast=True))     # held, see below
+        fs = [run.pair_fetch(row("red cum"), self.tmp, 20 + i, None) for i in range(E.PAIR_FETCH_MAX + 2)]
+        self.assertEqual(sum(1 for f in fs if f is not None), E.PAIR_FETCH_MAX)
         path = fs[0].result(timeout=30)[0]
         self.assertTrue(os.path.exists(path))
         for f in fs:
             run.pair_drop(f)                                # the head matched: nothing is left behind
-        for f in fs[:E.PAIR_FETCH_FAST]:
+        for f in fs[:E.PAIR_FETCH_MAX]:
             if not f.cancelled():
                 f.result(timeout=30)
         time.sleep(0.2)
@@ -258,6 +259,23 @@ class Read(Flags):
             E.PAIR_JOIN_WAIT = old
         self.assertEqual((run.pair_late, "_pair_fut" in c), (1, False))
         self.assertNotIn("pair_read", c)                    # not read: another check may read it
+
+    def test_fast_lane_rows_wait_for_the_main_search(self):
+        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+        v = {"core": 0.1, "fp": 0.5, "speed": 1.0, "speed_conf": 0.0}
+        rows = [{"url": "https://soundcloud.com/u/right", "title": t, "duration": 80}
+                for t in ("other song", "red cum", "red cum x blow", "blow", "red cum", "blow", "red cum")]
+        for i, c in enumerate(rows):
+            self.assertIsNone(run.pair_offer(c, v, "/x", self.clip, self.ctx, self.tmp, 40 + i, None, fast=True))
+        self.assertEqual((run.pair_fetches, run.pair_n, len(run.pair_held)), (0, 0, 6))
+        run.pair_release()
+        got = [c for c in rows if c.get("_pair_fut")]
+        self.assertEqual((len(got), run.pair_held), (E.PAIR_FETCH_FAST, []))
+        self.assertIn(rows[2], got)                         # the title naming both songs first
+        for c in got:
+            c["_pair_fut"][0].result(timeout=60)
+        self.assertEqual(run.pair_join(rows, None), E.PAIR_FETCH_FAST)
+        run.close()
 
     def test_mark_on_a_refused_row(self):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})
