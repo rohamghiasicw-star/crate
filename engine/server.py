@@ -5911,6 +5911,10 @@ def _floor_align(clip_audio, cand, tmpdir):
         out = {"at": round(at, 2), "s": best[2], "slide": round(best[0], 4),
                "fp": round(wf, 4), "core": round(float(w.get("core") or 0), 4),
                "speed": round(ws, 4), "rev_fp": round(rf, 4), "gap": round(wf - rf, 4)}
+        if FLOOR_SECT:                  # the section's other readings, for _floor_sect_row
+            out.update(arr=w.get("arr"), speed_conf=w.get("speed_conf"), rev_core=r.get("core"),
+                       bass_delta=round(float(w.get("bass_delta") or 0.0), 3),
+                       slope_delta=w.get("slope_delta"))
         hv = cand.get("vspeed_locked") or cand.get("vspeed") or 1.0
         out["head_speed"] = round(float(hv), 4)
         out["speed_contradicted"] = abs(math.log2(max(ws, 1e-3) / float(hv))) > _TEMPO_EXACT
@@ -5925,6 +5929,80 @@ def _floor_align(clip_audio, cand, tmpdir):
         return None
     finally:
         shutil.rmtree(fd, ignore_errors=True)
+
+
+# ---- CRATE_FLOOR_SECT (othersong-1221): THE FLOOR'S OWN SECTION READ MAY CROWN -------------
+# Kodak Black "Already" (vt.tiktok.com/ZSGgKfkVQ, Konnor's pick, Sun 20 Dec 2026): the picked
+# upload "Already - Kodak black bass boosted" read head fp 0.585, the floor refused it, and the
+# card said "Different song". _floor_align had already found the clip 23.65 s into that upload at
+# fp 0.728, core 1.000, reversed 0.589, and threw the reading away because narrow mode only lifts
+# a row whose section also contradicts the head's SPEED. A boosted upload at the clip's own speed
+# never contradicts it. With this flag a floor-refused row is adopted on its section (the way a
+# CRATE_SEEK_MOFF row is: seek_at, the section's core / fp / speed / EQ, the head's kept beside
+# them) and takes the crown when, and only when, nothing else did:
+#   - no row passed the gates, and no owner's correction crowned (a crown is never moved);
+#   - the section reads fp >= FLOOR_SECT_FP, core >= CORE_SAME, at the clip's own speed
+#     (_TEMPO_EXACT), and its raw fp beats the time-reversed section by FLOOR_SECT_GAP;
+#   - the adopted row passes every pure gate again, on the section's numbers (the tilt rule reads
+#     the section's EQ, not the intro's).
+# The first rank_key row within FLOOR_SECT_NEAR fp of the best section takes it: two boosts of one
+# master read within 0.01 of each other and fp does not order those. The rows are read at once, so
+# two reads cost what one did. Off (default) = the code above, unchanged.
+FLOOR_SECT = os.environ.get("CRATE_FLOOR_SECT", "0").strip().lower() not in ("", "0", "false", "off", "no")
+FLOOR_SECT_FP = float(os.environ.get("CRATE_FLOOR_SECT_FP", 0.70))
+FLOOR_SECT_GAP = float(os.environ.get("CRATE_FLOOR_SECT_GAP", 0.12))
+FLOOR_SECT_NEAR = 0.03
+FLOOR_SECT_ROWS = int(os.environ.get("CRATE_FLOOR_SECT_ROWS", 4))    # reads a scan, when nothing passed
+FLOOR_SECT_WAIT = float(os.environ.get("CRATE_FLOOR_SECT_WAIT", 8.0))
+
+
+def _floor_sect_row(cand, fa):
+    """The row as its section reads it (a copy, seek_at set), or None when the section does not
+    prove the recording at the clip's own speed."""
+    try:
+        fp, core, gap, sp = (float(fa["fp"]), float(fa["core"]), float(fa["gap"]), float(fa["speed"]))
+    except (TypeError, KeyError, ValueError):
+        return None
+    if (fp < FLOOR_SECT_FP or core < E.CORE_SAME or gap < FLOOR_SECT_GAP or sp <= 0
+            or abs(math.log2(sp)) > _TEMPO_EXACT):
+        return None
+    return dict(cand, core=core, fp=fp, arr=fa.get("arr"), vspeed=sp, vspeed_locked=None,
+                speed_conf=fa.get("speed_conf"), bass_delta=fa.get("bass_delta") or 0.0,
+                slope_delta=fa.get("slope_delta"), seek_at=fa.get("at"), seek_clip_at=None,
+                core_head=cand.get("core"), fp_head=cand.get("fp"), floor_sect=True)
+
+
+def _floor_reads(src, rows):
+    """{pool index: _floor_align's reading} for [(i, cand, sv)], read at once; a read that is not
+    back after FLOOR_SECT_WAIT is left out (its thread ends on its own fetch timeouts)."""
+    out, ex, t_end = {}, ThreadPoolExecutor(max_workers=max(1, len(rows))), time.time() + FLOOR_SECT_WAIT
+    try:
+        futs = [(i, ex.submit(_floor_align, src.get("audio"), c, src.get("tmp"))) for i, c, _s in rows]
+        for i, f in futs:
+            try:
+                out[i] = f.result(timeout=max(0.05, t_end - time.time()))
+            except Exception:
+                out[i] = None
+    finally:
+        ex.shutdown(wait=False)
+    return out
+
+
+def _floor_sect_pick(rows, gates):
+    """rows: [(pool index, cand, fa)] floor-refused rows with their section reads, rank order.
+    gates(row) -> refusal or None. -> ((i, cand, adopted row) or None, log rows)."""
+    ok, log = [], []
+    for i, c, fa in rows:
+        r = _floor_sect_row(c, fa) if fa else None
+        why = "no read" if not fa else ("section" if r is None else gates(r))
+        log.append([(c.get("title") or "")[:50], (c.get("url") or "")[:100], (fa or {}).get("at"),
+                    (fa or {}).get("fp"), (fa or {}).get("gap"), (why or "ok")[:60]])
+        if not why:
+            ok.append((i, c, r))
+    if not ok:
+        return None, log
+    top = max(r["fp"] for _i, _c, r in ok)
+    return next(x for x in ok if x[2]["fp"] >= top - FLOOR_SECT_NEAR), log
 
 
 # ---- GRADED #16: THE APPLE PREVIEW AS A SPEED REFERENCE (label only) ---------------------
@@ -6823,6 +6901,47 @@ def _closest_usable(r, song_words, artist_words=(), artist_names=()):
     return core >= E.CORE_SAME or _closest_artist_named(r, artist_names)
 
 
+# ---- CRATE_CLOSEST_PROVEN (othersong-1221): THE CARD NAMES A FINGERPRINT-PROVEN UPLOAD FIRST -------
+# "Outside" (ig DgMMsLNuzm1, Konnor X + "none of these", Sun 20 Dec 2026). The reel plays
+# "outside (mylancore remix)" at 0.892x: Italo7's copy verified at core 1.000, fp 0.902 (reversed
+# 0.603). It ranked 8th, past the 6 rows the page gets, under rows at the clip's speed whose core
+# saturated on arr alone, and the card named another song called Outside (core 1.000, fp 0.533).
+# Live 16-21 Dec: 23 of 237 uncrowned hunts showed a row at fp <= 0.62, or only the song, over an
+# upload at fp >= 0.70. With this flag, on a hunt with no crown:
+#   - the best proven row (core >= CORE_SAME, raw fp >= CLOSEST_PROVEN_FP, refused for tempo, EQ or
+#     a speed title only, its title naming the song) joins the shown list when it sat past row 6;
+#   - _closest_pick chooses among proven rows when there is one.
+# Display only: no crown, no rank and no row's figure changes. Off by default.
+CLOSEST_PROVEN = os.environ.get("CRATE_CLOSEST_PROVEN", "0").strip().lower() not in ("", "0", "false", "off", "no")
+CLOSEST_PROVEN_FP = float(os.environ.get("CRATE_CLOSEST_PROVEN_FP", 0.70))
+_CLOSEST_PROVEN_KINDS = ("tempo", "tilt", "speedclaim")
+
+
+def _fp_proven(core, fp):
+    return (isinstance(core, (int, float)) and isinstance(fp, (int, float)) and not isinstance(fp, bool)
+            and core >= E.CORE_SAME and fp >= CLOSEST_PROVEN_FP)
+
+
+def _show_proven_row(candidates, rejects, base_song, base_artist):
+    """Append the best proven row that sits past the shown rows (see above). -> its url or None."""
+    sw, aw = _closest_song_words(base_song), _closest_words(base_artist)
+    shown = {r.get("url") for r in candidates}
+    best = None
+    for _i, (why, c) in (rejects or {}).items():
+        if (c.get("url") in shown or _gate_kind(why) not in _CLOSEST_PROVEN_KINDS
+                or not _fp_proven(c.get("core"), c.get("fp"))
+                or not _closest_names_song(c.get("title"), sw, aw)):
+            continue
+        if best is None or c["fp"] > best[0]["fp"]:
+            best = (c, why)
+    if best is None:
+        return None
+    row = _cand_row(best[0])
+    row["gate"] = {"kind": _gate_kind(best[1]), "why": best[1]}
+    candidates.append(row)
+    return row["url"]
+
+
 def _closest_key(r):
     fig = r.get("fig")
     v = r.get("vspeed")
@@ -6853,6 +6972,8 @@ def _closest_pick(res, where="hunt"):
             src = {"url": ex.get("url"), "title": ex.get("title"), "fig": ex.get("fig")}
             ok = [r for r in ok if r.get("url") != ex.get("url")]
             ex = None
+        if CLOSEST_PROVEN and not ex:
+            ok = [r for r in ok if _fp_proven(r.get("core"), r.get("fp_raw"))] or ok
         if ex and (ex.get("url") or ex.get("title")):
             pick = {"kind": "crown", "url": ex.get("url"), "title": ex.get("title"),
                     "fig": ex.get("fig"), "why": "the crowned upload"}
@@ -9023,6 +9144,7 @@ def _phase2(ctx, on_cand=None):
                            else (res.get("reupload") or {}).get("speed_vs_credit"))
             _fp_floor_hits = []            # ROOTFIX B: rows the fp floor refused
             _fa_n = [0]                    # FP_FLOOR_ALIGN rows looked at this scan
+            _fs_rows, _fs_read = [], {}    # CRATE_FLOOR_SECT: floor-refused rows, their section reads
             _clean = []
             for _i, _cand in enumerate(_gate_pool or []):
                 _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
@@ -9039,7 +9161,10 @@ def _phase2(ctx, on_cand=None):
                     _why = _rendition_original_why(_cand, res.get("rendition"))
                 if not _why:
                     _why = _crown_fp_floor(_cand, _sv)          # ROOTFIX B, flag-gated
-                    if (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS
+                    if _why and FLOOR_SECT and (_cand.get("core") or 0) >= E.CORE_EDIT:
+                        # CRATE_FLOOR_SECT: read after the loop, all at once (below)
+                        _fs_rows.append((_i, _cand, _sv))
+                    elif (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS
                             and (_cand.get("core") or 0) >= E.CORE_EDIT):
                         _fa_n[0] += 1                   # graded #41: head fp misaligned?
                         _fa = _floor_align(src.get("audio"), _cand, src.get("tmp"))
@@ -9051,6 +9176,21 @@ def _phase2(ctx, on_cand=None):
                     _rejects[_i] = (_why, _cand)
                     continue
                 _clean.append((_i, _cand, _sv))
+            if _fs_rows and FP_FLOOR_ALIGN:
+                # CRATE_FLOOR_SECT: the same first _FA_MAX_ROWS reads as today, together, and up to
+                # FLOOR_SECT_ROWS when no row passed. A narrow pass goes back to its place in the walk.
+                _fs_want = _fs_rows[:_FA_MAX_ROWS]
+                if not _clean:              # only SoundCloud rows can be read past today's two
+                    _fs_want = _fs_want + [r for r in _fs_rows[_FA_MAX_ROWS:]
+                                           if "soundcloud.com" in (r[1].get("url") or "")
+                                           ][:max(0, FLOOR_SECT_ROWS - _FA_MAX_ROWS)]
+                _fs_read = _floor_reads(src, _fs_want)
+                for _i, _cand, _sv in _fs_rows[:_FA_MAX_ROWS]:
+                    if (_fs_read.get(_i) or {}).get("pass"):
+                        _rejects.pop(_i, None)
+                        _fp_floor_hits = [c for c in _fp_floor_hits if c is not _cand]
+                        _clean.append((_i, _cand, _sv))
+                _clean.sort(key=lambda r: r[0])
             _clean_all = list(_clean)      # the walk below consumes _clean; rows read this
 
             def _tempo_d(c):
@@ -9177,6 +9317,34 @@ def _phase2(ctx, on_cand=None):
                             _fig_label(res, measured, _reup, top, _source_v) or ""))
                     except Exception:
                         pass
+            if top is None and _fs_read:
+                # CRATE_FLOOR_SECT: nothing was crowned, so a floor-refused row whose SECTION proves
+                # the recording at the clip's speed takes it (never raises: no crown, as today).
+                try:
+                    def _fs_gates(c):
+                        return (_crown_tempo_mismatch(c, measured, base_title, res=res)[0]
+                                or _crown_contradicts(c, _gate_label, mdir, measured=measured, named=base_title)
+                                or _crown_other_song(c, base_title, _reup, res)
+                                or _rendition_original_why(c, res.get("rendition")))
+                    _fs_pick, _fs_log = _floor_sect_pick(
+                        [(_i, _c, _fs_read.get(_i)) for _i, _c, _s in _fs_rows if _i in _fs_read], _fs_gates)
+                    if _fs_pick is not None:
+                        _fi, _fc, _fr = _fs_pick
+                        _fc.update(_fr)                 # `verified` holds this dict
+                        for _k, _r in enumerate(candidates):
+                            if _r.get("url") == _fc.get("url"):
+                                candidates[_k] = _cand_row(_fc)
+                        _rejects.pop(_fi, None)
+                        _fp_floor_hits = [c for c in _fp_floor_hits if c is not _fc]
+                        top, _source_v = _fc, None
+                        for _k in ("unsure", "weak_exact", "crown_rejected"):
+                            res.pop(_k, None)
+                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                            _fig_label(res, measured, _reup, top, None) or ""))
+                    E.tlog("floor_sect", 0.0, url=key[:120], crowned=(top or {}).get("url"),
+                           title=((top or {}).get("title") or "")[:60], rows=_fs_log)
+                except Exception as _fsex:
+                    E.tlog("floor_sect", 0.0, url=key[:120], error=type(_fsex).__name__)
             if top is None:
                 # every row above the bar was refused - report the FIRST refusal, which is
                 # the one about the strongest candidate and the one worth showing.
@@ -9226,6 +9394,13 @@ def _phase2(ctx, on_cand=None):
                     pass
             _gate_rows(candidates, verified, _rejects, _clean_all, measured, base_title,
                        _gate_label, mdir, _reup, res)
+            if CLOSEST_PROVEN and top is None:
+                try:
+                    _pv = _show_proven_row(candidates, _rejects, base_title, base_artist)
+                    if _pv:
+                        E.tlog("closest_proven", 0.0, url=key[:120], shown=_pv[:120])
+                except Exception as _pex:
+                    E.tlog("closest_proven", 0.0, url=key[:120], error=type(_pex).__name__)
             # NULL CONTROL on the survivor. Runs last and only on a core >= CORE_SAME
             # claim, so it costs one download plus one verify on the single candidate we
             # are about to present as proven.
