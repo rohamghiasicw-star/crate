@@ -3,6 +3,8 @@ approved mockups (branch paywall-mock-1218, 0ee2e37: ?pwmock=A2i and ?pwmock=E2r
 
   A2i  the onboarding card's paywall step, between "Share a reel to Addify" and "Let's try it on a reel", so it is
        seen before the Instagram / TikTok buttons take the person out of the app. "Not now" goes on to Try it.
+       ONB FREE 1219: "Not now" is now a real button right under the purple one, "Start with N free scans" (N the
+       server's free_scans), and "Start scanning" shows the step too, as the last screen before Home (section 1d).
   E2   the full-screen paywall wherever openPaywall() opens it: the free-scan pill, Upgrade, a clip after the free
        scans, back home after the last one, the owners' "Show paywall" row.
 
@@ -11,10 +13,11 @@ StoreKit stand-in shaped like StoreKitHandler (EngineWebView.swift); nothing lea
 store answers in window.__pwm before the page boots.
 
 Check ids: O* the onboarding step, B* buying from it, P* phones that skip it (Plus, no answer, no store, owner), R* the
-owners' replay, E* the full-screen paywall, C* copy, M* motion, S* stats events, L* layout, A* Android, X* errors.
+owners' replay, E* the full-screen paywall, C* copy, M* motion, S* stats events, L* layout, A* Android, X* errors,
+F* the free button (ONB FREE 1219), G* the "Start scanning" way to the step.
 
 Screenshots of the real flow (not the mock) at 390x844 and 375x667 go to PWLIVE_SHOTS (default ./shots-paywall-live):
-onb-paywall-*, e2-pill-*, plus-skip-*.
+onb-paywall-*, onb-start-*, e2-pill-*, plus-skip-*.
 
 Usage: PW_BROWSER=chrome /usr/bin/python3 test_paywall_live1219.py [crate.html]
        PW_BROWSER=chrome uses the installed Google Chrome, PW_BROWSER=chromium Playwright's; default WebKit."""
@@ -72,7 +75,9 @@ PW = r"""(which)=>{var onb=which==='onb', p=onb?'ob-':'', root=onb?document.getE
   tiles:tiles, go:go?{text:go.textContent, disabled:go.disabled, vis:vis(go), box:box(go)}:null,
   legal:txt(document.getElementById(p+'pwlegal')), msg:txt(document.getElementById(p+'pwm')),
   links:root?[].map.call(root.querySelectorAll('.pwelinks a'),function(a){return [a.textContent,a.getAttribute('href'),a.getAttribute('target')];}):[],
-  notnow:vis(document.getElementById('ob-pwno')), x:(function(x){return x?{vis:vis(x),label:x.getAttribute('aria-label')}:null;})(onb?null:document.getElementById('pwx')),
+  notnow:vis(document.getElementById('ob-pwno')), free:(function(f){if(!f) return null; var c=getComputedStyle(f);
+    return {text:txt(f), vis:vis(f), box:box(f), tag:f.tagName, bg:c.backgroundColor, bw:parseFloat(c.borderTopWidth)||0, bc:c.borderTopColor, color:c.color,
+      fs:parseFloat(c.fontSize), afterGo:!!go&&go.nextElementSibling===f};})(onb?document.getElementById('ob-pwno'):null), x:(function(x){return x?{vis:vis(x),label:x.getAttribute('aria-label')}:null;})(onb?null:document.getElementById('pwx')),
   all:txt(root), dlgLabel:dlg?dlg.getAttribute('aria-label'):'', focusIn:!!dlg&&dlg.contains(document.activeElement),
   box:box(onb?document.querySelector('#onb .onbcard'):scroller), vw:innerWidth, vh:innerHeight,
   scroll:scroller?[scroller.scrollHeight,scroller.clientHeight]:null, overX:document.documentElement.scrollWidth-innerWidth,
@@ -101,7 +106,7 @@ async def main():
         if eng == "chrome": b = await p.chromium.launch(channel="chrome", headless=True)
         elif eng == "chromium": b = await p.chromium.launch(headless=True)
         else: b = await p.webkit.launch(headless=True)
-        async def fresh(size="390x844", store=True, pwm=None, seen=False, owner=False, plat="ios", reduced=False, dsf=2, wait=1800):
+        async def fresh(size="390x844", store=True, pwm=None, seen=False, owner=False, plat="ios", reduced=False, dsf=2, wait=1800, free=None):
             w, h, st_, sb = SIZES[size]
             ctx = await b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dsf, has_touch=True, color_scheme="dark",
                                       user_agent=UA, reduced_motion="reduce" if reduced else "no-preference")
@@ -114,7 +119,9 @@ async def main():
                 if route.request.url.startswith(origin): return await route.continue_()
                 return await route.fulfill(status=404, body="")
             await ctx.route("**/*", outside)
-            await ctx.route("**/onb/flags", lambda route: route.fulfill(status=200, content_type="application/json", body='{"tryit":true}'))
+            flags = {"tryit": True}
+            if free is not None: flags["free_scans"] = free   # FREE SCANS 1219: the server's number (no answer: the page's default, 3)
+            await ctx.route("**/onb/flags", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(flags)))
             pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.errs = errs
             await pg.goto(origin + "/?engine=" + origin, wait_until="load")
             if wait: await pg.wait_for_timeout(wait)
@@ -130,9 +137,10 @@ async def main():
             except Exception as e: check("X-" + name, "section ran to the end", False, str(e)[:300])
 
         # ---- 1. a fresh install, free (the store says no Plus): the paywall step comes before Try it, both sizes
+        #      (ONB FREE 1219: the server says 4 free scans, as live)
         async def _s1():
             for size in SIZES:
-                ctx, pg = await fresh(size, pwm={"pro": False}, dsf=3)
+                ctx, pg = await fresh(size, pwm={"pro": False}, dsf=3, free=4)
                 s0 = await onb(pg); await to_share(pg); s1 = await onb(pg)
                 n0 = len(ctx.reqs)
                 await tap_try(pg)
@@ -155,12 +163,18 @@ async def main():
                       t[0]["per"] == "per year" and t[0]["small"] == "About $2.08 a month" and t[0]["green"] and
                       t[1]["name"] == "Monthly" and t[1]["checked"] == "false" and t[1]["price"] == "$4.99" and t[1]["per"] == "per month" and
                       t[1]["small"] == "Billed every month" and not t[1]["tag"], t)
-                check("O5", lab + ": 'Start 3-day free trial', Apple's terms line, Terms / Privacy / Restore, Not now; no close X",
+                check("O5", lab + ": 'Start 3-day free trial', Apple's terms line, Terms / Privacy / Restore, the free button; no close X",
                       s["go"] and s["go"]["text"] == "Start 3-day free trial" and not s["go"]["disabled"] and s["go"]["vis"] and s["legal"] == LEGAL_Y and
                       s["links"] == [["Terms of Use", "https://support.addify.app/terms.html", "_blank"],
                                      ["Privacy Policy", "https://support.addify.app/privacy.html", "_blank"], ["Restore purchases", "#", None]] and
                       s["notnow"] and s["x"] is None, s)
                 check("C2", lab + ": no 'Cancel by' anywhere on the card", "cancel by" not in s["all"].lower(), s["all"])
+                f, g = s["free"], s["go"]
+                check("F1", lab + ": 'Not now' is now a real button right under the purple one: 'Start with 4 free scans' (the server's 4), "
+                      "full width, 44 pt or taller, a filled ground and a border, readable type",
+                      f and f["tag"] == "BUTTON" and f["text"] == "Start with 4 free scans" and f["vis"] and f["afterGo"] and
+                      f["box"]["h"] >= 44 and f["box"]["l"] == g["box"]["l"] and f["box"]["r"] == g["box"]["r"] and 0 <= f["box"]["t"] - g["box"]["b"] <= 16 and
+                      f["bg"] not in ("rgba(0, 0, 0, 0)", "transparent") and f["bw"] >= 1 and f["fs"] >= 15 and "Not now" not in s["all"], [f, g["box"]])
                 check("L1", lab + ": the card fits the screen with nothing scrolled or cut off, every control on screen",
                       s["box"]["t"] >= 0 and s["box"]["b"] <= s["vh"] and s["scroll"][0] <= s["scroll"][1] + 1 and s["overX"] <= 0 and
                       s["go"]["box"]["b"] <= s["box"]["b"], [s["box"], s["scroll"], s["vh"], s["go"]])
@@ -169,7 +183,7 @@ async def main():
                 n1 = len(ctx.reqs)
                 await pg.click("#ob-pwno"); await pg.wait_for_timeout(800)
                 s2 = await onb(pg)
-                check("O6", lab + ": Not now goes on to 'Let's try it on a reel' (dot 4 of 4), with Instagram, TikTok and Not now",
+                check("O6", lab + ": 'Start with 4 free scans' goes on to 'Let's try it on a reel' (dot 4 of 4), with Instagram, TikTok and Not now",
                       s2["open"] and s2["h"] == "Let's try it on a reel" and s2["dots"] == "ooo*" and s2["btns"] == ["Instagram", "TikTok", "Not now"], s2)
                 check("S2", lab + ": /ev counts onb_pw_not_now, and no purchase was asked for",
                       evs(ctx, n1) == ["onb_pw_not_now"] and "buy" not in s2["calls"], [evs(ctx, n1), s2["calls"]])
@@ -198,7 +212,7 @@ async def main():
             check("L3", "375x667 card: a two-line store line floats over the proof's edge; the proof, the pill and the button stay put, clear of the dots",
                   b2["msg"] and b2["msg"]["text"].startswith("We got your purchase.") and b2["hero"] == a["hero"] and b2["found"] == a["found"] and
                   b2["go"] == a["go"] and b2["found"]["t"] > a["dots"]["b"], [a, b2])
-            check("L4", "375x667 card: Terms, Privacy and Restore each answer a tap over a 44 pt height (Not now right under them)",
+            check("L4", "375x667 card: Terms, Privacy and Restore each answer a tap over a 44 pt height (the card's last row)",
                   a["links"] == [True, True, True], a["links"])
             await ctx.close()
             ctx, pg = await fresh("375x667", pwm={"pro": False}, seen=True)
@@ -219,6 +233,84 @@ async def main():
                   d1 == "*ooo" and d2 == "o*oo", [d0, d1, d2])
             await ctx.close()
         await section("s1b", _s1b)
+
+        # ---- 1c. ONB FREE 1219: the free button's number is the server's free_scans
+        async def _s1c():
+            for N in (3, 4):
+                ctx, pg = await fresh(pwm={"pro": False}, free=N)
+                await to_share(pg); await tap_try(pg)
+                s = await pw(pg, "onb")
+                check("F2-%d" % N, "Server says free_scans %d: the card's free button reads 'Start with %d free scans' (FREE_SCANS %d)" % (N, N, N),
+                      s["open"] and s["free"] and s["free"]["text"] == "Start with %d free scans" % N and
+                      await pg.evaluate("()=>FREE_SCANS") == N, [s["open"], s["free"]])
+                await ctx.close()
+            ctx, pg = await fresh(pwm={"pro": False}, free=4)
+            await to_share(pg); await tap_try(pg)
+            await pg.evaluate("()=>freeScansSet(3)"); a = (await pw(pg, "onb"))["free"]["text"]
+            await pg.evaluate("()=>freeScansSet(1)"); b1 = (await pw(pg, "onb"))["free"]["text"]
+            check("F3", "A new number with the card up relabels the button at once (3 scans; 1 scan, singular)",
+                  a == "Start with 3 free scans" and b1 == "Start with 1 free scan", [a, b1])
+            await ctx.close()
+        await section("s1c", _s1c)
+
+        # ---- 1d. ONB FREE 1219: "Start scanning" (the "Or copy the link and open Addify" way) shows the step too, as the
+        #      last screen before Home; its free button lands on Home
+        async def _s1d():
+            for size in SIZES:
+                ctx, pg = await fresh(size, pwm={"pro": False}, dsf=3, free=4)
+                await to_share(pg); s1 = await onb(pg)
+                n0 = len(ctx.reqs)
+                await pg.click("#ob-go"); await pg.wait_for_timeout(900)
+                await pg.evaluate(FINISH); await pg.wait_for_timeout(300)
+                s = await pw(pg, "onb")
+                await pg.screenshot(path=os.path.join(OUT, "onb-start-%s.png" % size))
+                lab = size
+                check("G1", lab + ": 'Start scanning' (under 'Or copy the link and open Addify') opens the paywall step, same card, prices drawn",
+                      "Start scanning" in s1["btns"] and s["open"] and s["pwcard"] and s["h"] == H_ONB and s["sub"] == S_ONB and len(s["tiles"]) == 2 and
+                      s["go"]["text"] == "Start 3-day free trial" and s["legal"] == LEGAL_Y and s["free"]["text"] == "Start with 4 free scans", [s1["btns"], s])
+                check("G2", lab + ": the card fits the screen with nothing scrolled or cut off, the free button on screen",
+                      s["box"]["t"] >= 0 and s["box"]["b"] <= s["vh"] and s["scroll"][0] <= s["scroll"][1] + 1 and s["overX"] <= 0 and
+                      s["free"]["box"]["b"] <= s["box"]["b"], [s["box"], s["scroll"], s["vh"], s["free"]["box"]])
+                check("S8", lab + ": /ev counts onb_start then onb_pw_open (never pw_open)",
+                      evs(ctx, n0)[:2] == ["onb_start", "onb_pw_open"] and "pw_open" not in evs(ctx, n0), evs(ctx, n0))
+                n1 = len(ctx.reqs)
+                await pg.click("#ob-pwno"); await pg.wait_for_timeout(900)
+                s2 = await onb(pg)
+                check("G3", lab + ": 'Start with 4 free scans' lands on Home (no Try it card), onboarding done, 4 free scans on the pill, nothing bought",
+                      not s2["open"] and s2["onboarded"] == "1" and s2["state"] == "idle" and not s2["pwOpen"] and "4" in s2["pill"] and "buy" not in s2["calls"], s2)
+                check("S9", lab + ": /ev counts onb_pw_not_now, nothing else", evs(ctx, n1) == ["onb_pw_not_now"], evs(ctx, n1))
+                check("X4", lab + ": no page errors on the Start scanning way", not pg.errs, pg.errs)
+                await ctx.close()
+            # a quick double tap on Start scanning: on the short phone the second tap lands on the card's links
+            ctx, pg = await fresh("375x667", pwm={"pro": False}, free=4)
+            await to_share(pg)
+            r = await pg.evaluate("()=>{var b=document.getElementById('ob-go').getBoundingClientRect(); return [b.left+b.width/2, b.top+b.height/2];}")
+            await pg.mouse.click(r[0], r[1]); await pg.wait_for_timeout(120)
+            under = await pg.evaluate("(p)=>{var e=document.elementFromPoint(p[0],p[1]); return e?(e.id||e.className||e.tagName)+'|'+(e.textContent||'').trim().slice(0,30):'';}", r)
+            await pg.mouse.click(r[0], r[1]); await pg.wait_for_timeout(700)
+            s = await pw(pg, "onb")
+            check("G4", "375x667: the second tap of a quick double tap on 'Start scanning' opens nothing (no Terms or Privacy page, no restore); the card stays",
+                  s["open"] and "restore" not in s["calls"] and len(ctx.pages) == 1 and not s["msg"], [under, s["open"], s["calls"], len(ctx.pages), s["msg"]])
+            await ctx.close()
+            # buying from the Start scanning way: Plus on lands on Home
+            ctx, pg = await fresh(pwm={"pro": False, "buy": "success"}, free=4)
+            await to_share(pg); await pg.click("#ob-go"); await pg.wait_for_timeout(900)
+            await pg.click("#ob-pwgo"); await pg.wait_for_timeout(900)
+            s = await onb(pg)
+            check("G5", "Start 3-day free trial from the Start scanning way: one buy, Plus on lands on Home (onboarding done), the pill reads Unlimited",
+                  s["calls"].count("buy") == 1 and not s["open"] and s["onboarded"] == "1" and s["state"] == "idle" and s["pill"] == "Unlimited", s)
+            await ctx.close()
+            # phones that skip the step skip it here too
+            for lab, kw in (("Plus", {"pwm": {"pro": True}}), ("no store", {"store": False}), ("owner", {"pwm": {"pro": False}, "owner": True}),
+                            ("no answer yet", {"pwm": {"status": "never"}})):
+                ctx, pg = await fresh(**kw)
+                await to_share(pg); n0 = len(ctx.reqs)
+                await pg.click("#ob-go"); await pg.wait_for_timeout(900)
+                s = await onb(pg)
+                check("G6-" + lab.replace(" ", ""), lab + ": 'Start scanning' lands straight on Home as today, no paywall step, no onb_pw_open",
+                      not s["open"] and s["onboarded"] == "1" and not s["pwOpen"] and "onb_pw_open" not in evs(ctx, n0), [s, evs(ctx, n0)])
+                await ctx.close()
+        await section("s1d", _s1d)
 
         # ---- 2. buying from the onboarding card
         async def _s2():
@@ -301,9 +393,9 @@ async def main():
             await pg.click("#ob-pwgo"); await pg.wait_for_timeout(700)
             await pg.click("#ob-pwno"); await pg.wait_for_timeout(700)
             s2 = await onb(pg)
-            check("R2", "Owner replay: the buy still reaches the store, Not now goes on to Try it",
+            check("R2", "Owner replay: the buy still reaches the store, the free button goes on to Try it",
                   s2["calls"].count("buy") == 1 and s2["h"] == "Let's try it on a reel", s2)
-            check("S5", "Owner replay: no onb_pw_* or pw_* event reaches /ev (open, buy, cancel, Not now)", pwevs(ctx, n0) == [], evs(ctx, n0))
+            check("S5", "Owner replay: no onb_pw_* or pw_* event reaches /ev (open, buy, cancel, the free button)", pwevs(ctx, n0) == [], evs(ctx, n0))
             await ctx.close()
         await section("s4", _s4)
 
