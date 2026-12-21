@@ -7615,6 +7615,98 @@ def clean_name(s):
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", fold_name(s) or "")).strip()
 
 
+# ---- CRATE_NATIVE_NAMES (onesong-1221): SONG NAMES IN OTHER ALPHABETS ----
+# _ascii_fold, fold_name and every [a-z0-9]+ word test drop the letters of Cyrillic, Japanese,
+# Arabic and the like, so a song named in one lost its name in every search and every title check.
+# Live log, 19-21 Dec 2026: "\u041d\u0435 \u0432\u0438\u043d\u043e\u0432\u0435\u043d" (ig:DhGmTdFqkaC) was searched as "tiktok version slowed", "hoodtrap" and
+# "mylancore"; 6 of 194 one-song reels had such a name and none of the 6 got an exact answer.
+# With this flag the letters stay. Three rules keep it off every other scan:
+#   - a string with no such letter takes the old path, so it comes out byte for byte the same;
+#   - an upload's title gives up its native words only when the SONG has some (nn_words' `want`);
+#   - people's names (credits, handles) keep the old fold: they are where styled fonts live.
+NATIVE_NAMES = _speed_flag("CRATE_NATIVE_NAMES", False)
+# scripts written without spaces: a title word may hold the song's name inside a longer run
+_NN_RUN = ("CJK", "HIRAGANA", "KATAKANA", "HANGUL", "THAI", "LAO", "KHMER", "MYANMAR", "IDEOGRAPHIC")
+_NN_SCRIPTS = _NN_RUN + ("CYRILLIC", "GREEK", "HEBREW", "ARABIC", "ARMENIAN", "GEORGIAN", "ETHIOPIC",
+                         "DEVANAGARI", "BENGALI", "GURMUKHI", "GUJARATI", "ORIYA", "TAMIL", "TELUGU",
+                         "KANNADA", "MALAYALAM", "SINHALA")
+# what uploaders write for slowed / remix / version / sped up / reverb / bass / lyrics / song
+_NN_TAGS = frozenset("\u0441\u043b\u043e\u0443 \u0441\u043b\u043e\u0443\u0434 \u0441\u043b\u043e\u0443\u0435\u0434 \u0440\u0435\u043c\u0438\u043a\u0441 \u0432\u0435\u0440\u0441\u0438\u044f \u0437\u0430\u043c\u0435\u0434\u043b\u0435\u043d\u043e \u0437\u0430\u043c\u0435\u0434\u043b\u0435\u043d\u043d\u0430\u044f \u0443\u0441\u043a\u043e\u0440\u0435\u043d\u043e "
+                     "\u0443\u0441\u043a\u043e\u0440\u0435\u043d\u043d\u0430\u044f \u0441\u043f\u0438\u0434 \u0440\u0435\u0432\u0435\u0440\u0431 \u0431\u0430\u0441 \u0431\u0430\u0441\u0441 \u0442\u0435\u043a\u0441\u0442 \u043f\u0435\u0441\u043d\u044f".split())
+
+
+def _nn_script(ch):
+    """The script of a letter ASCII cannot spell, or None (ASCII, accented Latin, styled fonts,
+    small capitals, digits, signs)."""
+    if ch < "\u0370":
+        return None
+    import unicodedata
+    if unicodedata.category(ch)[0] != "L" or _ascii_fold(ch):
+        return None
+    n = unicodedata.name(ch, "")
+    return next((x for x in _NN_SCRIPTS if n.startswith(x)), None)
+
+
+def nn_has(s):
+    """Does `s` carry a letter this flag keeps? False with the flag off."""
+    return bool(NATIVE_NAMES and s and any(_nn_script(c) for c in s))
+
+
+def nn_fold(s):
+    """_ascii_fold that keeps the letters of other alphabets, composed (NFKC), with their marks."""
+    if not nn_has(s):
+        return _ascii_fold(s)
+    import unicodedata
+    out, native = [], False
+    for ch in unicodedata.normalize("NFKC", s):
+        if _nn_script(ch):
+            out.append(ch); native = True
+        elif native and unicodedata.category(ch) in ("Mn", "Mc"):
+            out.append(ch)               # a vowel sign belongs to the letter before it
+        else:
+            out.append(_ascii_fold(ch)); native = False
+    return "".join(out)
+
+
+def nn_clean(s):
+    """_clean for a SONG'S name and the searches built from it."""
+    if not nn_has(s):
+        return _clean(s)
+    import unicodedata
+    return " ".join("".join(
+        c if (c.isalnum() or c == "_" or unicodedata.category(c) in ("Mn", "Mc")) else " "
+        for c in nn_fold(s)).split())
+
+
+def nn_words(s, want=None):
+    """The native words of `s`, lower case, treatment words out. `want` = the song's own words, given
+    when `s` is an upload's title: the answer is then empty unless the song has native words, and in
+    a script without spaces a wanted word counts when it stands inside a longer run."""
+    if want is not None and not any(nn_has(w) for w in want):
+        return set()
+    if not nn_has(s):
+        return set()
+    low = nn_clean(s).lower()
+    out = {w for w in low.split() if nn_has(w) and w not in _NN_TAGS
+           and len(w) >= (2 if any(_nn_script(c) in _NN_RUN for c in w) else 3)}
+    for w in want or ():
+        if w in low and any(_nn_script(c) in _NN_RUN for c in w):
+            out = {x for x in out if w not in x} | {w}
+    return out
+
+
+def nn_cap(on, off, scene=()):
+    """Never more searches than the same scan ran without the flag: the scene tags (hoodtrap,
+    mylancore and the producers' names) go first, then the tail."""
+    on, extra = list(on), len(on) - len(off)
+    for q in [q for q in reversed(on) if any(q.lower().endswith(" " + t) for t in scene)]:
+        if extra <= 0:
+            break
+        on.remove(q); extra -= 1
+    return on[:len(off)] if extra > 0 else on
+
+
+
 def _is_named_credit(title):
     t = (title or "").strip().lower()
     if CREDIT_WORDFIX:
@@ -7759,6 +7851,8 @@ def _style_title_ok(title, core_title):
     (both carry the one song word, so song_cov reads 1.0), keeps "Tove Lo - Talking Body
     (Hoodtrap / Mylancore)" and "Talking body (Hoodtrap / Mylancore) SLOWED"."""
     tok = lambda s: re.findall(r"[a-z0-9]+|[\(\)\[\]\|/-]", _ascii_fold(s or "").lower())
+    if nn_has(core_title):
+        tok = lambda s: re.findall(r"[^\W_]+|[\(\)\[\]\|/-]", nn_fold(s or "").lower())
     name = [w for w in tok(core_title) if w.isalnum()]
     words = tok(title)
     if not name:
@@ -7864,7 +7958,10 @@ def _producer_search(handles, title, per=6):
         return []
     queries, seen_q = [], set()
     for h in handles:
-        for q in (_clean("%s %s" % (h, title)), _clean("%s %s" % (title, h))):
+        # CRATE_NATIVE_NAMES: such a title folded to "", so both forms were the bare handle, one
+        # search; it stays one search, now with the song's name in it
+        for q in ((nn_clean("%s %s" % (h, title)),) if nn_has(title) else
+                  (_clean("%s %s" % (h, title)), _clean("%s %s" % (title, h)))):
             if q and q.lower() not in seen_q:
                 seen_q.add(q.lower()); queries.append(q)
     _t_search = time.time()
@@ -7961,7 +8058,7 @@ def creator_queries(handle, nickname=None, title=None):
     if h:
         add(h)                                   # VERBATIM, dots and all - the big one
         if title:
-            add("%s %s" % (h, _clean(title)))
+            add("%s %s" % (h, nn_clean(title)))
         loose = _clean(h)
         if loose.lower() != h.lower():
             add(loose)
@@ -7971,7 +8068,20 @@ def creator_queries(handle, nickname=None, title=None):
         # ("astro", "cookie") doesn't just return the whole platform.
         add("mashup by %s" % nick)
         if title:
-            add("%s %s" % (nick, _clean(title)))
+            add("%s %s" % (nick, nn_clean(title)))
+    if nn_has(title):                # CRATE_NATIVE_NAMES: never more searches than without it
+        n = len({q.lower() for q in [h if h else "", nick if nick and nick.lower() != h.lower() else "",
+                                     ("%s %s" % (h, _clean(title))).strip() if h else "",
+                                     ("%s %s" % (nick, _clean(title))).strip()
+                                     if nick and nick.lower() != h.lower() else ""]
+                 if len(q) > 2})
+        if h and _clean(h).lower() != h.lower() and len(_clean(h)) > 2:
+            n += 1
+        if nick and nick.lower() != h.lower():
+            n += 1                   # "mashup by <nick>"
+        for q in [q for q in out if q.startswith("mashup by ")] + out[:0:-1]:
+            if len(out) > n and q in out:
+                out.remove(q)
     return out[:6]
 
 
@@ -8269,7 +8379,7 @@ def _pair_queries(pair):
 
 def build_queries(credit_title, credit_author, base_title, base_artist, edit_label,
                   handle=None, hints=None, shazam_reliable=True, pair=None,
-                  with_rescue=False):
+                  with_rescue=False, native=None):
     """Queries that SURFACE the exact niche edit, not just a same-titled original.
     Trust order: (1) comment hints - the crowd naming the song, the only text signal
     when Shazam mis-IDs a bogus cover over an 'original sound' credit; (2) the named
@@ -8295,12 +8405,18 @@ def build_queries(credit_title, credit_author, base_title, base_artist, edit_lab
     forms (bass boosted / slowed / slowed reverb / sped up) that the cap cut off, for
     find_edit's rescue lane. Without it the return value is unchanged."""
     q, seen, treat = [], set(), set()
+    # CRATE_NATIVE_NAMES: only a song named in another alphabet takes this path. The credit's
+    # author is a person's name, so it keeps the old fold.
+    nat = nn_has(base_title) if native is None else bool(native)
+    _cq = nn_clean if nat else _clean
+    if nat:
+        credit_author = _ascii_fold(credit_author or "")
     # `treat` marks the unconditional treatment block below. Hints spend 4 slots each, so
     # on a clip with 2+ hints that block is exactly what the cap used to cut: replayed
     # over the 81 backend runs of the 2026-09-24 batch, 29 never searched "bass boosted"
     # and 40 never searched "sped up" (#3 "its bass boosted", #24 "more bass").
     def add(s, t=False):
-        s = _clean(s)
+        s = _cq(s)
         if s and len(s) > 1 and s.lower() not in seen:
             seen.add(s.lower()); q.append(s)
             if t:
@@ -8405,6 +8521,13 @@ def build_queries(credit_title, credit_author, base_title, base_artist, edit_lab
         h = re.sub(r"[._]+", " ", handle or "").strip()
         if h and base and not _is_named_credit(credit_title):
             add("%s %s" % (h, base))
+    if nat:
+        # the same scan's list without the flag sets the number of searches
+        _o = build_queries(credit_title, credit_author, base_title, base_artist, edit_label,
+                           handle=handle, hints=hints, shazam_reliable=shazam_reliable, pair=pair,
+                           with_rescue=with_rescue, native=False)
+        _o = (_o[0] + _o[1]) if with_rescue else _o
+        q = nn_cap(q, _o, scene=("hoodtrap",) + tuple(HOODTRAP_CANON))
     if not with_rescue:
         return q[:QUERY_CAP]
     # THE FIRST 16 ARE NOT TOUCHED. Re-ranking which 16 survive (the first draft of this
@@ -8479,7 +8602,7 @@ def original_artist_from_pool(core_title, credited, rows):
     return best[0] if best[1] >= 2 else None
 
 
-def _strip_speed_words(title):
+def _strip_speed_words(title, native=False):
     """An upload title with its speed / bass qualifiers removed: the FAMILY it belongs to.
     "Gun Lean - Hood Trap Remix - Digga D Only - Slowed + bass boost" -> "Gun Lean Hood
     Trap Remix Digga D Only", which is the query that reaches the un-slowed member."""
@@ -8487,7 +8610,7 @@ def _strip_speed_words(title):
     t = _SPEED_TAG.sub(" ", t)
     t = re.sub(r"\b(reverb(ed)?|bass ?boost(ed)?|boost(ed)?|slow|version|edit)\b", " ", t,
                flags=re.I)
-    return _clean(t)
+    return nn_clean(t) if native else _clean(t)
 
 
 def _first_artist(artist):
@@ -8498,7 +8621,7 @@ def _first_artist(artist):
 
 
 def family_queries(base_title, base_artist, edit_label, known_dir, hints, credit_title,
-                   credit_author, cands, cap=6):
+                   credit_author, cands, cap=6, native=None):
     """The second search, built from what the first one LEARNED. Returns (queries, why).
 
     Roham, on #21: "maybe you can play around with the mixes you can find in soundcloud
@@ -8524,9 +8647,14 @@ def family_queries(base_title, base_artist, edit_label, known_dir, hints, credit
         "<song> slowed down"; measured 2026-09-24 for #30).
     Capped at `cap`, one search round."""
     core = re.sub(r"[\(\[].*?[\)\]]", "", base_title or "").strip() or (base_title or "")
+    nat, core0 = nn_has(core) if native is None else bool(native), core
     core = _clean(core)
     if not core:
-        return [], "no title"
+        return [], "no title"        # CRATE_NATIVE_NAMES adds no wave where there was none...
+    if nat:                          # ...and no more searches than the wave had without it
+        core = nn_clean(core0)
+        cap = min(cap, len(family_queries(base_title, base_artist, edit_label, known_dir, hints,
+                                          credit_title, credit_author, cands, cap, native=False)[0]))
     art = _first_artist(base_artist)
     why = []
     reup = bool(_SPEED_TAG.search(base_title or ""))
@@ -8555,7 +8683,7 @@ def family_queries(base_title, base_artist, edit_label, known_dir, hints, credit
             elif v > 1.03:
                 direction = direction or "sped up"
         elif off > FAMILY_SETTLED_TOL:
-            seed = _strip_speed_words(top.get("title"))
+            seed = _strip_speed_words(top.get("title"), nat)
             # another member of the SAME titled family first (#25: five "slowed +
             # reverb" uploads within 3-6% of the clip, the exact one is a sixth); the
             # OTHER direction only when the clip is clearly past plain speed.
@@ -8593,7 +8721,7 @@ def family_queries(base_title, base_artist, edit_label, known_dir, hints, credit
     out, seen = [], set()
 
     def add(s):
-        s = _clean(s)
+        s = nn_clean(s) if nat else _clean(s)
         if s and len(s) > 3 and s.lower() not in seen and len(out) < cap:
             seen.add(s.lower()); out.append(s)
     if not scored:
@@ -8773,6 +8901,8 @@ EQ_ALIGN_MIN = 5.0           # eq_aligned needs this much clip and upload side b
 def _has_word(term, text):
     """`term` in `text` as a whole word (letters and digits are word characters, so "Cult_Member"
     carries "cult" and "ThunderBolt" does not carry "thunder")."""
+    if nn_has(term):
+        return term in nn_words(text, (term,))
     return re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(term), text) is not None
 
 
@@ -8810,12 +8940,15 @@ def _title_is_song(c, song_terms):
     artist test alone found no Cult Member row at all)."""
     want = set(song_terms or ())
     t = fold_name(c.get("title") or "").lower()
+    if any(nn_has(w) for w in want):
+        t = nn_fold((c.get("title") or "").translate(_STYLE_MAP)).lower()
     for part in _PART_SEP.split(t):
         part = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", part)
         part = re.sub(r"[\(\[\{][^\)\]\}]*$", " ", part)     # a bracket the title cut off
         part = EDIT_WORDS.sub(" ", part)
         words = {w for w in re.findall(r"[a-z0-9]+", part)
                  if len(w) >= 3 and w not in ORIGINAL_WORDS and w not in _PART_FILL}
+        words |= nn_words(part, want)
         if words and words == want:
             return True
     return False
@@ -8933,11 +9066,13 @@ def mashup_queries(base_title, pair=None, words=None):
     when `pair` (the mashup pass's two songs) names a second song."""
     core = _clean(re.sub(r"[\(\[].*?[\)\]]", "", base_title or "").strip() or base_title or "")
     if not core:
-        return []
+        return []                    # CRATE_NATIVE_NAMES adds no lane where there was none
+    core = nn_clean(re.sub(r"[\(\[].*?[\)\]]", "", base_title or "").strip() or base_title or "")
+    _cq = nn_clean if nn_has(core) else _clean
     out = []
 
     def add(q):
-        q = _clean(q)
+        q = _cq(q)
         if q and q.lower() not in {o.lower() for o in out}:
             out.append(q)
     for w in (MASHUP_WORDS if words is None else words):
@@ -8985,6 +9120,8 @@ def mashup_kind(title, song_terms, artist_toks=(), layer_rx=None):
     if not want:
         return None
     t = fold_name((title or "").replace("×", " x ")).lower()    # the fold drops a bare ×
+    if any(nn_has(w) for w in want):
+        t = nn_fold((title or "").replace("×", " x ").translate(_STYLE_MAP)).lower()
     brk = re.findall(r"[\(\[\{]([^\)\]\}]*)[\)\]\}]", t)
     body = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", t)
     segs = [s for s in re.split(r"\s+[-–—|~]+\s+|//", body) if s.strip()] + brk
@@ -8998,6 +9135,7 @@ def mashup_kind(title, song_terms, artist_toks=(), layer_rx=None):
             continue
         for part in (_MASH_JOIN.split(seg) if joined else [seg]):
             words = set(re.findall(r"[a-z0-9]+", EDIT_WORDS.sub(" ", part)))
+            words |= nn_words(part, want)
             extra = [w for w in words if len(w) >= 3 and w not in want and w not in atoks]
             if want <= words and len(extra) <= 1:
                 return "pair" if joined else "layer"
@@ -9494,6 +9632,7 @@ def _sc_api_search_short(q, limit=MASHUP_SC_LIMIT, timeout=12):
 
 def _tgt_has(title, words):
     t = set(re.findall(r"[a-z0-9]+", fold_name((title or "").replace("×", " x ")).lower()))
+    t |= nn_words(title, words)
     return {w for w in words if w in t}
 
 
@@ -10109,6 +10248,9 @@ def heard_queries(plan, base_title):
     if not plan or not plan.get("line"):
         return []
     core = _clean(_tgt_core(base_title or "")).lower()
+    if core:                         # CRATE_NATIVE_NAMES adds no search where there was none
+        core = nn_clean(re.sub(r"[\(\[].*?[\)\]]", "", base_title or "").strip()
+                        or base_title or "").lower()
     out, seen = [], set()
     for q, tier in ((("%s %s" % (plan["line"], core)) if core else None, "line_song"),
                     (plan["line"], "line"),
@@ -11533,7 +11675,7 @@ def sc_first_queries(base_title, edit_label):
     w = ("slowed" if "slow" in (edit_label or "") else
          "sped up" if "sped" in (edit_label or "") else "")
     out = []
-    for q in (_clean("%s tiktok" % t), _clean("%s %s" % (t, w)) if w else ""):
+    for q in (nn_clean("%s tiktok" % t), nn_clean("%s %s" % (t, w)) if w else ""):
         if q and len(q) > 3 and q.lower() not in {x.lower() for x in out}:
             out.append(q)
     return out
@@ -13024,7 +13166,7 @@ def _seek_speed(h):
         return None
 
 
-def _seek_words(title, strip_tags=True):
+def _seek_words(title, strip_tags=True, want=None):
     """Significant words of a title: brackets dropped (the entry side), apostrophes glued
     ("Wouldn’t" -> "wouldnt", so a flip titled "wouldnt believe" still names it), 1-letter
     tokens and edit words ignored. v2: stylised unicode is folded first (clip 41's upload is
@@ -13033,7 +13175,9 @@ def _seek_words(title, strip_tags=True):
     if strip_tags:
         t = re.sub(r"[\(\[].*?[\)\]]", " ", t)
     t = re.sub(r"['\u2018\u2019`]", "", t)
-    return {w for w in re.findall(r"[a-z0-9]+", t) if len(w) > 1} - _SEEK_STOP
+    # CRATE_NATIVE_NAMES: `want` = the song's words, when `title` is an upload's
+    nw = nn_words(re.sub(r"[\(\[].*?[\)\]]", " ", title or "") if strip_tags else title, want)
+    return ({w for w in re.findall(r"[a-z0-9]+", t) if len(w) > 1} - _SEEK_STOP) | nw
 
 
 SEEK_EARLY_OFF = 24.0   # only windows starting inside the scored head (+ the fp's 4 s) count
@@ -13442,7 +13586,8 @@ class _SeekRun(object):
         """The placed song this candidate's title names: every significant word of a one- or
         two-word song title, all but one of a longer one ("Riley Reid Freestyle" does not name
         "Dougie Freestyle"). None = a different song, no second look."""
-        words = _seek_words(title, strip_tags=False)
+        words = _seek_words(title, strip_tags=False,
+                            want={w for e in self.entries for w in e["words"]})
         best, bs = None, 0.0
         for e in self.entries:
             n = len(e["words"])
@@ -13809,7 +13954,7 @@ class _SeekRun(object):
 
     def _names_slide(self, title):
         """The candidate's title names the song Shazam named (entry_for's word rule)."""
-        words = _seek_words(title, strip_tags=False)
+        words = _seek_words(title, strip_tags=False, want=self.slide["words"])
         n = len(self.slide["words"])
         return len(self.slide["words"] & words) >= (n if n <= 2 else n - 1)
 
@@ -16511,6 +16656,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # Only words carrying actual identity should count.
     key_terms = {t for t in key_terms
                  if t and len(t) >= 3 and not EDIT_WORDS.search(t)}
+    _nn_song = nn_words(core_title)          # CRATE_NATIVE_NAMES: empty for any other song
+    if _nn_song:
+        key_terms |= _nn_song | nn_words(credit_title)
     # SONG-TITLE COVERAGE, separate from title_hits. title_hits pools the song title AND
     # the credit, so a single shared word can look like a title match: a Lil Baby "Dead
     # Fresh" clip crowned Pharrell's "Fresh Ash (Extended Version)" at core 0.743 on the
@@ -16519,10 +16667,13 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # both - so score coverage, not presence.
     song_terms = {t for t in _clean(core_title).lower().split()
                   if len(t) >= 3 and t not in ORIGINAL_WORDS and not EDIT_WORDS.search(t)}
+    song_terms |= _nn_song
 
     def _term_hits(pool):
         for c in pool:
             low = c["title"].lower()
+            if _nn_song:             # the title's letters composed, as the song's are
+                low += " " + " ".join(nn_words(c["title"], key_terms))
             c["title_hits"] = sum(1 for t in key_terms if t in low)
             c["song_cov"] = ((sum(1 for t in song_terms if t in low) / float(len(song_terms)))
                              if song_terms else 1.0)
@@ -16594,6 +16745,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     artist_toks = ([w for w in re.sub(r"[^a-z0-9 ]", " ", (base_artist or "").lower()).split()
                    if len(w) >= 3 and w not in _ARTIST_STOP]
                   if (shazam_reliable and base_artist) else [])
+    if _nn_song and shazam_reliable and base_artist:
+        artist_toks += sorted(nn_words(base_artist))
 
     def _artist_hit(c):
         if not artist_toks:
@@ -17226,8 +17379,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     swept = "slow" in edit_label or "sped" in edit_label
     if known_dir and not swept and base_title and _hb_go(_hb, "extra_dir_dl"):
         _te0 = time.time()
-        extra_q = [_clean("%s %s %s" % (base_artist or "", base_title, known_dir)),
-                   _clean("%s %s" % (base_title, known_dir))]
+        _cq = nn_clean if nn_has(base_title) else _clean
+        extra_q = [_cq("%s %s %s" % (base_artist or "", base_title, known_dir)),
+                   _cq("%s %s" % (base_title, known_dir))]
         more = [c for c in _hb_call(_hb, "extra_dir_search", search_edits, extra_q, per=5,
                                     default=[])
                 if c["url"] not in {x["url"] for x in cands}]
@@ -17333,7 +17487,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             # "slowed" a song word and leave the slowed lane with no filter at all (#25).
             _song_words = set(_clean("%s %s" % (
                 _first_artist(base_artist), re.sub(r"[\(\[].*?[\)\]]", "", base_title or "")))
-                .lower().split()) | _LANE_STOP
+                .lower().split()) | _LANE_STOP | _nn_song
             lanes = []
             for qq in fq:
                 terms = [w for w in qq.lower().split() if len(w) >= 3 and w not in _song_words]

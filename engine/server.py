@@ -1389,9 +1389,9 @@ def _crown_vouches(res):
         return False, "mashup"
     ex = r.get("exact") or {}
     sw = _closest_song_words(r.get("base_song"))
-    if not _closest_names_song(ex.get("title"), sw, _closest_words(r.get("base_artist"))):
+    if not _closest_names_song(ex.get("title"), sw, _closest_words(r.get("base_artist"), sw)):
         return False, "crown_not_song"
-    an = _closest_artist_names(r.get("base_artist"))
+    an = _closest_artist_names(r.get("base_artist"), sw)
     if an and not _closest_artist_named(ex, an):
         return False, "crown_not_artist"
     return True, "ok"
@@ -1885,8 +1885,8 @@ def _pool_vouch(res):
     sw = _closest_song_words(r.get("base_song"))
     if not sw:
         return False, "no_song"
-    aw = _closest_words(r.get("base_artist"))
-    an = _closest_artist_names(r.get("base_artist"))
+    aw = _closest_words(r.get("base_artist"), sw)
+    an = _closest_artist_names(r.get("base_artist"), sw)
     rows = [x for x in [r.get("exact")] + list(r.get("candidates") or [])
             if isinstance(x, dict) and x.get("url")]
     good = []
@@ -1903,7 +1903,8 @@ def _pool_vouch(res):
     if an:
         hay = set()
         for x in good:
-            hay |= _closest_words("%s %s" % (x.get("title") or "", x.get("uploader") or ""))
+            hay |= _closest_words("%s %s" % (x.get("title") or "", x.get("uploader") or ""),
+                                  {w for n in an for w in n})
         if not all(n <= hay for n in an):
             return False, "artist_unnamed"
     return True, "pool"
@@ -6143,6 +6144,10 @@ def _crown_other_song(top, base_title, reup=None, res=None):
         for w in (E._title_key(n) or "").split():
             if len(w) >= 3 and w not in _OTHER_SONG_SKIP:
                 words.add(w)
+    # CRATE_NATIVE_NAMES: _title_key drops the native letters of a title that also has Latin ones,
+    # so "ICEGERGERT, A-This 52 - \u041d\u0435 \u0412\u0438\u043d\u043e\u0432\u0435\u043d" read as naming another song than its own
+    nat = E.nn_words(re.sub(r"[\(\[].*?[\)\]]", " ", base_title or ""))
+    words |= nat
     if not words:
         if no_base:
             return "no song was identified in this clip, so no upload can be called the version"
@@ -6158,6 +6163,9 @@ def _crown_other_song(top, base_title, reup=None, res=None):
         song_part = re.split(r"\s[|｜]\s", top.get("title") or "")[0]
         song_part = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", song_part)
         hay = E._title_key(song_part) or ""
+    if nat:
+        hay = " ".join([hay] + sorted(E.nn_words("%s %s" % (top.get("title") or "",
+                                                            top.get("uploader") or ""), nat)))
     hay_words = set(hay.split())
     # A short word must match a whole word ("you" is not "young"); a long one may sit inside
     # a run-together title ("popular" inside "mrpopular").
@@ -6179,7 +6187,7 @@ def _crown_other_song(top, base_title, reup=None, res=None):
     if len(parts) == 2:
         def _kw(t):
             return {w for w in (E._title_key(t or "") or "").split()
-                    if len(w) >= 3 and w not in _OTHER_SONG_SKIP}
+                    if len(w) >= 3 and w not in _OTHER_SONG_SKIP} | E.nn_words(t, nat)
         side_a, side_b = _kw(parts[0]), _kw(parts[1])
         artists = _kw((res or {}).get("base_artist")) | _kw((reup or {}).get("artist"))
         a_hit = any(any(w in x for x in side_a) for w in words)
@@ -6757,17 +6765,19 @@ _CLOSEST_SPLIT = re.compile(r"\s*[-–—|~]+\s+|\s+[-–—|~]+\s*|//|\s(?:x|vs
 _CLOSEST_CREDIT = re.compile(r"\b(?:ft|feat|featuring|prod)\b.*$")
 
 
-def _closest_words(s):
+def _closest_words(s, song=()):
     """3+ letter words of `s`, apostrophes dropped (wouldn't = wouldn’t = wouldnt), folded to
-    ASCII, edit tags out."""
+    ASCII, edit tags out. CRATE_NATIVE_NAMES: plus its words in other alphabets, read only when
+    the song's words (`song`) have some too, or when `s` is the song's own name (song=None)."""
+    nat = E.nn_words(s, song)
     s = unicodedata.normalize("NFKD", (s or "").replace("'", "").replace("’", "")).lower()
     s = s.encode("ascii", "ignore").decode()
-    return {w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3 and w not in _CLOSEST_TAGS}
+    return {w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3 and w not in _CLOSEST_TAGS} | nat
 
 
 def _closest_song_words(base_song):
     """The identified song's own words: its title without the bracketed parts."""
-    return _closest_words(re.sub(r"[\(\[\{].*?[\)\]\}]", " ", base_song or ""))
+    return _closest_words(re.sub(r"[\(\[\{].*?[\)\]\}]", " ", base_song or ""), None)
 
 
 def _closest_names_song(title, song_words, artist_words=()):
@@ -6775,12 +6785,14 @@ def _closest_names_song(title, song_words, artist_words=()):
     if not song_words:
         return False
     drop = set(artist_words or ()) - set(song_words)
-    t = unicodedata.normalize("NFKD", title or "").lower().replace("×", " x ")
+    # NFKC for a song named in another alphabet: NFKD splits its letters from their marks
+    t = unicodedata.normalize("NFKC" if any(E.nn_has(w) for w in song_words) else "NFKD",
+                              title or "").lower().replace("×", " x ")
     parts = re.findall(r"[\(\[\{]([^\)\]\}]*)[\)\]\}]", t)
     body = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", t)
     for chunk in [body] + parts:
         for seg in _CLOSEST_SPLIT.split(" %s " % chunk):
-            if (_closest_words(_CLOSEST_CREDIT.sub(" ", seg)) - drop) == song_words:
+            if (_closest_words(_CLOSEST_CREDIT.sub(" ", seg), song_words) - drop) == song_words:
                 return True
     return False
 
@@ -6795,14 +6807,16 @@ def _closest_names_song(title, song_words, artist_words=()):
 _CLOSEST_ARTIST_SPLIT = re.compile(r"\s*(?:,|&|/|\bx\b|\band\b|\bfeat\b\.?|\bft\b\.?|\bwith\b)\s*")
 
 
-def _closest_artist_names(base_artist):
+def _closest_artist_names(base_artist, song=()):
     """The credit's names, each as its word set: "Lil Baby & 42 Dugg" -> [{lil, baby}, {dugg}]."""
-    t = unicodedata.normalize("NFKD", base_artist or "").lower()
-    return [w for w in (_closest_words(p) for p in _CLOSEST_ARTIST_SPLIT.split(t)) if w]
+    t = unicodedata.normalize("NFKC" if any(E.nn_has(w) for w in song) else "NFKD",
+                              base_artist or "").lower()
+    return [w for w in (_closest_words(p, song) for p in _CLOSEST_ARTIST_SPLIT.split(t)) if w]
 
 
 def _closest_artist_named(r, artist_names):
-    hay = _closest_words("%s %s" % (r.get("title") or "", r.get("uploader") or ""))
+    hay = _closest_words("%s %s" % (r.get("title") or "", r.get("uploader") or ""),
+                         {w for n in artist_names or () for w in n})
     return any(n <= hay for n in artist_names or ())
 
 
@@ -6842,8 +6856,8 @@ def _closest_pick(res, where="hunt"):
         ex = res.get("exact") or None
         rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
         sw = _closest_song_words(res.get("base_song"))
-        aw = _closest_words(res.get("base_artist"))
-        an = _closest_artist_names(res.get("base_artist"))
+        aw = _closest_words(res.get("base_artist"), sw)
+        an = _closest_artist_names(res.get("base_artist"), sw)
         ok = [r for r in rows if _closest_usable(r, sw, aw, an)]
         src = None
         if ex and res.get("crown_is_source") and ex.get("url"):
@@ -6936,7 +6950,7 @@ def _resped_pick(res):
         return None, "crowned"
     rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
     sw = _closest_song_words(res.get("base_song"))
-    aw = _closest_words(res.get("base_artist"))
+    aw = _closest_words(res.get("base_artist"), sw)
     as_edit = bool(re.search(r"slow|sped|speed", res.get("speed") or "", re.I))
     ok = []
     for r in rows:
@@ -9864,8 +9878,9 @@ def _ladder_label(credit_title):
 def _ladder_pick(res, rows, label=""):
     """-> (pick, others): the step-2 card row and the rest, from `rows` (pool + measured + search)."""
     song, artist = res.get("base_song") or "", res.get("base_artist") or ""
-    sw, aw, an = _closest_song_words(song), _closest_words(artist), _closest_artist_names(artist)
-    lw = _closest_words(label) if label else set()
+    sw = _closest_song_words(song)
+    aw, an = _closest_words(artist, sw), _closest_artist_names(artist, sw)
+    lw = _closest_words(label, sw) if label else set()
     # the label counts only when it names the identified song itself ("Thunder slowed imagine
     # dragons" for "Thunder"); a reel credited to another track (ig:DfAR-YTunyI: "TELL US WHAT YOU
     # WANT TO DO" over a Kiss It Better clip) is a different song and never promotes a row
@@ -9884,11 +9899,12 @@ def _ladder_pick(res, rows, label=""):
         if isinstance(core, (int, float)) and core < 0.15:      # the page's SHELF_FLOOR: audio said no
             continue
         hay = "%s %s" % (r.get("title") or "", r.get("uploader") or "")
-        lab = bool(lw and len(lw) >= 2 and lw <= _closest_words(hay) and sw <= _closest_words(r.get("title")))
+        lab = bool(lw and len(lw) >= 2 and lw <= _closest_words(hay, lw)
+                   and sw <= _closest_words(r.get("title"), sw))
         if not (lab or (_closest_names_song(r.get("title"), sw, aw) and _closest_artist_named(r, an))):
             continue
         seen.add(u)
-        up = _closest_words(r.get("uploader"))
+        up = _closest_words(r.get("uploader"), aw)
         own = any(n and n <= up for n in an) or bool(aw and aw <= up)
         key = (1 if lab else 0,
                1 if (fam and _ladder_row_fam(r.get("title")) == fam) else 0,
