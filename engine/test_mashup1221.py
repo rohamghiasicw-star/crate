@@ -142,6 +142,7 @@ class Read(Flags):
         self.assertEqual(n, 1)
         self.assertNotIn("_pair_fut", c)
         self.assertEqual(c["_seek"]["entry"], "pair|" + c["url"])
+        self.assertEqual(c["pair_read"], "adopted")         # CRATE_FLOOR_SECT skips a marked row
         self.assertAlmostEqual(c["_seek"]["sec"]["row"]["seek_at"], 30.0, delta=3.0)
         E._SEEK_TLS.run = run
         try:
@@ -217,6 +218,21 @@ class Read(Flags):
         finally:
             E.PAIR_JOIN_WAIT = old
         self.assertEqual((run.pair_late, "_pair_fut" in c), (1, False))
+        self.assertNotIn("pair_read", c)                    # not read: another check may read it
+
+    def test_mark_on_a_refused_row(self):
+        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+        from concurrent.futures import Future
+        rows = [("https://soundcloud.com/u/x", {"adopt": False}, "refused"),
+                ("https://soundcloud.com/u/y", None, None),
+                ("https://www.youtube.com/watch?v=z", {"adopt": False}, None)]    # only a 90 s head
+        for u, got, want in rows:
+            f = Future()
+            f.set_result(got)
+            c = {"url": u, "_pair_fut": (f, {}, True)}
+            self.assertEqual(run.pair_join([c], None), 0)
+            self.assertEqual(c.get("pair_read"), want)
+            self.assertNotIn("_seek", c)
 
 
 if __name__ == "__main__":

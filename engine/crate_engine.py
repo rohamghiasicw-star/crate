@@ -13844,10 +13844,11 @@ class _SeekRun(object):
                 self.pair_late += 1
                 continue
             got = fut.result()
-            if got and not got.get("adopt"):
-                c["pair_tried"] = True          # read whole and refused: no later check reads it again
+            if got and not got.get("adopt") and not _is_yt_row(c):
+                c["pair_read"] = "refused"      # read whole: CRATE_FLOOR_SECT does not read it again
             if not got or not got.get("adopt") or (c.get("_seek") or {}).get("state") == "section":
                 continue
+            c["pair_read"] = "adopted"
             c["_seek"] = {"entry": "pair|" + (c.get("url") or ""), "meas": "section",
                           "head_ok": False, "mix": False, "head": head, "sec": got,
                           "state": "head", "slide": False}
