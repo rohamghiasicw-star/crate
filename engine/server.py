@@ -5973,15 +5973,16 @@ def _floor_sect_row(cand, fa):
 
 
 def _floor_sect_takes(cand, mash):
-    """May CRATE_FLOOR_SECT read this floor-refused row? Shared rule with CRATE_PAIR_READ (mashup-1221),
-    so one upload never gets two whole reads or two verdicts:
+    """May CRATE_FLOOR_SECT read this floor-refused row? Split with CRATE_PAIR_READ (mashup-1221):
       - a clip the audio confirmed holds two songs (`mash`, fp["mashup"]) is PAIR_READ's: a section of
         ONE song's upload lining up with the clip's first 20 s says nothing about the other song. This
         rule stays out whether PAIR_READ is on or not, and the walk runs as it does without the flag;
-      - a row PAIR_READ read whole carries `pair_read` and keeps that verdict on any clip (it also runs
-        on fp["multi"], which one stray Shazam name can set)."""
-    return (FLOOR_SECT and not mash and not cand.get("pair_read")
-            and (cand.get("core") or 0) >= E.CORE_EDIT)
+      - any other clip is this rule's, also when PAIR_READ read the row and refused it. PAIR_READ runs on
+        fp["multi"] too, which one stray Shazam name can set, and its piece-by-piece read refuses a right
+        upload of a looped beat: Kodak "Already" (ZSGgKfkVQ), forward 0.752 against reversed 0.784 a
+        piece, where this rule's 20 s section beats its reversed copy by 0.139. A row it adopted carries
+        section numbers at fp >= 0.638 and never reaches the floor."""
+    return FLOOR_SECT and not mash and (cand.get("core") or 0) >= E.CORE_EDIT
 
 
 def _floor_reads(src, rows):
@@ -9189,7 +9190,7 @@ def _phase2(ctx, on_cand=None):
                         _fs_rows.append((_i, _cand, _sv))
                     elif (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS
                             and (_cand.get("core") or 0) >= E.CORE_EDIT
-                            and not _cand.get("pair_read")):    # CRATE_PAIR_READ read it whole
+                            and not (mash and _cand.get("pair_read"))):    # CRATE_PAIR_READ read it whole
                         _fa_n[0] += 1                   # graded #41: head fp misaligned?
                         _fa = _floor_align(src.get("audio"), _cand, src.get("tmp"))
                         if _fa and _fa.get("pass"):

@@ -125,8 +125,12 @@ class WithPairRead(unittest.TestCase):
     def test_a_confirmed_two_song_clip_is_never_ours(self):
         self.assertFalse(S._floor_sect_takes(KSEN, {"shape": "sequential", "pair": ["a", "b"]}))
 
-    def test_a_row_pair_read_already_judged_is_not_read_again(self):
-        self.assertFalse(S._floor_sect_takes(dict(KSEN, pair_read="refused"), None))
+    def test_pair_reads_refusal_does_not_cost_a_one_song_clip_its_read(self):
+        # Already (ZSGgKfkVQ) with a stray second Shazam name: PAIR_READ refuses dont-ksen's upload
+        self.assertTrue(S._floor_sect_takes(dict(KSEN, pair_read="refused"), None))
+
+    def test_pair_reads_refusal_stands_on_a_two_song_clip(self):
+        self.assertFalse(S._floor_sect_takes(dict(KSEN, pair_read="refused"), {"pair": ["a", "b"]}))
 
     def test_a_row_pair_read_adopted_never_reaches_the_floor(self):
         self.assertIsNone(S._crown_fp_floor(dict(KSEN, fp=0.7275, core=1.0, seek_at=23.65, pair_read="adopted")))
