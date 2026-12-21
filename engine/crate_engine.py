@@ -16761,7 +16761,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 _scx = ThreadPoolExecutor(max_workers=len(_sc_first_q))
                 _scf = [_scx.submit(_run_search, sc_first_spec(_q)) for _q in _sc_first_q]
                 _scx.shutdown(wait=False)
-            hc = (search_edits(hq, 6) if hq else [])
+            hc = (search_edits(hq, 6)[:FAST_POOL] if hq else [])
             _pfast = PAIR_PICKS_ON and _seek_run() is not None and bool(_seek_run().pair)
             if _pfast:
                 # CRATE_PAIR_PICKS: YouTube rows wait for wave 1. In 15 of the 32 two-song scans of
@@ -16770,7 +16770,6 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 # SoundCloud row was in after 0.2 to 4.3 s in most of them.
                 _pair_yt = [c for c in hc if _is_yt_row(c)]
                 hc = [c for c in hc if not _is_yt_row(c)]
-            hc = hc[:FAST_POOL]
             if comment_urls_more is not None:
                 _nm = _join_more()      # HANDLES_OVERLAP: resolved while the search ran
                 tlog("handles_join", time.time() - _ft0, n=_nm)
