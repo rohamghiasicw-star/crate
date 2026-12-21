@@ -1,0 +1,204 @@
+"""Offline tests for mashup-1221 (2026-12-21), TWO-SONG CLIPS:
+CRATE_PAIR_READ (a row whose first 20 s did not match is read whole and aligned piece by piece) and
+CRATE_PAIR_PICKS (wave 1 downloads rows that name the songs Shazam heard). No network, no Shazam.
+run: cd <engine dir> && /usr/bin/python3 test_mashup1221.py [-v]
+     (also with CRATE_PAIR_READ=1 CRATE_PAIR_PICKS=1 in the environment: every test sets its own)"""
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import numpy as np  # noqa: E402
+import crate_engine as E  # noqa: E402
+
+SR = E._verify.SR
+FP = {"title": "Red cum", "artist": "ZWE1HVNDXR", "mashup": {"pair": ["Red cum", "Blow"]},
+      "songs": [{"title": "Red cum"}, {"title": "Blow"}], "sections": []}
+
+
+def tune(seed, secs, sr=SR):
+    """A made-up melody: a new chord every 0.4 s, so any 10 s of it is unlike any other 10 s."""
+    rng = np.random.RandomState(seed)
+    t = np.arange(int(0.4 * sr)) / float(sr)
+    env = np.minimum(1.0, np.minimum(t / 0.01, (t[-1] - t) / 0.05 + 1e-3))
+    out = []
+    for _ in range(int(secs / 0.4)):
+        fs = 110.0 * 2 ** (rng.choice(36, 4, replace=False) / 12.0)
+        out.append(sum(np.sin(2 * np.pi * f * t) + 0.4 * np.sin(4 * np.pi * f * t) for f in fs) * env)
+    x = np.concatenate(out)
+    return (0.5 * x / np.abs(x).max()).astype(np.float32)
+
+
+class Flags(unittest.TestCase):
+    def setUp(self):
+        self._old = {k: getattr(E, k) for k in ("PAIR_READ", "PAIR_PICKS_ON", "SEEK_MOFF", "tlog",
+                                                "_slide_fetch", "_seek_plan")}
+        self.log = []
+        E.tlog = lambda stage, secs=0.0, **k: self.log.append((stage, k))
+        E.PAIR_READ = E.PAIR_PICKS_ON = E.SEEK_MOFF = True
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        for k, v in self._old.items():
+            setattr(E, k, v)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class Plan(Flags):
+    def test_off_is_the_old_plan(self):
+        plan = {"entries": [], "cut": [], "mashup": True, "slide": None}
+        E._seek_plan = lambda fp, *a, **k: dict(plan)
+        E.PAIR_READ = E.PAIR_PICKS_ON = False
+        self.assertEqual(E.seek_plan(FP, []), plan)
+        run = E._SeekRun(dict(plan, pair=["Red cum", "Blow"]))
+        self.assertIsNone(run.pair)
+        self.assertIsNone(run.pair_head_s({"url": "https://youtu.be/x", "source": "youtube"}))
+        self.assertIsNone(run.pair_offer({"url": "https://soundcloud.com/a/b"}, {"core": 0, "fp": 0},
+                                         "/x", "/clip", {"fp": np.arange(9)}, self.tmp, 1, None))
+        self.assertEqual(E.pair_picks([{"title": "Red cum"}], run), [])
+
+    def test_one_song_clip_gets_no_pair(self):
+        E._seek_plan = lambda fp, *a, **k: {"entries": [], "cut": [], "mashup": False, "slide": None}
+        p = E.seek_plan({"title": "Red cum", "songs": [{"title": "Red cum"}]}, [])
+        self.assertFalse((p or {}).get("pair"))
+        self.assertIsNone(E._SeekRun(p).pair)
+
+    def test_two_song_clip_gets_both(self):
+        E._seek_plan = lambda fp, *a, **k: None
+        run = E._SeekRun(E.seek_plan(FP, []))
+        self.assertEqual(sorted(sorted(w) for w in run.pair), [["blow"], ["cum", "red"]])
+
+
+class Names(Flags):
+    def setUp(self):
+        Flags.setUp(self)
+        self.run_ = E._SeekRun({"pair": ["Red cum", "Blow", "Chunk Up The Duece"]})
+
+    def hits(self, t):
+        return self.run_._pair_hits(t)
+
+    def test_names(self):
+        self.assertEqual(self.hits("RedCum Tiktok Loop"), [0])
+        self.assertEqual(self.hits("red cum x blow (slowed)"), [0, 1])
+        self.assertEqual(self.hits("Chunk Up The Deuce - Hairitage"), [2])
+        self.assertEqual(self.hits("Naza - Tout Donner (slowed)"), [])
+
+    def test_picks_round_robin_and_caps(self):
+        rows = [{"title": t, "url": "https://soundcloud.com/u/%d" % i, "query": q, "source": "soundcloud",
+                 "duration": 60} for i, (t, q) in enumerate([
+                     ("Naza - Tout Donner", "a"), ("blow", "a"), ("blow kesha remix long name here", "a"),
+                     ("red cum", "b"), ("red cum sped up", "b"), ("red cum x blow", "b"),
+                     ("red cum (1 hour)", "b")])]
+        rows[6]["duration"] = 3600
+        got = [c["title"] for c in E.pair_picks(rows, self.run_, 4)]
+        self.assertEqual(got, ["red cum x blow", "red cum", "blow", "red cum sped up"])
+        rows[3]["_done"] = True
+        self.assertNotIn("red cum", [c["title"] for c in E.pair_picks(rows, self.run_, 9)])
+
+
+class Read(Flags):
+    """The read end to end on made-up audio, with the fetch served from a local file."""
+
+    def setUp(self):
+        Flags.setUp(self)
+        song, other = tune(1, 80), tune(2, 60)
+        self.clip = os.path.join(self.tmp, "clip.wav")
+        a, b = song[int(30 * SR):int(48 * SR)], song[int(50 * SR):int(68 * SR)]     # a 2 s cut
+        E._verify._write_wav(np.concatenate([a, b]), self.clip)
+        self.up = {"right": song, "wrong": other}
+        self.ctx = E._verify.prepare_clip(self.clip)
+
+        def fetch(url, dst, st, span, timeout, bud, info):
+            E._verify._write_wav(self.up[url.rsplit("/", 1)[1]], dst)
+            return dst
+        E._slide_fetch = fetch
+
+    def go(self, name, head=None):
+        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+        u = "https://soundcloud.com/u/" + name
+        x = self.up[name]
+        h = os.path.join(self.tmp, "head_%s.wav" % name)
+        E._verify._write_wav(x[:20 * SR], h)
+        v = E._verify.verify(self.clip, h, 20, clip_ctx=self.ctx)
+        c = {"url": u, "title": "red cum", "duration": len(x) / float(SR), "source": "soundcloud"}
+        fut = run.pair_offer(c, v, h, self.clip, self.ctx, self.tmp, 7, None)
+        self.assertIsNotNone(fut)
+        c["_pair_fut"] = (fut, {"v": v, "path": h}, True)
+        for k, kk in (("core", "core"), ("fp", "fp"), ("vspeed", "speed")):
+            c[k] = v[kk]
+        c["path"] = h
+        fut.result(timeout=60)
+        n = run.pair_join([c], None)
+        run.close()
+        return run, c, n, v
+
+    def test_right_upload_from_the_middle_with_a_cut(self):
+        run, c, n, v = self.go("right")
+        self.assertLess(v["fp"], E.SEEK_FP_OK)              # the head alone does not match
+        self.assertEqual(n, 1)
+        self.assertNotIn("_pair_fut", c)
+        self.assertEqual(c["_seek"]["entry"], "pair|" + c["url"])
+        self.assertAlmostEqual(c["_seek"]["sec"]["row"]["seek_at"], 30.0, delta=3.0)
+        E._SEEK_TLS.run = run
+        try:
+            E.seek_settle([c], "rank")
+        finally:
+            E._SEEK_TLS.run = None
+        self.assertGreaterEqual(c["core"], E.CORE_EDIT)
+        self.assertGreaterEqual(c["fp"], E.SEEK_FP_OK)
+        self.assertEqual([x for x in os.listdir(self.tmp) if x.startswith("pr7") and
+                          not x.endswith("_w.wav")], [])     # RETENTION: only the adopted window stays
+
+    def test_wrong_upload_is_refused_and_leaves_nothing(self):
+        run, c, n, v = self.go("wrong")
+        self.assertEqual(n, 0)
+        self.assertNotIn("_seek", c)
+        self.assertEqual([x for x in os.listdir(self.tmp) if x.startswith("pr7")], [])
+
+    def test_reversed_upload_is_refused(self):
+        self.up["back"] = np.ascontiguousarray(self.up["right"][::-1])
+        self.assertEqual(self.go("back")[2], 0)
+
+    def test_matched_head_is_not_read(self):
+        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+        self.assertIsNone(run.pair_offer({"url": "https://soundcloud.com/u/right", "duration": 80},
+                                         {"core": 1.0, "fp": 0.80}, "/x", self.clip, self.ctx,
+                                         self.tmp, 1, None))
+
+    def test_cap_and_close(self):
+        old, E.PAIR_READ_MAX = E.PAIR_READ_MAX, 1
+        try:
+            run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+            v = {"core": 0.1, "fp": 0.5, "speed": 1.0, "speed_conf": 0.0}
+            fs = [run.pair_offer({"url": "https://soundcloud.com/u/wrong", "title": "red cum",
+                                  "duration": 60}, v, "/x", self.clip, self.ctx, self.tmp, i, None)
+                  for i in range(3)]
+            for f in fs:
+                f.result(timeout=60)
+            self.assertEqual(run.pair_n, 1)
+            run.close()
+            self.assertIsNone(run.pair_offer({"url": "https://soundcloud.com/u/wrong", "duration": 60}, v,
+                                             "/x", self.clip, self.ctx, self.tmp, 9, None))
+        finally:
+            E.PAIR_READ_MAX = old
+
+    def test_join_never_waits_long(self):
+        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+        from concurrent.futures import Future
+        c = {"url": "https://soundcloud.com/u/x", "_pair_fut": (Future(), {}, True)}
+        old, E.PAIR_JOIN_WAIT = E.PAIR_JOIN_WAIT, 0.3
+        try:
+            t = time.time()
+            self.assertEqual(run.pair_join([c], None), 0)
+            self.assertLess(time.time() - t, 1.0)
+        finally:
+            E.PAIR_JOIN_WAIT = old
+        self.assertEqual((run.pair_late, "_pair_fut" in c), (1, False))
+
+
+if __name__ == "__main__":
+    unittest.main()
