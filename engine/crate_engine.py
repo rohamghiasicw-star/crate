@@ -13039,16 +13039,22 @@ def _fp_slide(a, b):
     if at is None:
         return 0.0, None
     return best, (-at if sw else at)
+
+
 _POP16 = None
 
 
-def _fp_agree(a, b):
-    """Per item bit agreement (0..1) of two equally long chromaprints."""
+def _fp_mat(c, u, lo, hi):
+    """Bit agreement of chromaprint `c` laid on `u` at every offset lo..hi, all at once (one numpy
+    pass, so the scan's own threads keep running beside it). -> (agreement [offset, item], on-upload mask)."""
     global _POP16
     if _POP16 is None:
         _POP16 = np.array([bin(i).count("1") for i in range(65536)], dtype=np.uint8)
-    x = np.asarray(a, dtype=np.uint32) ^ np.asarray(b, dtype=np.uint32)
-    return 1.0 - (_POP16[x & 0xffff].astype(np.float32) + _POP16[x >> 16]) / 32.0
+    n, m = len(c), len(u)
+    ix = np.arange(lo, hi + 1)[:, None] + np.arange(n)[None, :]
+    on = (ix >= 0) & (ix < m)
+    x = np.asarray(u, dtype=np.uint32)[np.clip(ix, 0, m - 1)] ^ np.asarray(c, dtype=np.uint32)[None, :]
+    return np.where(on, 32 - _POP16[x & 0xffff].astype(np.int32) - _POP16[x >> 16], 0), on
 
 
 def _fp_line(c, u, minov=0.7):
@@ -13059,17 +13065,14 @@ def _fp_line(c, u, minov=0.7):
         return 0.0, None
     n, m = len(c), len(u)
     need = int(min(n, max(minov * n, 60)))
-    best, at = 0.0, None
     if m < need:
-        return best, at
-    for o in range(-(n - need), m - need + 1):
-        i0, i1 = max(0, -o), min(n, m - o)
-        if i1 - i0 < need:
-            continue
-        sc = float(_fp_agree(c[i0:i1], u[i0 + o:i1 + o]).mean())
-        if sc > best:
-            best, at = sc, o
-    return best, at
+        return 0.0, None
+    lo, hi = -(n - need), m - need
+    a, on = _fp_mat(c, u, lo, hi)
+    k = on.sum(1)
+    sc = np.where(k >= need, a.sum(1) / (32.0 * np.maximum(k, 1)), 0.0)
+    o = int(sc.argmax())
+    return (float(sc[o]), lo + o) if sc[o] > 0 else (0.0, None)
 
 
 def pair_picks(cands, run, cap=None):
@@ -13110,6 +13113,14 @@ def pair_picks(cands, run, cap=None):
     return out
 
 
+def pair_trim(head, run, n):
+    """CRATE_PAIR_PICKS: `head` without its last `n` rows that are not downloaded yet and name none
+    of the clip's songs."""
+    out = [c for c in reversed(head) if not c.get("_done") and not run._pair_hits(c.get("title"))][:n]
+    drop = {id(c) for c in out}
+    return [c for c in head if id(c) not in drop]
+
+
 def _fp_segs(c, u):
     """CRATE_PAIR_READ: _fp_line, then every PAIR_SEG items of the clip re-lined within PAIR_SLACK
     of it. -> {"line", "mean", "off", "segs": [[first item, offset, agreement]...]} or None."""
@@ -13117,17 +13128,12 @@ def _fp_segs(c, u):
     if off is None:
         return None
     segs = []
+    a, on = _fp_mat(c, u, off - PAIR_SLACK, off + PAIR_SLACK)
     for j in range(0, max(1, len(c) - PAIR_SEG // 2), PAIR_SEG):
-        cc = c[j:j + PAIR_SEG]
-        top, at = 0.0, off
-        for d in range(-PAIR_SLACK, PAIR_SLACK + 1):
-            a0 = j + off + d
-            if a0 < 0 or a0 + len(cc) > len(u):
-                continue
-            sc = float(_fp_agree(cc, u[a0:a0 + len(cc)]).mean())
-            if sc > top:
-                top, at = sc, off + d
-        segs.append([j, at, top])
+        aa = a[:, j:j + PAIR_SEG]
+        sc = np.where(on[:, j:j + PAIR_SEG].all(1), aa.sum(1) / (32.0 * aa.shape[1]), 0.0)
+        o = int(sc.argmax())
+        segs.append([j, off - PAIR_SLACK + o if sc[o] > 0 else off, float(sc[o])])
     return {"line": line, "off": off, "segs": segs,
             # over the segments that lie on the upload at all; `cover` counts the ones that do not
             "mean": float(np.mean([x[2] for x in segs if x[2] > 0] or [0.0]))}
@@ -13721,48 +13727,25 @@ class _SeekRun(object):
             if not got or dead():
                 info["skip"] = "fetch" if not got else "gone"
                 return None
-            xs = _verify._decode(got, span + 2)
+            ul = float(duration_of(got) or 0.0)
             pc = self.pair_clip(clip_audio, tmp)
-            if xs is None or xs.size < 12 * _verify.SR or pc.get("fp") is None:
+            if ul < 12 or pc.get("fp") is None:
                 info["skip"] = "short decode"
                 return None
-            info["got_s"] = round(xs.size / float(_verify.SR), 1)
-            hyps = [(1.0, "copy")]
-            if (v.get("speed_conf") or 0) >= 0.10 and v.get("speed"):
-                hyps.append((float(v["speed"]), "head"))
-            try:
-                ws, wc = _verify._speed_xcorr(clip_ctx["s"], _verify._avg_logspec(xs))
-                if wc >= 0.10:
-                    hyps.append((float(ws), "whole"))
-            except Exception:
-                pass
-            best, seen = None, []
-            for vh, tag in hyps:
-                if not (0.5 <= vh <= 2.0) or any(abs(np.log2(vh / q)) <= 0.015 for q in seen):
-                    continue
-                seen.append(vh)
-                wq = os.path.join(tmp, "pr%d_%s.wav" % (idx, tag))
-                paths.append(wq)
-                ys = _verify._resample_by(xs, vh)
-                _verify._write_wav(ys, wq)
-                fq = _verify._fp_raw(wq, length=int(len(ys) / _verify.SR) + 2)
-                got_f = _fp_segs(pc["fp"], fq)
-                got_r = _fp_segs(pc.get("rev"), fq)
-                if got_f is None or got_r is None:
-                    continue
-                if best is None or got_f["mean"] - got_r["mean"] > best[0]["mean"] - best[1]:
-                    best = (got_f, got_r["mean"], vh, tag)
-                if got_f["mean"] >= SEEK_EARLY_FP:
-                    break
-            if best is None:
+            info["got_s"] = round(ul, 1)
+            # at the clip's own speed only: an upload at another speed is not the posted version, and
+            # each speed tried cost a decode, a resample and a chromaprint of up to 240 s
+            fq = _verify._fp_raw(got, length=int(min(ul, span)) + 2)
+            al, _r = _fp_segs(pc["fp"], fq), _fp_segs(pc.get("rev"), fq)
+            if al is None or _r is None:
                 info["skip"] = "no line"
                 return {"adopt": False}
-            al, rv, vh, tag = best
+            rv = _r["mean"]
             segs = al["segs"]
             cover = sum(1 for x in segs if x[2] >= PAIR_SEG_FP) / float(len(segs))
             info.update(line=round(al["line"], 4), mean=round(al["mean"], 4), rev=round(rv, 4),
-                        cover=round(cover, 3), hyp=tag, vh=round(vh, 4),
-                        at=round(al["off"] * _FP_DT * vh, 2), segs=[round(x[2], 3) for x in segs])
+                        cover=round(cover, 3), at=round(al["off"] * _FP_DT, 2),
+                        segs=[round(x[2], 3) for x in segs])
             if al["mean"] < PAIR_SEG_FP or al["mean"] - rv < PAIR_GAP or cover < PAIR_COVER:
                 info["skip"] = "no line"
                 return {"adopt": False}
@@ -13783,10 +13766,8 @@ class _SeekRun(object):
                 ctx = clip_ctx if a == 0 else self.clip_ctx_at(a, clip_audio, tmp)
                 if ctx is None or dead():
                     continue
-                tu = off * _FP_DT * vh + a * vh         # upload second under clip second `a`
-                lc = min(24.0, cd - a)
-                woff = max(0.0, min(tu + (lc - 20.0 / vh) / 2.0 * vh,
-                                    xs.size / float(_verify.SR) - 20.0))
+                tu = off * _FP_DT + a                   # upload second under clip second `a`
+                woff = max(0.0, min(tu + (min(24.0, cd - a) - 20.0) / 2.0, ul - 20.0))
                 cut(got, w, woff, 1.0, span=20)
                 vv = _verify.verify(clip_audio, w, 20, clip_ctx=ctx)
                 bf, bc = float(vv.get("fp") or 0), float(vv.get("core") or 0)
@@ -17792,9 +17773,14 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # below keeps their scores; they take no main-wave slot (already _done, and not counted)
     _hd_app = [c for c in _hd_x if id(c) not in _seen_head]
     _seen_head.update(id(c) for c in _hd_app)
-    # CRATE_PAIR_PICKS: the same for the rows it put at the head of wave 1
-    _hd_app += [c for c in _pair_x if c.get("_done") and id(c) not in _seen_head]
-    _seen_head.update(id(c) for c in _hd_app)
+    # CRATE_PAIR_PICKS: the same for the rows it put at the head of wave 1. They took other rows'
+    # places there, so as many rows leave the end of this head (never one naming a heard song): the
+    # scan downloads what it did without the flag, and does not pay for the picks twice.
+    _pair_app = [c for c in _pair_x if c.get("_done") and id(c) not in _seen_head]
+    if _pair_app:
+        _hd_app += _pair_app
+        _seen_head.update(id(c) for c in _pair_app)
+        head = pair_trim(head, _seek_run(), len(_pair_app))
     head = head + _appended + _hd_app
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),
