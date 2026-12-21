@@ -1952,11 +1952,17 @@ ORIGINAL_WORDS = {  # "this credit is just 'original sound', it names nothing"
 # Zero-cost when the env var is unset. Purely observational - never changes behaviour.
 _TLOG_PATH = os.environ.get("CRATE_TIMING")
 _TLOG_LOCK = threading.Lock()
+# CRATE_SETTLE_SHADOW (settle-1219, default off): settle.py records when a hunt's answer settles.
+# Shadow only; see settle.py. Off, nothing below reads it but this guard and the guarded hooks.
+SETTLE_SHADOW = os.environ.get("CRATE_SETTLE_SHADOW", "0") == "1"
+_SETTLE_MUTE = threading.local()    # set only on the shadow's own evaluation thread
 
 
 def tlog(stage, secs, **kw):
     if not _TLOG_PATH:
         return
+    if SETTLE_SHADOW and getattr(_SETTLE_MUTE, "on", False):
+        return                      # CRATE_SETTLE_SHADOW: a probe's replay of the chain logs nothing
     row = {"t": round(time.time(), 3), "stage": stage, "secs": round(float(secs), 3)}
     row.update(kw)
     try:
@@ -10826,6 +10832,7 @@ class _RecallLane(object):
         self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd"))
                      else None)
         self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000}.get(prefix, 740000)
+        self.settle = _SETTLE.current() if SETTLE_SHADOW else None   # CRATE_SETTLE_SHADOW (read only)
 
     @property
     def dead(self):
@@ -10863,6 +10870,8 @@ class _RecallLane(object):
             for i, c in enumerate(rows):
                 snap = {k: c.get(k) for k in ("url", "title", "source", "recall_why", "duration")}
                 self.jobs.append((c, self.ex.submit(self.one, snap, i)))
+            if self.settle is not None:
+                self.settle.lane_queued(len(rows))      # CRATE_SETTLE_SHADOW
 
     @staticmethod
     def _drop(path):
@@ -10901,8 +10910,10 @@ class _RecallLane(object):
         inf = {}
         if self.prefix != "hd":         # CRATE_HEARD_LINE's late rows keep full priority
             self._yield_cpu(inf)
+        _row = None
         try:
-            return self._one(snap, i, inf, t0)
+            _row = self._one(snap, i, inf, t0)
+            return _row
         except Exception as e:
             inf["err"] = type(e).__name__
             return None
@@ -10910,6 +10921,8 @@ class _RecallLane(object):
             _LANE_TL.nice = 0
             inf["secs"] = round(time.time() - t0, 2)
             self.info[snap.get("url")] = inf
+            if self.settle is not None:     # CRATE_SETTLE_SHADOW: when this lane row could join
+                self.settle.lane_scored(self.prefix, snap.get("url"), _row is not None)
             if "dl" in inf:                 # one row per download the lane made (calls per scan)
                 tlog("recall_dl", time.time() - t0, url=(snap.get("url") or "")[:120],
                      source=snap.get("source"), ok=bool(inf.get("ok")), dl=inf.get("dl"),
@@ -14566,6 +14579,18 @@ def _hunt_budget():
     return getattr(_HB_TLS, "hb", None)
 
 
+def settle_arm(t0, url=None):
+    """server._phase2, right before its find_edit call (CRATE_SETTLE_SHADOW; no-op when off).
+    `t0` is the request start the probe times are measured from."""
+    if SETTLE_SHADOW:
+        _SETTLE.arm(t0, url)
+
+
+def settle_take():
+    """server._phase2, right after find_edit: this hunt's recorder, or None."""
+    return _SETTLE.take_last() if SETTLE_SHADOW else None
+
+
 def _hb_left(hb, t):
     """A wait of `t` s (None = no limit), cut to what is left of the cap while armed."""
     if hb is None:
@@ -14910,6 +14935,11 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
     _seek = _seek_run() if SEEK_MOFF else None     # CRATE_SEEK_MOFF, read on the calling thread
     if todo:
         _hunt_call(_hk, "q", len(todo))
+    # CRATE_SETTLE_SHADOW: this scan's recorder (None = off), read on the calling thread like _hk
+    _stl = _SETTLE.current() if SETTLE_SHADOW else None
+    _stw = wave or ("fast" if start == FAST_FILE_BASE else "batch")
+    if _stl is not None and todo:
+        _stl.queued(_stw, len(todo))
     # CRATE_SEEK_MOFF v2: heads of this batch still to verify (the wave tail, SEEK_TAIL)
     _skb = ({"pending": len(todo), "done_at": None, "lock": threading.Lock()}
             if _seek is not None else None)
@@ -14974,6 +15004,8 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                          clip_tilt=0.0, cand_tilt=0.0)
             _cand_tick()
             _hunt_call(_hk, "c")
+            if _stl is not None:
+                _stl.scored(c, False)       # CRATE_SETTLE_SHADOW: copies the row, changes nothing
             return
         v = _verify.verify(clip_audio, got, clip_ctx=clip_ctx)
         tlog("cand_dl", _dt1 - _dt0, url=c.get("url"), source=c.get("source"),
@@ -15131,16 +15163,19 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                 on_scored(c)
             except Exception:
                 pass
+        if _stl is not None:
+            _stl.scored(c, True)            # CRATE_SETTLE_SHADOW: copies the row, changes nothing
 
+    _wrk = work if _stl is None else _stl.wrap(work, _stw)   # CRATE_SETTLE_SHADOW: counts job ends
     if todo and _bud is not None:           # HUNT BUDGET: the same pool, with the cap as a deadline
         _bt0 = time.time()
-        _bud.run_batch(work, list(enumerate(todo)), min(16, len(todo)))
+        _bud.run_batch(_wrk, list(enumerate(todo)), min(16, len(todo)))
         tlog("dl_score_batch", time.time() - _bt0, n=len(todo))
         return len(todo)
     if todo:
         _bt0 = time.time()
         with ThreadPoolExecutor(max_workers=min(DL_WORKERS, len(todo))) as ex:
-            list(ex.map(work, enumerate(todo)))
+            list(ex.map(_wrk, enumerate(todo)))
         tlog("dl_score_batch", time.time() - _bt0, n=len(todo))
     return len(todo)
 
@@ -15907,6 +15942,11 @@ async def find_edit(*args, **kwargs):
                               and time.time() - _ska < 5.0) else None)
     _SEEK_TLS.run = _sk if (_sk is not None and (_sk.entries or _sk.slide)) else None
     closers = []           # CRATE_DIR_ALIGN lanes the body started (RETENTION)
+    # CRATE_SETTLE_SHADOW: armed only by server._phase2 (settle_arm), same thread, same 5 s rule
+    _stl = _SETTLE.take_arm() if SETTLE_SHADOW else None
+    if SETTLE_SHADOW:
+        _SETTLE.set_current(_stl)
+        _SETTLE.set_last(None)
     try:
         res = await _find_edit_body(*args, _tmps=tmps, _closers=closers, **kwargs)
     except BaseException:
@@ -15925,6 +15965,9 @@ async def find_edit(*args, **kwargs):
     finally:
         _HB_TLS.hb = None
         _YTCKF_TLS.scan = None
+        if SETTLE_SHADOW:
+            _SETTLE.set_current(None)
+            _SETTLE.set_last(_stl)          # server._phase2 takes it with settle_take()
         if _SEEK_TLS.run is not None:
             _SEEK_TLS.run.close()
             tlog("seek_summary", 0.0, tried=_SEEK_TLS.run.tried, fetches=_SEEK_TLS.run.fetches,
@@ -17750,6 +17793,10 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             tlog("ig_paid_lane", time.time() - _pd_t0, error=type(e).__name__)
             if _pd_lane is not None:
                 _pd_lane.close()
+    # CRATE_SETTLE_SHADOW: the ranking pass's input, copied before it runs (read only)
+    _stl = _SETTLE.current() if SETTLE_SHADOW else None
+    if _stl is not None:
+        _stl.pool_final(cands)
     # ---- which upload IS the exact audio in the clip ----
     # Driven by verify()'s BASS-INDEPENDENT same-recording evidence (`core` = chromaprint
     # + EQ-invariant arrangement match), NOT the bass-penalised score. Platforms
@@ -18332,6 +18379,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                 "editmatch": c.get("editmatch")} for c in _corr_rows]
     pool_log(cands, ranked, keep, queries, since=_t_body)     # FIX 3: log only, reads the rows
     result["pool_unmeasured"] = pool_unmeasured(cands)        # RESULT LADDER: display only
+    if _stl is not None:            # CRATE_SETTLE_SHADOW: what the pass read and decided (read only)
+        _stl.rank_final(cands, keep, ranked, clip_tilt=clip_tilt, base_artist=base_artist,
+                        edit_label=edit_label, cred_toks=cred_toks, artist_hit=_artist_hit)
     return result
 
 
@@ -18440,6 +18490,16 @@ async def identify(url, deep=True):
         print("  %-7.3f [%-10s] %s  (%s)  %s"
               % (c["score"], c["source"], c["title"][:52], c["uploader"][:18], c["url"]))
     return {"src": src, "fp": fp, "edit": edit}
+
+
+# CRATE_SETTLE_SHADOW: compile the ranking pass from the very source this process imported
+if SETTLE_SHADOW:
+    import settle as _SETTLE
+    try:
+        with open(__file__.replace(".pyc", ".py")) as _sf:
+            _SETTLE.bind(sys.modules[__name__], _sf.read())
+    except Exception as _sx:
+        _SETTLE._BOUND["why"] = "bind: %s" % type(_sx).__name__
 
 
 if __name__ == "__main__":
