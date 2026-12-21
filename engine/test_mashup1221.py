@@ -36,7 +36,7 @@ def tune(seed, secs, sr=SR):
 class Flags(unittest.TestCase):
     def setUp(self):
         self._old = {k: getattr(E, k) for k in ("PAIR_READ", "PAIR_PICKS_ON", "SEEK_MOFF", "tlog",
-                                                "_slide_fetch", "_seek_plan")}
+                                                "_pair_get", "_seek_plan")}
         self.log = []
         E.tlog = lambda stage, secs=0.0, **k: self.log.append((stage, k))
         E.PAIR_READ = E.PAIR_PICKS_ON = E.SEEK_MOFF = True
@@ -99,6 +99,36 @@ class Names(Flags):
         rows[3]["_done"] = True
         self.assertNotIn("red cum", [c["title"] for c in E.pair_picks(rows, self.run_, 9)])
 
+    def test_fetch_falls_back_and_skips_previews(self):
+        old = {k: getattr(E, k) for k in ("_sc_media_url", "_sc_hls_section", "_slide_fetch")}
+        calls = []
+
+        def media(track_url=None):
+            raise E._ScNoProgressive({"duration": 100000}, "x")
+        try:
+            E._sc_media_url = media
+            E._slide_fetch = lambda u, d, st, span, t, b, i: calls.append(("slide", st, span)) or d
+            E._sc_hls_section = lambda e, d, st, s, bud, t0, mono, rate: calls.append((st, s, mono, rate)) or d
+            real = E._pair_get
+            info = {}
+            self.assertEqual(real("https://soundcloud.com/u/x", "d.wav", 240.0, 15.0, None, info), "d.wav")
+            self.assertEqual((calls, info), ([(0.0, 99.5, True, SR)], {"via": "hls_par"}))
+
+            def boom(*a, **k):
+                raise RuntimeError("segment 403")
+            E._sc_hls_section = boom
+            self.assertEqual(real("https://soundcloud.com/u/x", "d.wav", 240.0, 15.0, None, {}), "d.wav")
+            self.assertEqual(calls[-1], ("slide", 0.0, 240.0))
+
+            def past(*a, **k):
+                raise E._SectionPastEnd("30 s")
+            E._sc_hls_section = past
+            self.assertIsNone(real("https://soundcloud.com/u/x", "d.wav", 240.0, 15.0, None, {}))
+            self.assertEqual(len(calls), 2)
+        finally:
+            for k, x in old.items():
+                setattr(E, k, x)
+
 
 class Read(Flags):
     """The read end to end on made-up audio, with the fetch served from a local file."""
@@ -112,10 +142,10 @@ class Read(Flags):
         self.up = {"right": song, "wrong": other}
         self.ctx = E._verify.prepare_clip(self.clip)
 
-        def fetch(url, dst, st, span, timeout, bud, info):
+        def fetch(url, dst, span, timeout, bud, info):
             E._verify._write_wav(self.up[url.rsplit("/", 1)[1]], dst)
             return dst
-        E._slide_fetch = fetch
+        E._pair_get = fetch
 
     def go(self, name, head=None):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})

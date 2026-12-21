@@ -12960,8 +12960,8 @@ _SC_SNIP_MEMO = {}        # track url -> (t, None | {"policy", "dur", "full"}), 
 # (SEEK_FP_OK, CORE_EDIT, SEEK_FP_GAIN, SEEK_REV_GAP). The row is then ranked and gated like any
 # section. The crown gates and the one-song path are untouched.
 PAIR_READ = _speed_flag("CRATE_PAIR_READ", False)
-PAIR_READ_MAX = int(os.environ.get("CRATE_PAIR_READ_MAX", 12))        # reads a scan, best title first
-PAIR_FETCH_MAX = int(os.environ.get("CRATE_PAIR_FETCH_MAX", 8))       # of which SoundCloud whole-upload fetches
+PAIR_READ_MAX = int(os.environ.get("CRATE_PAIR_READ_MAX", 14))        # reads a scan, best title first
+PAIR_FETCH_MAX = int(os.environ.get("CRATE_PAIR_FETCH_MAX", 12))      # of which SoundCloud whole-upload fetches
 PAIR_FETCH_FAST = 4         # ...and of those, how many the fast lane may start
 PAIR_READ_WORKERS = int(os.environ.get("CRATE_PAIR_READ_WORKERS", 5))
 PAIR_SPAN = 240.0           # seconds of the upload read
@@ -13594,8 +13594,8 @@ class _SeekRun(object):
         _RecallLane._yield_cpu({})
         try:
             if not self.closed and not (bud is not None and bud.dead):
-                got = _slide_fetch(u, dst, 0.0, min(PAIR_SPAN, dur) if dur else PAIR_SPAN,
-                                   PAIR_FETCH_TIMEOUT, bud, info)
+                span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
+                got = _pair_get(u, dst, span, PAIR_FETCH_TIMEOUT, bud, info)
         except Exception as ex:
             info["err"] = type(ex).__name__
         if self.closed or (bud is not None and bud.dead):       # RETENTION: nobody will read it
@@ -14589,6 +14589,32 @@ class _SeekRun(object):
                           "state": "head", "slide": bool(sk.get("slide", True))}
             n += 1
         return n
+
+
+def _pair_get(url, dst, span, timeout, abort, info):
+    """CRATE_PAIR_READ's fetch: the first `span` s of a SoundCloud upload, all its HLS segments at once
+    and one mono decode (test box, 2026-12-21: 165 s of audio in 1.1 s, against 4.8 to 6.6 s through
+    _sc_hls_to_wav, which decodes 44.1 kHz stereo in two passes). Anything else is _slide_fetch."""
+    t0 = time.time()
+    try:
+        _sc_media_url(track_url=url)
+    except _ScNoProgressive as e:
+        try:
+            dur = float((e.j or {}).get("duration") or 0) / 1000.0
+            secs = min(span, dur - 0.5) if dur else span
+            if secs < 12:
+                return None
+            _sc_hls_section(e, dst, 0.0, secs, timeout, t0, mono=True, rate=_verify.SR)
+            info["via"] = "hls_par"
+            return dst
+        except _SectionPastEnd:
+            return None                     # a preview or a snippet: there is no whole upload
+        except Exception as ex:
+            info["hls_err"] = str(ex)[:60]
+    except Exception:
+        pass
+    left = timeout - (time.time() - t0)
+    return _slide_fetch(url, dst, 0.0, span, left, abort, info) if left >= 3 else None
 
 
 def _slide_fetch(url, dst, st, span, timeout, abort, info):
