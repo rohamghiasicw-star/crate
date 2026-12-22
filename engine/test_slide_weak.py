@@ -65,5 +65,41 @@ class Run(unittest.TestCase):
         self.assertGreater(more, 300)
 
 
+class OwnMix(unittest.TestCase):
+    """CRATE_SEEK_OWN_MIX: a song whose own name reads as a mashup (ZSGVY1C3K, "Me vs Me")."""
+
+    def setUp(self):
+        self.f, E.SEEK_OWN_MIX = E.SEEK_OWN_MIX, True
+
+    def tearDown(self):
+        E.SEEK_OWN_MIX = self.f
+
+    def own(self, title, name):
+        return E._seek_is_mix({"title": title}) and not E._seek_own_mix({"title": title}, name)
+
+    def test_the_reel(self):
+        t = "SlimeGetEm & Jaeychino - Me vs Me (slowed and reverb)"
+        self.assertFalse(self.own(t, "Me vs Me"))
+        E.SEEK_OWN_MIX = False
+        self.assertTrue(self.own(t, "Me vs Me"))
+
+    def test_a_real_mashup_stays_one(self):
+        for t, name in (("Me vs Me x Perfect", "Me vs Me"), ("Me vs Me mashup", "Me vs Me"),
+                        ("Outside x Perfect", "Outside"), ("Outside vs Perfect", "Perfect (vs. Everyone) "[:7]),
+                        ("Believe / Three mashup", "Believe"), ("Me vs Me vs You", "Me vs Me")):
+            self.assertTrue(self.own(t, name), t)
+
+    def test_other_own_names(self):
+        self.assertFalse(self.own("ON THE FLOOR X HARDTEKK (Ultra Slowed)", "ON THE FLOOR X HARDTEKK (Ultra Slowed)"))
+        self.assertFalse(self.own("Kadr & Esra - Turkish Mashup", "Turkish Mashup, Vol. 1 (feat. Esra)"))
+
+    def test_plain_names_never_change(self):
+        rnd = random.Random(3)
+        T = ["Outside", "Perfect", "A x B", "Outside vs Perfect", "medley of hits", "Song (prod. a x b)", "Metro x Future - Song"]
+        for _ in range(500):
+            t = " ".join(rnd.sample(T, 2))
+            self.assertFalse(E._seek_own_mix({"title": t}, rnd.choice(["Outside", "Perfect", "Song (feat. X)", "", None])))
+
+
 if __name__ == "__main__":
     unittest.main()

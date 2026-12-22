@@ -13777,7 +13777,7 @@ class _SeekRun(object):
         m0, s = float(e["m0"]), float(e["s"])
         if -SEEK_MIN_LEAD < m0 < SEEK_MIN_AT:
             return None
-        mix = _seek_is_mix(c)
+        mix = _seek_is_mix(c) and not _seek_own_mix(c, e.get("title"))
         out = {"entry": e["tkey"], "meas": "unmeasured", "adopt": False, "mix": mix,
                "head_ok": head_ok, "alt": None}
         t0 = time.time()
@@ -14003,7 +14003,8 @@ class _SeekRun(object):
         named = a_hit
         a_hit = a_hit and (b_hit or hf >= SLIDE_TITLE_FP or (hc >= CORE_EDIT and hf >= SEEK_FP_OK))
         weak = SLIDE_WEAK and named and not (a_hit or b_hit) and _late_url_ok(c)
-        if not (a_hit or b_hit or weak) or _seek_is_mix(c):
+        if not (a_hit or b_hit or weak) or (_seek_is_mix(c)
+                                            and not _seek_own_mix(c, sl.get("title"))):
             return None
         out = {"entry": sl["tkey"], "meas": "unmeasured", "adopt": False, "mix": False,
                "head_ok": False, "alt": None, "slide": True}
@@ -14347,6 +14348,31 @@ def _seek_apply(c, v, path):
         c["_spec"] = _spec_of(path)
     except Exception:
         pass
+
+
+# CRATE_SEEK_OWN_MIX (onesong-1221, Monday 21 December 2026), default OFF. A SONG CALLED "ME VS ME" IS
+# NOT A MASHUP. _seek_is_mix reads the upload's title only, so every upload of "Me vs Me" was put aside
+# as one and its section never used: on ZSGVY1C3K "SlimeGetEm & Jaeychino - Me vs Me (slowed and
+# reverb)" had read fp 0.925 / core 1.000 against 0.658 reversed at the clip's own speed, and the scan
+# had no answer. With the flag on, an upload whose title carries no more mix marks than the placed
+# song's own name is a plain upload of it. "Me vs Me x Perfect" still carries one more and is a mashup.
+SEEK_OWN_MIX = _speed_flag("CRATE_SEEK_OWN_MIX", False)
+
+
+def _mix_marks(title):
+    t = _ascii_fold("%s" % (title or ""))
+    core = re.sub(r"[\(\[].*?[\)\]]", " ", t)
+    core = re.sub(r"\b(prod|produced by|feat|ft)\b.*$", " ", core, flags=re.I)
+    song = core.split(" - ", 1)[1] if " - " in core else core
+    return len(_SEEK_MIX.findall(t)) + len(re.findall(r"(?<=\s)[x\u00d7](?=\s)", song, flags=re.I))
+
+
+def _seek_own_mix(c, name):
+    """True when `name`, the placed song's own title, reads as a mix by itself and the upload's title
+    adds no further mark to it."""
+    if not SEEK_OWN_MIX or not name or not _seek_is_mix({"title": name}):
+        return False
+    return 0 < _mix_marks(c.get("title")) <= _mix_marks(name)
 
 
 def seek_settle(rows, where=""):
