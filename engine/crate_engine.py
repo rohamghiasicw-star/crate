@@ -14735,12 +14735,12 @@ def _song_slots(head, cands, where=""):
     new = list(head)
     for i, c in zip(sorted(out[:len(picks)]), picks):
         new[i] = c
-    if picks and out:
-        tlog("song_slots", 0.0, where=where,
-             added=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], bool(c.get("_slot_own"))]
-                    for c in picks[:len(out)]],
-             cut=[[(head[i].get("title") or "")[:60], (head[i].get("url") or "")[:120]]
-                  for i in out[:len(picks)]])
+    def tu(rows):
+        return [[(c.get("title") or "")[:60], (c.get("url") or "")[:120]] for c in rows]
+    held = [c for c in head if c.get("_slot")]
+    if held or (picks and out):         # titles and urls only: who got the slots, who lost them
+        tlog("song_slots", 0.0, where=where, held=tu(held[:4]), added=tu(picks[:len(out)]),
+             cut=tu(head[i] for i in out[:len(picks)]))
     return new
 
 

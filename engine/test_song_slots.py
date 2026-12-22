@@ -115,6 +115,22 @@ class Slots(unittest.TestCase):
             moved += bool(new)
         self.assertGreater(moved, 500)
 
+    def test_the_log_names_the_rows(self):
+        """who holds a slot, who got one and who lost it, titles and urls only; nothing with the switch off"""
+        pool = [row("My House", 0)] + [row("Flo Rida - Low %d" % i, i) for i in range(1, 20)] + [row("My house (Uptempo Remix)", 30)]
+        got, keep = [], E.tlog
+        E.tlog = lambda stage, secs, **kw: got.append((stage, kw))
+        try:
+            self.head(pool, ["my", "house"], ["flo", "rida"], False)
+            self.assertFalse([g for g in got if g[0] == "song_slots"])
+            self.head(pool, ["my", "house"], ["flo", "rida"])
+        finally:
+            E.tlog = keep
+        r = [kw for st, kw in got if st == "song_slots"]
+        u = "https://soundcloud.com/u/t%d"
+        self.assertEqual(r, [dict(where="t", held=[["My House", u % 0]], added=[["My house (Uptempo Remix)", u % 30]],
+                                  cut=[["Flo Rida - Low 13", u % 13]])])
+
     def test_an_error_leaves_the_head_alone(self):
         pool = [row("Flo Rida - Low %d" % i, i) for i in range(20)] + [{"title": None, "source": "soundcloud", "_slot": True}]
         self.assertEqual(len(E._head_quota(pool, 14)), 14)
