@@ -1,5 +1,6 @@
 """Offline tests for CRATE_SLIDE_WEAK (onesong-1221): whole-upload reads left over in a scan go to rows whose
 title names the song but whose first 20 s score like another song. No network.   python3 test_slide_weak.py"""
+import os
 import random
 import time
 import unittest
@@ -97,7 +98,8 @@ class Moot(unittest.TestCase):
                           "weak": True, "v": {"core": 1.0, "fp": weak_fp, "speed": 1.0}})
         w = {"url": SC % 9, "path": "x", "core": 0.32, "fp": 0.53, "vspeed": 1.1, "_slide_fut": f,
              "_slide_head": {"core": 0.32}}
-        rows = [{"url": SC % i, "path": "x", "core": a, "fp": b, "vspeed": v} for i, (a, b, v) in enumerate(plain)]
+        rows = [{"url": SC % i, "path": "x", "core": r[0], "fp": r[1], "vspeed": r[2], "title": r[3] if len(r) > 3 else "x (slowed)",
+                 "_ah": False} for i, r in enumerate(plain)]
         t = time.time()
         run.slide_join(rows + [w])
         self.took = time.time() - t
@@ -105,11 +107,12 @@ class Moot(unittest.TestCase):
         return w
 
     def test_nothing_else_could_be_the_answer(self):
-        for plain in ([], [(1.0, 0.60, 1.0)], [(0.803, 0.686, 0.871)], [(0.3, 0.7, 1.0)]):     # DhMK1N_Js5V's row
+        for plain in ([], [(1.0, 0.60, 1.0)], [(0.3, 0.7, 1.0)], [(0.538, 0.519, 1.052)], [(0.509, 0.51, 0.564, "VS Shay Legacy")]):
             self.assertTrue(self.join(plain)["_seek"]["sec"], plain)
 
     def test_an_answer_of_today_s_is_left_alone(self):
-        for plain in ([(1.0, 0.636, 1.0)], [(0.705, 0.654, 1.0)], [(1.0, 0.633, 0.977)]):     # ZSGu8G6fu and two more
+        for plain in ([(1.0, 0.636, 1.0)], [(0.705, 0.654, 1.0)], [(1.0, 0.633, 0.977)],      # ZSGu8G6fu and two more
+                      [(0.8055, 1.0, 0.9625)], [(0.9, 0.7, 0.87)], [(0.7, 0.55, 0.87, "the plain song")], [(1.0, None, 1.0)]):
             w = self.join(plain)
             self.assertNotIn("_seek", w)
             self.assertNotIn("_slide_fut", w)
@@ -125,7 +128,38 @@ class Moot(unittest.TestCase):
         self.assertTrue(E._weak_moot(rows))
         rows[0]["_seek"]["weak"] = True
         self.assertFalse(E._weak_moot(rows))
+        rows[0]["_seek"]["head"] = {"v": {"core": 0.9, "fp": 0.7}}          # the weak row's own head may be the answer
+        self.assertTrue(E._weak_moot(rows))
         self.assertFalse(E._weak_moot([{"path": "x", "core": None, "fp": None, "vspeed": None}, {}]))
+
+
+class MayCrown(unittest.TestCase):
+    """no row the server's gates let through is one _may_crown calls impossible"""
+
+    def test_every_row_the_gates_pass(self):
+        import tempfile
+        os.environ.setdefault("CRATE_DATA_DIR", tempfile.mkdtemp(prefix="may_crown_"))
+        import server as S
+        rnd, passed = random.Random(4), 0
+        T = ["Give Me Everything", "Give Me Everything (slowed)", "Give Me Everything (edit audio)", "Pitbull - Give Me Everything remix",
+             "GME (sped up)", "gme speed up", "Give Me Everything (FAST)", "Give Me Everything 𝙎𝙡𝙤𝙬𝙚𝙙"]
+        for _ in range(20000):
+            v = rnd.choice([1.0, .98, .955, 1.045, .87, .8, 1.2, round(rnd.uniform(.6, 1.6), 3)])
+            c = {"title": rnd.choice(T), "uploader": rnd.choice(["x", "Pitbull", "slowed songs"]), "core": rnd.choice([1.0, .8, .63, .55, .45]),
+                 "fp": rnd.choice([None, 0.0, round(rnd.uniform(.45, .98), 3)]), "vspeed": v,
+                 "vspeed_locked": rnd.choice([None, None, 1.0, .87, .8, v])}
+            artist = "pitbull" in (c["title"] + c["uploader"]).lower()
+            c["_ah"] = artist
+            if c["core"] < E.CORE_KEEP or not E._editmatch_calc(c["core"], True, artist)[1]:
+                continue
+            measured = rnd.choice([None, {"speed": rnd.choice([v, .87, .8, c["vspeed_locked"] or v]), "confident": True, "label": "slowed"}])
+            base = rnd.choice(["Give Me Everything", "Give Me Everything (Remix)", "Give Me Everything (slowed)", "Give Me Everything (Edit)"])
+            why, sv = S._crown_tempo_mismatch(c, measured, base, res=rnd.choice([{}, {"pitch_kept": True, "speed": "slowed ~0.87x"}]))
+            if why or S._crown_fp_floor(c, sv):
+                continue
+            passed += 1
+            self.assertTrue(E._may_crown(c, c), (c, measured, base, sv))
+        self.assertGreater(passed, 2000)
 
 
 class OwnMix(unittest.TestCase):
@@ -154,7 +188,7 @@ class OwnMix(unittest.TestCase):
         c = {"title": "Me vs Me (slowed)", "path": "h", "core": 0.3, "fp": 0.55, "vspeed": 1.1,
              "_seek": {"entry": "mevsme", "meas": "section", "head_ok": False, "mix": True, "own_mix": on, "state": "head",
                        "head": {"v": head, "path": "h"}, "sec": {"v": sec, "path": "s", "row": {}, "fp": 0.925, "core": 1.0}}}
-        rows = [c] + ([{"title": "o", "path": "o", "core": other[0], "fp": other[1], "vspeed": other[2]}] if other else [])
+        rows = [c] + ([{"title": "o (slowed)", "path": "o", "core": other[0], "fp": other[1], "vspeed": other[2]}] if other else [])
         run = E._SeekRun({"entries": []})
         keep, E._seek_run = E._seek_run, lambda: run
         try:
@@ -170,7 +204,7 @@ class OwnMix(unittest.TestCase):
         self.assertEqual(self.settle(on=False), ("head", 0.55))
         self.assertEqual(self.settle((1.0, 0.60, 1.0)), ("section", 0.925))
         self.assertEqual(self.settle((1.0, 0.911, 1.0)), ("head", 0.55))        # DgNgMQGiT4H
-        self.assertEqual(self.settle((1.0, 0.919, 0.85)), ("section", 0.925))
+        self.assertEqual(self.settle((1.0, 0.919, 0.85)), ("head", 0.55))       # off the clip's speed counts too
 
     def test_a_real_mashup_stays_one(self):
         for t, name in (("Me vs Me x Perfect", "Me vs Me"), ("Me vs Me mashup", "Me vs Me"),

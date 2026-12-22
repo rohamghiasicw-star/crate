@@ -4641,7 +4641,7 @@ SECTION_MIN_SECS = 5.0   # below this there isn't enough audio to verify anythin
 def _cands_of(edit, n=6):
     """The verified candidates of a find_edit result, in the shape the UI already eats."""
     out = []
-    for c in [c for c in edit.get("ranked", []) if c.get("editmatch")][:n]:
+    for c in [c for c in edit.get("ranked", []) if c.get("editmatch") and not c.get("dedup_back")][:n]:
         # Same unverified-claim note as the whole-clip rows. A per-section answer is
         # still an answer, so a section crown must not be the one place a "reverb" or
         # "bass boosted" title gets to stand unqualified.
@@ -8993,7 +8993,8 @@ def _phase2(ctx, on_cand=None):
             # ONLY surface a candidate that actually VERIFIES as the same recording
             # (editmatch). A plain track then correctly reports no edit instead of a
             # coincidental same-title different song (the seyti / 8ball false positives).
-            verified = [c for c in rk if c.get("editmatch")]
+            verified = [c for c in rk if c.get("editmatch") and not c.get("dedup_back")]
+            _dd_back = [c for c in rk if c.get("editmatch") and c.get("dedup_back")]    # CRATE_DEDUP_FP, see below
             # DROP UPLOADS THAT HAVE BEEN TAKEN DOWN. A candidate is downloaded and scored
             # through the API, which can still serve a track whose public page is gone -
             # so a dead upload verifies perfectly and then hands the user a "track was not
@@ -9353,7 +9354,7 @@ def _phase2(ctx, on_cand=None):
                     if _why and _floor_sect_takes(_cand, mash):
                         # CRATE_FLOOR_SECT: read after the loop, all at once (below)
                         _fs_rows.append((_i, _cand, _sv))
-                    elif (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS
+                    elif (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS and not _cand.get("slot_lane")
                             and (_cand.get("core") or 0) >= E.CORE_EDIT
                             and not (mash and _cand.get("pair_read"))):    # CRATE_PAIR_READ read it whole
                         _fa_n[0] += 1                   # graded #41: head fp misaligned?
@@ -9369,6 +9370,8 @@ def _phase2(ctx, on_cand=None):
             if _fs_rows and FP_FLOOR_ALIGN:
                 # CRATE_FLOOR_SECT: the same first _FA_MAX_ROWS reads as today, together, and up to
                 # FLOOR_SECT_ROWS when no row passed. A narrow pass goes back to its place in the walk.
+                # CRATE_SONG_SLOTS: a slot row is read only in a place the hunt's own rows leave free
+                _fs_rows.sort(key=lambda r: bool(r[1].get("slot_lane")))
                 _fs_want = _fs_rows[:_FA_MAX_ROWS]
                 if not _clean:              # only SoundCloud rows can be read past today's two
                     _fs_want = _fs_want + [r for r in _fs_rows[_FA_MAX_ROWS:]
@@ -9381,6 +9384,30 @@ def _phase2(ctx, on_cand=None):
                         _fp_floor_hits = [c for c in _fp_floor_hits if c is not _cand]
                         _clean.append((_i, _cand, _sv))
                 _clean.sort(key=lambda r: r[0])
+            if _dd_back and not _clean and top:
+                # CRATE_DEDUP_FP: no row of the shelf passed, so a real match the shelf's duplicate rule had
+                # dropped behind a row at noise level (or behind a CRATE_SONG_SLOTS row) meets the same gates.
+                # It joins the rows only if it passes.
+                for _cand in _dd_back:
+                    _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                    if not _why:
+                        _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                  tilt_readable=(_sv is None), named=base_title)
+                    if not _why:
+                        _why = _crown_other_song(_cand, base_title, _reup, res)
+                    if not _why:
+                        _why = _rendition_original_why(_cand, res.get("rendition"))
+                    if not _why:
+                        _why = _crown_fp_floor(_cand, _sv)
+                    if not _why and _is_dead(_cand.get("url")):
+                        _why = "the upload is gone"
+                    E.tlog("dedup_back", 0.0, ok=not _why, why=(_why or "")[:100], core=_cand.get("core"),
+                           fp=round(float(_cand.get("fp") or 0.0), 4), v=_cand.get("vspeed"),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if not _why:
+                        _gate_pool.append(_cand)
+                        verified.append(_cand)
+                        _clean.append((len(_gate_pool) - 1, _cand, _sv))
             if SAME_SOUND and not _clean:
                 # CRATE_SAME_SOUND: nothing passed, and a row was refused for its title alone
                 # while its audio is this clip's at this clip's speed. Every other gate runs.

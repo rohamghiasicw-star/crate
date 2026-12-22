@@ -1990,9 +1990,10 @@ POOL_LOG = _speed_flag("CRATE_POOL_LOG", False)
 # (core-saturation.md). On DhGr8VeST-9 "BEHEMOTH [slowed]" (fp 0.935 at the clip's own speed) was
 # dropped behind "Cool for the summer (slowed + reverbed)" (fp 0.545), and on DhLVgUsN3vD
 # "Unforgettable (edit audio)" (0.698) behind a plain "Unforgettable" at 0.467; the crown's own fp
-# floor then refused the row that was kept. With the flag on, a row at noise level (0 < fp <= 0.62,
-# the crown's floor) only collapses other rows at noise level. Real duplicates still collapse, and a
-# row with no fp reading is treated as before.
+# floor then refused the row that was kept. With the flag on, a real match (fp above the crown's floor,
+# 0.62) that was dropped behind a row at noise level is kept apart, after today's shelf (`dedup_back`).
+# The server reads today's shelf exactly as before and offers these rows to the same gates only when no
+# row of it passed, so an answer given today can't change. Real duplicates still collapse.
 DEDUP_FP = os.environ.get("CRATE_DEDUP_FP", "0").strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -8893,6 +8894,7 @@ RECALL_NICE = 15             # how much lower a lane job's CPU priority is (Linu
 # so the heavy work still yields to wave 1 but the GIL holder is never parked.
 LANE_NICE_CHILD = _speed_flag("CRATE_LANE_NICE_CHILD", False)
 _LANE_TL = threading.local()        # .nice = the niceness this thread's child processes get (LANE_NICE_CHILD)
+#                                     .dl_kind = the count this thread's downloads go to (CRATE_SONG_SLOTS)
 
 
 def _lane_nice_install():
@@ -11070,6 +11072,9 @@ class _RecallLane(object):
     def one(self, snap, i):
         t0 = time.time()
         inf = {}
+        # CRATE_SONG_SLOTS: a slot download never uses up one of the scan's own (BUDGET_CAPS, no ceiling
+        # on this kind: the lane has SONG_SLOTS_N + 1 rows at most), nor a warm yt-dlp worker
+        _LANE_TL.dl_kind = "slot_download" if self.prefix == "so" else None
         if self.prefix not in ("hd", "so"):     # CRATE_HEARD_LINE's late rows and CRATE_SONG_SLOTS' keep full priority
             self._yield_cpu(inf)
         _row = None
@@ -11080,7 +11085,7 @@ class _RecallLane(object):
             inf["err"] = type(e).__name__
             return None
         finally:
-            _LANE_TL.nice = 0
+            _LANE_TL.nice, _LANE_TL.dl_kind = 0, None
             inf["secs"] = round(time.time() - t0, 2)
             self.info[snap.get("url")] = inf
             if self.settle is not None:     # CRATE_SETTLE_SHADOW: when this lane row could join
@@ -11172,8 +11177,8 @@ class _RecallLane(object):
             return None
         return row
 
-    def join(self, hb):
-        """The ranking pass's join: -> [(row, scores)] for the jobs that finished. Waits at most
+    def join(self, hb, most=None):
+        """The ranking pass's join (`most`: seconds it may take in all, None = no bound of its own): -> [(row, scores)] for the jobs that finished. Waits at most
         RECALL_JOIN_WAIT for jobs still running and, while the hunt budget's cap is live, never
         past it; once the budget is dead it takes only what has finished. Starts nothing and
         never touches the budget. What it does not take, close() stops."""
@@ -11185,6 +11190,8 @@ class _RecallLane(object):
         if hb is not None:
             rem = hb.remaining()
             wait = 0.0 if hb.dead else (wait if rem is None else min(wait, rem))
+        if most is not None:
+            wait = min(wait, most)
         # FIX 7: a mashup lane row is taken when it has finished and never waited for, so the lane
         # costs no join time (on the kelthraxx clip its two rows held this join the full 4 s)
         pending = [f for _c, f in futs if not f.done()
@@ -11204,6 +11211,8 @@ class _RecallLane(object):
                 if hb is not None:
                     rem = hb.remaining()
                     lw = lw if rem is None else min(lw, max(0.0, rem))
+                if most is not None:
+                    lw = min(lw, max(0.0, most - self.waited))
                 _t2 = time.time()
                 if lw > 0:
                     concurrent.futures.wait(late, timeout=lw)
@@ -12858,7 +12867,8 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
     `ytck` (YOUTUBE COOKIE FILE, a _YtCkfScan or None): a YouTube row whose download failed on
     today's route may take one capped download with the cookie file (_dl_yt_ckf). None (every
     caller but _download_and_score, and every scan while the file is missing) = today's path."""
-    if not budget_call("download"):    # FIX 4: past the scan's download ceiling, not started
+    _extra = getattr(_LANE_TL, "dl_kind", None)
+    if not budget_call(_extra or "download"):    # FIX 4: past the scan's download ceiling, not started
         return None
     if DM_ON and _is_dm(url):
         return _dl_dm(url, dst, 0.0, seconds, timeout, abort)
@@ -12900,7 +12910,7 @@ def dl_clip(url, dst, seconds=20, timeout=15, abort=None, ytck=None):
                              "-o", dst.replace(".wav", ".%(ext)s"),
                              "--download-sections", "*0-%d" % seconds] + _head_kf()
     _ck = is_yt and ytck is not None          # YOUTUBE COOKIE FILE: a failure may retry once with it
-    _ytw = YTDLP_WORKER and not is_yt and "soundcloud.com" in url   # CRATE_YTDLP_WORKER
+    _ytw = YTDLP_WORKER and not is_yt and "soundcloud.com" in url and not _extra   # CRATE_YTDLP_WORKER
 
     def _sub_today(a):
         """One yt-dlp subprocess try -> True when the wav landed (and the hunt still wants it)."""
@@ -13113,23 +13123,35 @@ SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.58))
 SLIDE_WEAK = _speed_flag("CRATE_SLIDE_WEAK", False)
 SLIDE_WEAK_MAX = int(os.environ.get("CRATE_SLIDE_WEAK_MAX", 3))
 SLIDE_WEAK_FP = 0.73
-SLIDE_WEAK_TOL = 0.045      # |log2 speed|, about 3%: a row this near the clip's speed may be crowned today
+_CROWN_SPEED_WORD = re.compile(r"\b(slowed|slow ?(and|\+|&) ?reverb|sped ?up|speed ?up|nightcore|daycore|"
+                               r"fast(er)?|quick|chopped|screwed|pitch(ed)?|tekk)\b", re.I)
+
+
+def _may_crown(c, v):
+    """Could today's rules crown row `c` on the reading `v`? Asks less than the server's gates do, so a
+    True here is only "perhaps". Two ways a row gets a crown today: its raw fp clears the crown's floor
+    (or was never read), or it is the plain upload the clip was re-pitched from, which has no fp floor.
+    Its speed is not asked: 31 of 199 crowns between 14 and 21 December sat more than 3% off the clip,
+    and the ranking pass can still correct a row's speed. core 0.50 to 0.62 needs the artist's name."""
+    core, fp = float(v.get("core") or 0), float(v.get("fp") or 0)
+    if core < CORE_KEEP:
+        return False
+    if not 0.0 < fp <= FP_FLOOR:
+        return True
+    return ((core >= CORE_EDIT or c.get("_ah") is not False)
+            and not _CROWN_SPEED_WORD.search(_ascii_fold(c.get("title") or "")))
 
 
 def _weak_moot(rows):
     """CRATE_SLIDE_WEAK, CRATE_SEEK_OWN_MIX: a row read by today's rules may already be the answer, so
-    the readings those two add must not count. Asks less than any crown gate does, on the head and on
-    the section; of a row set aside as a mix only the head, which is all it is scored on today."""
+    the readings those two add must not count. Every row on its head and on today's section; a row set
+    aside as a mix, and a row those two rules read, on the head only, which is all it is scored on today."""
     for c in rows:
         sk = c.get("_seek") or {}
-        if sk.get("weak") or getattr(c.get("_slide_fut"), "_weak", False):
-            continue
         hv, sv = (sk.get("head") or {}).get("v") or {}, (sk.get("sec") or {}).get("v")
-        aside = sk.get("mix") or sk.get("own_mix")
-        for v in ((hv, hv.get("speed")) if aside else (c, c.get("vspeed")) if c.get("path") else None,
-                  (sv, sv.get("speed")) if sv and not aside else None):
-            if v and float(v[0].get("core") or 0) >= CORE_EDIT and float(v[0].get("fp") or 0) > FP_FLOOR \
-                    and abs(float(np.log2(max(0.25, min(4.0, v[1] or 1.0))))) <= SLIDE_WEAK_TOL:
+        aside = sk.get("mix") or sk.get("own_mix") or sk.get("weak")
+        for v in (hv if aside else c if c.get("path") else None, None if aside else sv):
+            if v and _may_crown(c, v):
                 return True
     return False
 
@@ -18729,6 +18751,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         except Exception:
             pass
 
+    if SLIDE_WEAK or SEEK_OWN_MIX:      # for _may_crown: does the row name the artist
+        for c in cands:
+            c["_ah"] = _artist_hit(c)
     # CRATE_SONG_SLOTS: the slot rows join last, on the recall lane's terms. On a clip the hunt settled
     # nothing is waited for, and a finished row counts only at CORE_SAME with FP_LEAD on every settling row
     if _so_lane is not None:
@@ -18740,14 +18765,20 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                            if RECALL_SETTLED_LEAD and (r.get("core") or 0) >= CORE_SAME
                            and float(r.get("fp") or 0) >= _so_best + FP_LEAD]
             else:
-                _so_got = _so_lane.join(_hb)
+                # the tempo lane (and the paid read) below run on what is left before the scan's
+                # deadline, so this join never takes seconds they would use
+                _so_most = None
+                if _hb is not None and getattr(_hb, "deadline", None):
+                    _so_most = max(0.0, _hb.deadline - time.time() - TEMPO_LANE_WAIT
+                                   - (IG_PAID_LANE_WAIT if paid_hints is not None else 0.0))
+                _so_got = _so_lane.join(_hb, _so_most)
             _so_lane.close()
             _so_took = []
             for c, r in _so_got:
                 if c.get("_done") or c.get("path"):
                     continue
                 c.update(r)
-                c["_done"], c["recall_why"] = True, c.get("recall_why") or "slot"
+                c["_done"], c["recall_why"], c["slot_lane"] = True, c.get("recall_why") or "slot", True
                 _so_took.append(c)
             if SLIDE_WEAK and _weak_moot(cands):
                 for c in _so_took:
@@ -18786,12 +18817,14 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                    _hb)
         if _sims:
             result["similar_edits"] = _sims
+    # CRATE_SONG_SLOTS: whether these two lanes run is asked of the hunt's own rows, as without the slots
+    _hunt_rows = cands if _so_lane is None else [c for c in cands if not c.get("slot_lane")]
     # ---- CRATE_TEMPO_LANE (wave 3): the pool would end "closest upload, not crowned (tempo)" ----
     if TEMPO_LANE and base_title:
         _tp_t0 = time.time()
         _tp_lane = None
         try:                            # NEVER FATAL: no lane = the ranking exactly as without it
-            _tp = tempo_lane_plan(cands, base_title, base_artist, known_dir)
+            _tp = tempo_lane_plan(_hunt_rows, base_title, base_artist, known_dir)
             _tp_wait = TEMPO_LANE_WAIT
             if _hb is not None and getattr(_hb, "deadline", None):
                 _tp_wait = min(_tp_wait, _hb.deadline - time.time())
@@ -18843,7 +18876,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         _pd_t0 = time.time()
         _pd_lane = None
         try:                            # NEVER FATAL: no lane = the ranking exactly as without it
-            _pd_near = crown_near(cands)
+            _pd_near = crown_near([c for c in cands if not c.get("slot_lane")])
             _pd_left = IG_PAID_LANE_WAIT
             if _hb is not None and getattr(_hb, "deadline", None):
                 _pd_left = min(_pd_left, _hb.deadline - time.time())
@@ -19405,11 +19438,21 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         return (round(float(np.log2(v)) * 50),          # ~1.4% speed buckets
                 round((c.get("cand_tilt") or 0.0) / 2.0))   # 2 dB bass buckets
     seen_sig, deduped = set(), []
+    _dd_real, _dd_back = set(), []             # CRATE_DEDUP_FP: real matches seen / dropped behind noise
+    _dd_own = set()                            # CRATE_SONG_SLOTS: the shelf's places without the slot rows
     for c in ranked:
         if c.get("core", 0) >= CORE_SAME:      # only collapse provably identical audio
             sig = _edit_sig(c)
-            if DEDUP_FP and dedup_noise(c):
-                sig = ("noise",) + sig         # CRATE_DEDUP_FP: stands for no real match
+            if DEDUP_FP and sig not in _dd_real and not dedup_noise(c):
+                if sig not in seen_sig or c.get("correction"):
+                    _dd_real.add(sig)
+                elif float(c.get("fp") or 0.0) > FP_FLOOR:
+                    _dd_real.add(sig)
+                    _dd_back.append(c)
+            if sig not in _dd_own and not c.get("slot_lane"):
+                _dd_own.add(sig)
+                if sig in seen_sig and not c.get("correction") and not any(c is x for x in _dd_back):
+                    _dd_back.append(c)         # a slot row took its place: it is offered too if that one fails
             # CORRECTIONS 2026-09-29: never collapse the owner-confirmed upload into another
             # upload of the same audio; WHICH upload is exactly what the owners corrected
             if sig in seen_sig and not c.get("correction"):
@@ -19424,6 +19467,10 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         rivals = [c for c in ranked[1:] if c.get("editmatch")]
         top = ranked[0].get("final", 0)
         decisive = (top >= 0.55) and ((not rivals) or (top - rivals[0].get("final", 0) >= 0.10))
+    if _dd_back:                        # after every row of today's shelf, and marked: the server offers
+        for c in _dd_back:              # them to the gates only when none of today's rows passed
+            c["dedup_back"] = True
+        ranked = ranked + _dd_back
     # expose the confirmed ORIGINAL master (for measuring the clip's TRUE speed vs it):
     # prefer the official/original upload, else the strongest same-recording match.
     # The master MUST be a genuine NORMAL-SPEED original (no edit words in its title):
