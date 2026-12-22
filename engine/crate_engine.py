@@ -13114,9 +13114,10 @@ def pair_picks(cands, run, cap=None):
 
 
 def pair_trim(head, run, n):
-    """CRATE_PAIR_PICKS: `head` without its last `n` rows that are not downloaded yet and name none
-    of the clip's songs."""
-    out = [c for c in reversed(head) if not c.get("_done") and not run._pair_hits(c.get("title"))][:n]
+    """CRATE_PAIR_PICKS: `head` without `n` rows that are not downloaded yet: from the end, the ones
+    that name none of the clip's songs first."""
+    todo = [c for c in reversed(head) if not c.get("_done")]
+    out = sorted(todo, key=lambda c: bool(run._pair_hits(c.get("title"))))[:n]
     drop = {id(c) for c in out}
     return [c for c in head if id(c) not in drop]
 
@@ -17793,7 +17794,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_app = [c for c in _hd_x if id(c) not in _seen_head]
     _seen_head.update(id(c) for c in _hd_app)
     # CRATE_PAIR_PICKS: the same for the rows it put at the head of wave 1. They took other rows'
-    # places there, so as many rows leave the end of this head (never one naming a heard song): the
+    # places there, so as many rows leave the end of this head (ones naming a heard song last): the
     # scan downloads what it did without the flag, and does not pay for the picks twice.
     _pair_app = [c for c in _pair_x if c.get("_done") and id(c) not in _seen_head]
     if _pair_app:

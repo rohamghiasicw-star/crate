@@ -105,7 +105,9 @@ class Names(Flags):
         head = [dict(row("aragon"), _done=True), row("aragon 2"), row("red cum loop"), row("aragon 3"), row("aragon 4")]
         got = [c["title"] for c in E.pair_trim(head, run, 2)]
         self.assertEqual(got, ["aragon", "aragon 2", "red cum loop"])
-        self.assertEqual(len(E.pair_trim(head, run, 9)), 2)
+        # nothing unnamed left to drop: named rows go too, from the end, never a downloaded one
+        self.assertEqual([c["title"] for c in E.pair_trim(head, run, 9)], ["aragon"])
+        self.assertEqual([c["title"] for c in E.pair_trim(head, run, 3)], ["aragon", "red cum loop"])
         self.assertEqual(E.pair_trim(head, run, 0), head)
 
     def test_fetch_falls_back_and_skips_previews(self):
