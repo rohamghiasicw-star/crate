@@ -8994,7 +8994,8 @@ def _phase2(ctx, on_cand=None):
             # (editmatch). A plain track then correctly reports no edit instead of a
             # coincidental same-title different song (the seyti / 8ball false positives).
             verified = [c for c in rk if c.get("editmatch") and not c.get("dedup_back")]
-            _dd_back = [c for c in rk if c.get("editmatch") and c.get("dedup_back")]    # CRATE_DEDUP_FP, see below
+            _dd_back = [c for c in rk if c.get("editmatch") and c.get("dedup_back")     # CRATE_DEDUP_FP, see below
+                        and (c.get("core") or 0) >= E.CORE_SAME]
             # DROP UPLOADS THAT HAVE BEEN TAKEN DOWN. A candidate is downloaded and scored
             # through the API, which can still serve a track whose public page is gone -
             # so a dead upload verifies perfectly and then hands the user a "track was not

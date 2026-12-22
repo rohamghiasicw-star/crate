@@ -1990,10 +1990,11 @@ POOL_LOG = _speed_flag("CRATE_POOL_LOG", False)
 # (core-saturation.md). On DhGr8VeST-9 "BEHEMOTH [slowed]" (fp 0.935 at the clip's own speed) was
 # dropped behind "Cool for the summer (slowed + reverbed)" (fp 0.545), and on DhLVgUsN3vD
 # "Unforgettable (edit audio)" (0.698) behind a plain "Unforgettable" at 0.467; the crown's own fp
-# floor then refused the row that was kept. With the flag on, a real match (fp above the crown's floor,
-# 0.62) that was dropped behind a row at noise level is kept apart, after today's shelf (`dedup_back`).
+# floor then refused the row that was kept. With the flag on, a real match (fp DEDUP_BACK_FP or more) that
+# was dropped behind a row at noise level is kept apart, after today's shelf (`dedup_back`).
 # The server reads today's shelf exactly as before and offers these rows to the same gates only when no
 # row of it passed, so an answer given today can't change. Real duplicates still collapse.
+DEDUP_BACK_FP = 0.73            # and it needs more than the floor: 738 wrong pairs reach fp 0.690 at most
 DEDUP_FP = os.environ.get("CRATE_DEDUP_FP", "0").strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -19482,7 +19483,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             if DEDUP_FP and sig not in _dd_real and not dedup_noise(c):
                 if sig not in seen_sig or c.get("correction"):
                     _dd_real.add(sig)
-                elif float(c.get("fp") or 0.0) > FP_FLOOR:
+                elif float(c.get("fp") or 0.0) >= DEDUP_BACK_FP:
                     _dd_real.add(sig)
                     _dd_back.append(c)
             if sig not in _dd_own and not c.get("slot_lane") and c.get("pair_read") != "adopted":

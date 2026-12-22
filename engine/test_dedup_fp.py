@@ -63,8 +63,10 @@ class Dedup(unittest.TestCase):
             old, back = SHELF(p)
             self.assertEqual([x["fp"] for x in old], [0.545])
             self.assertEqual([x["fp"] for x in back], [0.935] if on else [])
-        q = [c("Unforgettable (feat. Swae Lee)", 0.467), c("Unforgettable (edit audio)", 0.698)]
-        self.assertEqual([x["fp"] for x in SHELF(q)[1]], [0.698])
+        q = [c("Unforgettable (feat. Swae Lee)", 0.467), c("Unforgettable (edit audio)", 0.798)]
+        self.assertEqual([x["fp"] for x in SHELF(q)[1]], [0.798])
+        q[1]["fp"] = 0.698                                          # inside what a wrong upload can reach (0.690)
+        self.assertEqual(SHELF(q)[1], [])
 
     def test_real_duplicates_still_collapse(self):
         for p in ([c("a", 0.93), c("b", 0.95), c("c", 0.91), c("n", 0.50)], [c("n1", 0.50), c("n2", 0.55)],
@@ -82,7 +84,7 @@ class Dedup(unittest.TestCase):
                 self.assertEqual([id(x) for x in shelf], [id(x) for x in d7032c1(p)])
                 self.assertTrue(on or not b)
                 for x in b:
-                    self.assertGreater(x["fp"], E.FP_FLOOR)
+                    self.assertGreaterEqual(x["fp"], E.DEDUP_BACK_FP)
                     self.assertFalse(any(x is y for y in shelf))
                 back += len(b)
         self.assertGreater(back, 50)
@@ -146,6 +148,8 @@ class Server(TS.Hunt):
                 self.assertIn("/back/", y["exact"]["url"])
             else:
                 self.assertEqual(x.get("candidates"), y.get("candidates"))
+        low = dict(TS.row("Give Me Everything", fp=.9, core=.9, i=7), dedup_back=True)
+        self.assertIsNone(self.run_pool([TS.row("Give Me Everything", fp=.52), low], on=False).get("exact"))
         print("shelves with an answer today %d, answers only a brought-back row gives %d" % (crowned, won))
         self.assertGreater(crowned, 60)
         self.assertGreater(won, 20)
