@@ -15309,12 +15309,13 @@ def _kept_wants(c):
 
 
 def _kept_use(c, rows, run):
-    """Would seek_settle score `c` on its section with `c` among `rows`? Its three rules, read only."""
+    """Would seek_settle score `c` on its section with `c` among `rows`? Its three rules, read only. Not asked:
+    _weak_moot, whether another row MAY be the answer. The server comes here once none was (ZSGVY1C3K, test box,
+    2026-12-22: an acoustic cover at core 0.849 / fp 0.542 kept a 0.932 row back, then the crown's floor refused it)."""
     sk = c["_seek"]
-    moot = _weak_moot(list(rows) + [c])
 
     def mixed(x):
-        return moot if SEEK_OWN_MIX and x.get("own_mix") else bool(x.get("mix"))
+        return bool(x.get("mix")) and not (SEEK_OWN_MIX and x.get("own_mix"))
     grp = [r["_seek"] for r in rows if (r.get("_seek") or {}).get("entry") == sk["entry"]]
     if any(x["meas"] == "unmeasured" and x.get("head_ok") for x in grp):
         return False
@@ -15358,7 +15359,7 @@ def kept_proven(kept, rows, run, clip_audio, clip_ctx, tmp, hb=None, wait=0.0):
     for i, c in enumerate(kept):
         sec = _kept_sec(c)
         if sec is not None:
-            if ((c["_seek"].get("weak") and moot) or not _kept_use(c, rows, run)):
+            if not _kept_use(c, rows, run):
                 continue
             path = sec["path"]
             if c.get("_kept_wav"):

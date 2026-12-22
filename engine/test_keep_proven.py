@@ -2,6 +2,7 @@
 the whole-upload read's faster fetch (mashup-1222, Tuesday 22 December 2026).
 No network.   python3 test_keep_proven.py [number of hunts]"""
 import collections
+import concurrent.futures as cf
 import copy
 import os
 import random
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 N = int(sys.argv.pop(1)) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 80
 import crate_engine as E  # noqa: E402
@@ -84,9 +86,19 @@ class Rule(Base):
                                     seek_row("c", "u5", (.5, .2), (.72, 1.0), weak=True, slide=True)]), [])
         self.assertEqual(len(self.kept([seek_row("c", "u5", (.5, .2), (.74, 1.0), weak=True, slide=True)])), 1)
 
-    def test_a_weak_read_stays_moot(self):
-        weak = seek_row("c", "u5", (.5, .2), (.9, 1.0), weak=True, slide=True)
-        self.assertEqual(self.kept([weak], [seek_row("the answer", "u6", (.8, 1.0), entry="other")]), [])
+    def test_a_row_that_may_be_the_answer_keeps_nothing_back(self):
+        """The server asks only once the scan has no answer: a row that looked like one must not have cost it this one."""
+        maybe = seek_row("Girls Like You - Maroon 5 (Acoustic Cover)", "u6", (.542, .849), entry="other")
+        self.assertTrue(E._weak_moot([maybe]))
+        for c in (seek_row("c", "u5", (.5, .2), (.9, 1.0), weak=True, slide=True), seek_row(*self.ME, mix=True, own_mix=True)):
+            self.assertEqual([x["url"] for x in self.kept([c], [maybe])], [c["url"]])
+
+    def test_a_weak_read_still_running_is_not_waited_for(self):
+        c = seek_row("c", "u5", (.5, .2), None, weak=True, slide=True)
+        c["_slide_fut"] = fut = cf.Future()
+        fut._weak = True
+        self.run_.slide_join = lambda *a, **k: self.fail("waited")
+        self.assertEqual(self.kept([c], [seek_row("the answer", "u6", (.8, 1.0), entry="other")]), [])
 
     def test_heads_have_a_switch_of_their_own(self):
         c = {"title": "a", "url": "u", "path": "/head", "fp": .72, "core": .99, "vspeed": 1.0, "_done": True}
@@ -127,7 +139,8 @@ class Rule(Base):
             mine = E._kept_use(c, rows, self.run_)
             self.assertEqual(rows, before)
             blocked_by_itself = c["_seek"]["meas"] == "unmeasured"
-            E.seek_settle(both)
+            with unittest.mock.patch.object(E, "_weak_moot", lambda rows: False):       # what _kept_use leaves out
+                E.seek_settle(both)
             self.assertEqual(mine, both[-1]["_seek"]["state"] == "section", (n, blocked_by_itself))
             yes += mine
         self.assertTrue(5000 < yes < 18000, yes)
