@@ -1,0 +1,69 @@
+"""Offline tests for CRATE_SLIDE_WEAK (onesong-1221): whole-upload reads left over in a scan go to rows whose
+title names the song but whose first 20 s score like another song. No network.   python3 test_slide_weak.py"""
+import random
+import unittest
+
+import crate_engine as E
+
+SC, YT = "https://soundcloud.com/a/t%d", "https://www.youtube.com/watch?v=abcdefghi%02d"
+
+
+class Run(unittest.TestCase):
+    def setUp(self):
+        self.saved = {k: getattr(E, k) for k in ("SLIDE_WEAK", "SEEK_SLIDE", "SLIDE_WEAK_MAX", "SLIDE_MAX", "SLIDE_RESERVE")}
+        E.SEEK_SLIDE, E.SLIDE_WEAK_MAX, E.SLIDE_MAX, E.SLIDE_RESERVE = True, 3, 6, 2
+        self.rd, E._SeekRun._slide_read = E._SeekRun._slide_read, lambda self, *a, **k: {"meas": "absent"}
+
+    def tearDown(self):
+        E._SeekRun._slide_read = self.rd
+        for k, v in self.saved.items():
+            setattr(E, k, v)
+
+    def scan(self, rows, on):
+        """rows: (title, url, head fp, head core) in download order -> the indexes that got a read"""
+        E.SLIDE_WEAK = on
+        run = E._SeekRun({"entries": [], "slide": {"title": "Shurter", "tkey": E._title_key("Shurter"), "s": 1.0}})
+        out = []
+        for i, (t, u, fp, core) in enumerate(rows):
+            r = run.slide_rescore({"title": t, "url": u, "duration": 144}, {"fp": fp, "core": core}, "clip.wav",
+                                  {"fp": [1]}, "/tmp", i)
+            if r and r.get("pending"):
+                out.append(i)
+        n = run.slides
+        run.close()
+        return out, n
+
+    def test_the_reel(self):                                     # DgDMsuFhcDn: 0 of 6 reads used
+        rows = [("OKSII_-_Shurter_", SC % 1, 0.530, 0.32), ("OKSII - Shurter speed up", SC % 2, 0.482, 0.29),
+                ("OKSII - Shurter", SC % 3, 0.532, 0.32), ("OKSII_-_Shurter_", SC % 4, 0.530, 0.32)]
+        self.assertEqual(self.scan(rows, False), ([], 0))
+        self.assertEqual(self.scan(rows, True), ([0, 1, 2], 3))
+
+    def test_who_never_gets_one(self):
+        rows = [("Some other song", SC % 1, 0.53, 0.2), ("OKSII - Shurter", YT % 2, 0.53, 0.2),
+                ("Shurter x Perfect mashup", SC % 3, 0.53, 0.2)]
+        self.assertEqual(self.scan(rows, True), ([], 0))
+
+    def test_today_s_reads_are_the_same_and_the_cap_holds(self):
+        """2,000 random scans. Off = today. On = every read today's rows got is still there, plus at most
+        SLIDE_WEAK_MAX weak ones, none of them started with SLIDE_MAX - SLIDE_RESERVE reads already out."""
+        rnd = random.Random(8)
+        more = 0
+        for _ in range(2000):
+            rows = [(rnd.choice(["OKSII - Shurter", "Shurter sped up", "Other"]),
+                     (rnd.choice([SC, SC, YT])) % i, round(rnd.uniform(0.45, 0.64), 3), round(rnd.uniform(0, 0.6), 2))
+                    for i in range(rnd.randint(1, 14))]
+            a, na = self.scan(rows, False)
+            b, nb = self.scan(rows, True)
+            near = [i for i, r in enumerate(rows) if E.SLIDE_CORE_LO <= r[3] < E.CORE_KEEP]
+            weak = [i for i in b if i not in near and rows[i][2] < E.SLIDE_TITLE_FP]
+            self.assertFalse([i for i in a if i not in near and rows[i][2] < E.SLIDE_TITLE_FP])
+            self.assertEqual([i for i in b if i not in weak], a)
+            self.assertTrue(len(weak) <= 3 and nb == na + len(weak))
+            self.assertFalse([i for n, i in enumerate(b) if i in weak and n >= 4])
+            more += nb > na
+        self.assertGreater(more, 300)
+
+
+if __name__ == "__main__":
+    unittest.main()

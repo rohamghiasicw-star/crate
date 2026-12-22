@@ -13057,6 +13057,19 @@ SLIDE_JOIN_WAIT = float(os.environ.get("CRATE_SLIDE_JOIN_WAIT", 4.0))   # rankin
 # 2026-12-10, International Love, the four title-only reads went to heads at fp 0.523-0.582 /
 # core 0.00-0.21 (8-9 s fetches each, none aligned) while the right upload's head read fp 0.588
 SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.58))
+# CRATE_SLIDE_WEAK (onesong-1221, Monday 21 December 2026), default OFF. THE RIGHT UPLOAD WAS FOUND,
+# READ FOR ITS FIRST 20 s AND PUT AWAY, WITH WHOLE-UPLOAD READS LEFT OVER. When the clip sits minutes
+# into the song, the right upload's head scores like any other song's, so SLIDE_TITLE_FP skips it:
+# "OKSII - Shurter" (DgDMsuFhcDn, head fp 0.532 / core 0.32, the clip is at 30 s; 0 of 6 reads used)
+# and "Veezha Veera (slowed + reverb)" (DhMa0thOj9C, 0.546 / 0.34, at 125 s; 1 of 6 used). With the
+# flag on, a row whose title names the song but whose head is weak gets a read while fewer than
+# SLIDE_MAX - SLIDE_RESERVE have started, SLIDE_WEAK_MAX of them at most. Weak reads are counted apart,
+# so every read today's rows get they still get, and the bar a read has to clear (seek_settle, the
+# reversed copy) does not move. Live 14 to 21 December: 46 of 65 such scans used 2 reads or fewer, a
+# read costs 0.12 CPU-s and 5.6 s off the wave, joined by slide_join as before. SoundCloud rows only: a
+# YouTube one can't be read past its head on the server (37 of 38 tries failed).
+SLIDE_WEAK = _speed_flag("CRATE_SLIDE_WEAK", False)
+SLIDE_WEAK_MAX = int(os.environ.get("CRATE_SLIDE_WEAK_MAX", 3))
 # SECT-1218 (2026-12-18): SCORED ON THE WRONG 20 s, round 2. Three holes let a row of a placed song
 # keep its head score although the clip sits later in it. Live 12-11..12-18 (2,094 seek_moff rows):
 # 295 SoundCloud section fetches failed and 238 rows were skipped as "short"; the recall lane never
@@ -13464,6 +13477,7 @@ class _SeekRun(object):
             if not self.slide["words"]:
                 self.slide = None
         self.slides = 0             # SLIDE: whole-upload reads started
+        self.slides_weak = 0        # CRATE_SLIDE_WEAK: those of a named row with a weak head
         self._sx = None             # SLIDE: the reads' own executor (async, see slide_rescore)
         self._lx = None             # SECT-1218: the late / short reads' own executor
         self.slide_waited = None
@@ -13986,8 +14000,10 @@ class _SeekRun(object):
         title = c.get("title") or ""
         a_hit = self._names_slide(title)
         b_hit = SLIDE_CORE_LO <= hc < CORE_KEEP
+        named = a_hit
         a_hit = a_hit and (b_hit or hf >= SLIDE_TITLE_FP or (hc >= CORE_EDIT and hf >= SEEK_FP_OK))
-        if not (a_hit or b_hit) or _seek_is_mix(c):
+        weak = SLIDE_WEAK and named and not (a_hit or b_hit) and _late_url_ok(c)
+        if not (a_hit or b_hit or weak) or _seek_is_mix(c):
             return None
         out = {"entry": sl["tkey"], "meas": "unmeasured", "adopt": False, "mix": False,
                "head_ok": False, "alt": None, "slide": True}
@@ -14000,8 +14016,12 @@ class _SeekRun(object):
             return None
         with self.lock:
             lim = SLIDE_MAX if b_hit else max(0, SLIDE_MAX - SLIDE_RESERVE)
-            if self.slides >= lim or self.closed:
+            # CRATE_SLIDE_WEAK: a weak read never uses up a slot one of today's rows may still ask for
+            used = self.slides if weak else self.slides - self.slides_weak
+            if used >= lim or self.closed or (weak and self.slides_weak >= SLIDE_WEAK_MAX):
                 return None
+            if weak:
+                self.slides_weak += 1
             self.slides += 1
             # ASYNC (2026-12-10, test box): run on the run's own executor so the read never holds
             # the download batch (kyks: 5 reads took wave 1 from 11.6 s to 20.9 s). The ranking
