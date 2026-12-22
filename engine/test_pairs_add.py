@@ -151,6 +151,7 @@ class Hunt(T.Hunt):
         put(E, "_spec_of", lambda *a, **k: None), put(E, "eq_reread", lambda *a, **k: None)
         put(E, "_load", lambda p, *a, _f=E._load: _f(p, *a) if p == self.clip else no_net())
         put(E, "cut", cut_head), put(E, "_pair_get", pair_get), put(E._SeekRun, "_pair_read", pair_read), put(E._SeekRun, "_slide_read", slide_read)
+        put(E, "whisper_segs", lambda *a, **k: None)            # not the real speech model: up to 30 s a hunt on a busy Mac
         put(E, "tlog", lambda stage, secs, **kw: log.append((stage, kw)))
         put(socket.socket, "connect", no_net)
         plan = {"entries": [], "cut": [], "mashup": keep is None or len(rows) % 3 == 0, "pair": pair,
