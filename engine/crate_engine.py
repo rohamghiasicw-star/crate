@@ -19059,7 +19059,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     # slot_lane: none of the limits CRATE_SONG_SLOTS' rows keep off is taken from a hunt row
                     c["_done"], c["pair_pick"], c["slot_lane"], c["recall_why"] = True, True, True, "pick"
                     _pk_took.append(c)
-                tlog("pair_picks_end", time.time() - _pk_t, need=_pk_need, n=len(_pk_lane.jobs),
+                tlog("pair_picks_end", time.time() - _pk_t, need=_pk_need, n=len(_pk_lane.jobs), most=_lane_most(),
                      took=len(_pk_took), waited=_pk_lane.waited, landed_waited=_pk_lane.landed_waited,
                      stopped_at=_pk_lane.stopped_at,
                      since_start=round(time.time() - (_pk_lane.t0 or time.time()), 2),
