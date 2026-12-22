@@ -146,6 +146,32 @@ class OwnMix(unittest.TestCase):
         E.SEEK_OWN_MIX = False
         self.assertTrue(self.own(t, "Me vs Me"))
 
+    def settle(self, other=None, on=True):
+        """the reel's row (its proven section kept aside) beside `other`, a (core, fp, speed) head -> its state"""
+        E.SEEK_OWN_MIX = on
+        v = {k: 0.0 for k in E._SEEK_V_KEYS + ("score",)}
+        head, sec = dict(v, core=0.3, fp=0.55, speed=1.1), dict(v, core=1.0, fp=0.925, speed=1.0)
+        c = {"title": "Me vs Me (slowed)", "path": "h", "core": 0.3, "fp": 0.55, "vspeed": 1.1,
+             "_seek": {"entry": "mevsme", "meas": "section", "head_ok": False, "mix": True, "own_mix": on, "state": "head",
+                       "head": {"v": head, "path": "h"}, "sec": {"v": sec, "path": "s", "row": {}, "fp": 0.925, "core": 1.0}}}
+        rows = [c] + ([{"title": "o", "path": "o", "core": other[0], "fp": other[1], "vspeed": other[2]}] if other else [])
+        run = E._SeekRun({"entries": []})
+        keep, E._seek_run = E._seek_run, lambda: run
+        try:
+            E.seek_settle(rows, "t")
+            E.seek_settle(rows, "t")                      # running it again changes nothing
+        finally:
+            E._seek_run = keep
+            run.close()
+        return c["_seek"]["state"], c["fp"]
+
+    def test_its_section_counts_only_when_nothing_else_answers(self):
+        self.assertEqual(self.settle(), ("section", 0.925))
+        self.assertEqual(self.settle(on=False), ("head", 0.55))
+        self.assertEqual(self.settle((1.0, 0.60, 1.0)), ("section", 0.925))
+        self.assertEqual(self.settle((1.0, 0.911, 1.0)), ("head", 0.55))        # DgNgMQGiT4H
+        self.assertEqual(self.settle((1.0, 0.919, 0.85)), ("section", 0.925))
+
     def test_a_real_mashup_stays_one(self):
         for t, name in (("Me vs Me x Perfect", "Me vs Me"), ("Me vs Me mashup", "Me vs Me"),
                         ("Outside x Perfect", "Outside"), ("Outside vs Perfect", "Perfect (vs. Everyone) "[:7]),

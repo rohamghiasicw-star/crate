@@ -11148,6 +11148,8 @@ class _RecallLane(object):
                             "sec": (_sk if _sk.get("adopt") else _sk.get("alt")),
                             "state": "section" if _sk.get("adopt") else "head",
                             "slide": bool(_sk.get("slide"))}
+            if _sk.get("own_mix"):
+                row["_seek"]["own_mix"] = True
         eq_reread(row, self.clip_audio)
         inf["eq"] = [row.get("eq_head"), row.get("eq_window")]
         if self.dead:
@@ -13078,15 +13080,17 @@ SLIDE_WEAK_TOL = 0.045      # |log2 speed|, about 3%: a row this near the clip's
 
 
 def _weak_moot(rows):
-    """CRATE_SLIDE_WEAK: a row read by today's rules may already be the answer, so the weak reads
-    must not count. Asks less than any crown gate does, on the head and on the adopted section."""
+    """CRATE_SLIDE_WEAK, CRATE_SEEK_OWN_MIX: a row read by today's rules may already be the answer, so
+    the readings those two add must not count. Asks less than any crown gate does, on the head and on
+    the section; of a row set aside as a mix only the head, which is all it is scored on today."""
     for c in rows:
         sk = c.get("_seek") or {}
         if sk.get("weak") or getattr(c.get("_slide_fut"), "_weak", False):
             continue
-        for v in ((c, c.get("vspeed")) if c.get("path") else None,
-                  ((sk["sec"]["v"], sk["sec"]["v"].get("speed"))
-                   if (sk.get("sec") or {}).get("v") else None)):
+        hv, sv = (sk.get("head") or {}).get("v") or {}, (sk.get("sec") or {}).get("v")
+        aside = sk.get("mix") or sk.get("own_mix")
+        for v in ((hv, hv.get("speed")) if aside else (c, c.get("vspeed")) if c.get("path") else None,
+                  (sv, sv.get("speed")) if sv and not aside else None):
             if v and float(v[0].get("core") or 0) >= CORE_EDIT and float(v[0].get("fp") or 0) > FP_FLOOR \
                     and abs(float(np.log2(max(0.25, min(4.0, v[1] or 1.0))))) <= SLIDE_WEAK_TOL:
                 return True
@@ -13800,9 +13804,11 @@ class _SeekRun(object):
         m0, s = float(e["m0"]), float(e["s"])
         if -SEEK_MIN_LEAD < m0 < SEEK_MIN_AT:
             return None
-        mix = _seek_is_mix(c) and not _seek_own_mix(c, e.get("title"))
+        mix = _seek_is_mix(c)
         out = {"entry": e["tkey"], "meas": "unmeasured", "adopt": False, "mix": mix,
                "head_ok": head_ok, "alt": None}
+        if mix and _seek_own_mix(c, e.get("title")):
+            out["own_mix"] = True               # CRATE_SEEK_OWN_MIX: seek_settle decides
         t0 = time.time()
         with self.lock:
             self.tried += 1
@@ -14026,8 +14032,7 @@ class _SeekRun(object):
         named = a_hit
         a_hit = a_hit and (b_hit or hf >= SLIDE_TITLE_FP or (hc >= CORE_EDIT and hf >= SEEK_FP_OK))
         weak = SLIDE_WEAK and named and not (a_hit or b_hit) and _late_url_ok(c)
-        if not (a_hit or b_hit or weak) or (_seek_is_mix(c)
-                                            and not _seek_own_mix(c, sl.get("title"))):
+        if not (a_hit or b_hit or weak) or _seek_is_mix(c):
             return None
         out = {"entry": sl["tkey"], "meas": "unmeasured", "adopt": False, "mix": False,
                "head_ok": False, "alt": None, "slide": True}
@@ -14395,6 +14400,8 @@ def _seek_apply(c, v, path):
 # reverb)" had read fp 0.925 / core 1.000 against 0.658 reversed at the clip's own speed, and the scan
 # had no answer. With the flag on, an upload whose title carries no more mix marks than the placed
 # song's own name is a plain upload of it. "Me vs Me x Perfect" still carries one more and is a mashup.
+# seek_settle does it, and only when no row could be the answer as the scan stands (_weak_moot), so a
+# scan that has one today ("We Could Be Heroes X Levels", DgNgMQGiT4H) is left as it is.
 SEEK_OWN_MIX = _speed_flag("CRATE_SEEK_OWN_MIX", False)
 
 
@@ -14429,6 +14436,12 @@ def seek_settle(rows, where=""):
     run = _seek_run()
     if run is None or not rows:
         return 0
+    if SEEK_OWN_MIX:                    # a plain upload of its song, unless a row is the answer without it
+        own = [c for c in rows if (c.get("_seek") or {}).get("own_mix")]
+        if own:
+            moot = _weak_moot(rows)
+            for c in own:
+                c["_seek"]["mix"] = moot
     groups = {}
     for c in rows:
         sk = c.get("_seek")
@@ -15478,6 +15491,8 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                                   "sec": (_sk if _sk.get("adopt") else _sk.get("alt")),
                                   "state": "section" if _sk.get("adopt") else "head",
                                   "slide": bool(_sk.get("slide"))}
+                    if _sk.get("own_mix"):
+                        c["_seek"]["own_mix"] = True
                 if (_seek is not None and _seek.slide is not None and not _seek.settled
                         and recall_settles(c)):
                     _seek.settled = True    # CRATE_SEEK_SLIDE: no more whole-upload reads
