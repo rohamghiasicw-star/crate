@@ -1,7 +1,9 @@
 """Offline tests for CRATE_SLIDE_WEAK (onesong-1221): whole-upload reads left over in a scan go to rows whose
 title names the song but whose first 20 s score like another song. No network.   python3 test_slide_weak.py"""
 import random
+import time
 import unittest
+from concurrent.futures import Future
 
 import crate_engine as E
 
@@ -72,6 +74,58 @@ class Run(unittest.TestCase):
             self.assertFalse([i for n, i in enumerate(b) if i in weak and n >= 4])
             more += nb > na
         self.assertGreater(more, 300)
+
+
+class Moot(unittest.TestCase):
+    """A weak read counts only when no row read by today's rules could be the answer."""
+
+    def setUp(self):
+        self.f, E.SLIDE_WEAK = E.SLIDE_WEAK, True
+        self.wait, E.SLIDE_JOIN_WAIT = E.SLIDE_JOIN_WAIT, 0.05
+
+    def tearDown(self):
+        E.SLIDE_WEAK, E.SLIDE_JOIN_WAIT = self.f, self.wait
+
+    def join(self, plain, weak_fp=0.75, done=True):
+        """plain: (core, fp, speed) heads of today's rows; one weak row beside them -> the weak row after"""
+        run = E._SeekRun({"entries": [], "slide": {"title": "Shurter", "tkey": "shurter", "s": 1.0}})
+        run.slides = run.slides_weak = 1
+        f = Future()
+        f._weak = True
+        if done:
+            f.set_result({"entry": "shurter", "meas": "section", "head_ok": False, "adopt": True, "slide": True,
+                          "weak": True, "v": {"core": 1.0, "fp": weak_fp, "speed": 1.0}})
+        w = {"url": SC % 9, "path": "x", "core": 0.32, "fp": 0.53, "vspeed": 1.1, "_slide_fut": f,
+             "_slide_head": {"core": 0.32}}
+        rows = [{"url": SC % i, "path": "x", "core": a, "fp": b, "vspeed": v} for i, (a, b, v) in enumerate(plain)]
+        t = time.time()
+        run.slide_join(rows + [w])
+        self.took = time.time() - t
+        run.close()
+        return w
+
+    def test_nothing_else_could_be_the_answer(self):
+        for plain in ([], [(1.0, 0.60, 1.0)], [(0.803, 0.686, 0.871)], [(0.3, 0.7, 1.0)]):     # DhMK1N_Js5V's row
+            self.assertTrue(self.join(plain)["_seek"]["sec"], plain)
+
+    def test_an_answer_of_today_s_is_left_alone(self):
+        for plain in ([(1.0, 0.636, 1.0)], [(0.705, 0.654, 1.0)], [(1.0, 0.633, 0.977)]):     # ZSGu8G6fu and two more
+            w = self.join(plain)
+            self.assertNotIn("_seek", w)
+            self.assertNotIn("_slide_fut", w)
+
+    def test_it_is_not_waited_for_either(self):
+        E.SLIDE_JOIN_WAIT = 2.0
+        self.join([(1.0, 0.636, 1.0)], done=False)
+        self.assertLess(self.took, 0.5)
+
+    def test_a_section_of_today_s_counts_too(self):
+        rows = [{"path": "x", "core": 0.3, "fp": 0.55, "vspeed": 1.0,
+                 "_seek": {"sec": {"v": {"core": 1.0, "fp": 0.8, "speed": 1.0}}}}]
+        self.assertTrue(E._weak_moot(rows))
+        rows[0]["_seek"]["weak"] = True
+        self.assertFalse(E._weak_moot(rows))
+        self.assertFalse(E._weak_moot([{"path": "x", "core": None, "fp": None, "vspeed": None}, {}]))
 
 
 class OwnMix(unittest.TestCase):

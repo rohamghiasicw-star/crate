@@ -13066,12 +13066,33 @@ SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.58))
 # SLIDE_MAX - SLIDE_RESERVE have started, SLIDE_WEAK_MAX of them at most. Weak reads are counted apart,
 # so every read today's rows get they still get. A weak read has to clear a higher bar than theirs,
 # SLIDE_WEAK_FP: 738 wrong-song pairs top out at 0.690, and the four reels it wins read 0.751 to 0.928.
+# And it only counts when nothing else could be the answer (_weak_moot): on ZSGu8G6fu the crown, a bass
+# boosted upload read 7 s off, sits at fp 0.636, and a weak read put the plain remix at 0.746 beside it.
 # seek_settle and the reversed copy apply as before. Live 14 to 21 December: 46 of 65 such scans used 2
 # reads or fewer, a read costs 0.12 CPU-s and 5.6 s off the wave, joined by slide_join as before.
 # SoundCloud rows only: a YouTube one can't be read past its head on the server (37 of 38 tries failed).
 SLIDE_WEAK = _speed_flag("CRATE_SLIDE_WEAK", False)
 SLIDE_WEAK_MAX = int(os.environ.get("CRATE_SLIDE_WEAK_MAX", 3))
 SLIDE_WEAK_FP = 0.73
+SLIDE_WEAK_TOL = 0.045      # |log2 speed|, about 3%: a row this near the clip's speed may be crowned today
+
+
+def _weak_moot(rows):
+    """CRATE_SLIDE_WEAK: a row read by today's rules may already be the answer, so the weak reads
+    must not count. Asks less than any crown gate does, on the head and on the adopted section."""
+    for c in rows:
+        sk = c.get("_seek") or {}
+        if sk.get("weak") or getattr(c.get("_slide_fut"), "_weak", False):
+            continue
+        for v in ((c, c.get("vspeed")) if c.get("path") else None,
+                  ((sk["sec"]["v"], sk["sec"]["v"].get("speed"))
+                   if (sk.get("sec") or {}).get("v") else None)):
+            if v and float(v[0].get("core") or 0) >= CORE_EDIT and float(v[0].get("fp") or 0) > FP_FLOOR \
+                    and abs(float(np.log2(max(0.25, min(4.0, v[1] or 1.0))))) <= SLIDE_WEAK_TOL:
+                return True
+    return False
+
+
 # SECT-1218 (2026-12-18): SCORED ON THE WRONG 20 s, round 2. Three holes let a row of a placed song
 # keep its head score although the clip sits later in it. Live 12-11..12-18 (2,094 seek_moff rows):
 # 295 SoundCloud section fetches failed and 238 rows were skipped as "short"; the recall lane never
@@ -14036,6 +14057,8 @@ class _SeekRun(object):
             snap = {k: c.get(k) for k in ("url", "title", "duration")}
             fut = self._sx.submit(self._slide_read, snap, dict(v), clip_audio, clip_ctx, tmp,
                                   idx, bud, b_hit, dict(out))
+            if weak:
+                fut._weak = True
         return {"pending": fut, "entry": sl["tkey"], "slide": True}
 
     def _slide_read(self, c, v, clip_audio, clip_ctx, tmp, idx, bud, b_hit, out, late=None):
@@ -14223,6 +14246,11 @@ class _SeekRun(object):
         on its row for the ranking pass (it reads "unmeasured" meanwhile), `wait` its own bound."""
         pend = [c for c in rows if c.get("_slide_fut") is not None
                 and (not only_late or getattr(c["_slide_fut"], "_sect_meta", None) is not None)]
+        if SLIDE_WEAK and not only_late and _weak_moot(rows):       # never waited for either
+            for c in [c for c in pend if getattr(c["_slide_fut"], "_weak", False)]:
+                c.pop("_slide_fut")
+                c.pop("_slide_head", None)
+            pend = [c for c in pend if c.get("_slide_fut") is not None]
         if not pend:
             return 0
         futs = [c["_slide_fut"] for c in pend if not c["_slide_fut"].done()]
@@ -14265,7 +14293,13 @@ class _SeekRun(object):
             c["_seek"] = {"entry": sk["entry"], "meas": sk["meas"], "head_ok": sk["head_ok"],
                           "mix": False, "head": head, "sec": (sk if sk.get("adopt") else None),
                           "state": "head", "slide": bool(sk.get("slide", True))}
+            if sk.get("weak"):
+                c["_seek"]["weak"] = True
             n += 1
+        if SLIDE_WEAK and self.slides_weak and _weak_moot(rows):
+            for c in rows:
+                if (c.get("_seek") or {}).get("weak"):
+                    c.pop("_seek")
         return n
 
 
