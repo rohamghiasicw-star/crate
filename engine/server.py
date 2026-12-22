@@ -1389,9 +1389,9 @@ def _crown_vouches(res):
         return False, "mashup"
     ex = r.get("exact") or {}
     sw = _closest_song_words(r.get("base_song"))
-    if not _closest_names_song(ex.get("title"), sw, _closest_words(r.get("base_artist"))):
+    if not _closest_names_song(ex.get("title"), sw, _closest_words(r.get("base_artist"), sw)):
         return False, "crown_not_song"
-    an = _closest_artist_names(r.get("base_artist"))
+    an = _closest_artist_names(r.get("base_artist"), sw)
     if an and not _closest_artist_named(ex, an):
         return False, "crown_not_artist"
     return True, "ok"
@@ -1885,8 +1885,8 @@ def _pool_vouch(res):
     sw = _closest_song_words(r.get("base_song"))
     if not sw:
         return False, "no_song"
-    aw = _closest_words(r.get("base_artist"))
-    an = _closest_artist_names(r.get("base_artist"))
+    aw = _closest_words(r.get("base_artist"), sw)
+    an = _closest_artist_names(r.get("base_artist"), sw)
     rows = [x for x in [r.get("exact")] + list(r.get("candidates") or [])
             if isinstance(x, dict) and x.get("url")]
     good = []
@@ -1903,7 +1903,8 @@ def _pool_vouch(res):
     if an:
         hay = set()
         for x in good:
-            hay |= _closest_words("%s %s" % (x.get("title") or "", x.get("uploader") or ""))
+            hay |= _closest_words("%s %s" % (x.get("title") or "", x.get("uploader") or ""),
+                                  {w for n in an for w in n})
         if not all(n <= hay for n in an):
             return False, "artist_unnamed"
     return True, "pool"
@@ -6234,6 +6235,10 @@ def _crown_other_song(top, base_title, reup=None, res=None):
         for w in (E._title_key(n) or "").split():
             if len(w) >= 3 and w not in _OTHER_SONG_SKIP:
                 words.add(w)
+    # CRATE_NATIVE_NAMES: _title_key drops the native letters of a title that also has Latin ones,
+    # so "ICEGERGERT, A-This 52 - \u041d\u0435 \u0412\u0438\u043d\u043e\u0432\u0435\u043d" read as naming another song than its own
+    nat = E.nn_words(re.sub(r"[\(\[].*?[\)\]]", " ", base_title or ""))
+    words |= nat
     if not words:
         if no_base:
             return "no song was identified in this clip, so no upload can be called the version"
@@ -6249,6 +6254,9 @@ def _crown_other_song(top, base_title, reup=None, res=None):
         song_part = re.split(r"\s[|｜]\s", top.get("title") or "")[0]
         song_part = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", song_part)
         hay = E._title_key(song_part) or ""
+    if nat:
+        hay = " ".join([hay] + sorted(E.nn_words("%s %s" % (top.get("title") or "",
+                                                            top.get("uploader") or ""), nat)))
     hay_words = set(hay.split())
     # A short word must match a whole word ("you" is not "young"); a long one may sit inside
     # a run-together title ("popular" inside "mrpopular").
@@ -6270,7 +6278,7 @@ def _crown_other_song(top, base_title, reup=None, res=None):
     if len(parts) == 2:
         def _kw(t):
             return {w for w in (E._title_key(t or "") or "").split()
-                    if len(w) >= 3 and w not in _OTHER_SONG_SKIP}
+                    if len(w) >= 3 and w not in _OTHER_SONG_SKIP} | E.nn_words(t, nat)
         side_a, side_b = _kw(parts[0]), _kw(parts[1])
         artists = _kw((res or {}).get("base_artist")) | _kw((reup or {}).get("artist"))
         a_hit = any(any(w in x for x in side_a) for w in words)
@@ -6340,7 +6348,83 @@ def _tilt_thin(top, title):
             and not _BASS_WORD.search(title or ""))
 
 
-def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None):
+# CRATE_SAME_SOUND (onesong-1221, Monday 21 December 2026), default OFF. TWO TITLE RULES THREW AWAY
+# UPLOADS THE AUDIO HAD PROVED. The speed-claim rule and the official-release rule below read words,
+# and on 9 of 389 one-song reels between 14 and 21 December the upload they refused was the clip's own
+# audio at the clip's own speed: core 1.000, vspeed 1.000 to 1.002, raw fp 0.817 to 0.972. Wrong pairs
+# do not get there (738 labelled wrong pairs on the test box: 0.690 at most). Examples:
+# "Light Triad - Give Me Everything Tonight (slowed + reverb ...)" 0.931 on DhHGZ0Bhie6, "Baby Hamo
+# (Official Video Music)" 0.953 on DhIUgfZou6R, on a clip that plays the plain song. The case the
+# speed-claim rule was built on is not this one: "ATM (slowed + reverb)" read vspeed 1.234 (accuracy.md).
+# So when NO row passed the gates, a row whose only refusal is one of those two sentences is offered
+# again if its own audio clears the bar below, and every other gate then runs on it as on any row: tempo
+# (already passed), tilt, other song, rendition, fp floor and the time-reversed null. It never competes
+# with a row that passed the gates, so no crown given today can change. tlog `same_sound`.
+SAME_SOUND = os.environ.get("CRATE_SAME_SOUND", "0").strip().lower() in ("1", "true", "yes", "on")
+SAME_SOUND_FP = 0.80        # raw fp on the head read
+SAME_SOUND_CORE = 0.999
+SAME_SOUND_SPEED = 0.0145   # |log2 v|: within 1% of the clip's speed
+_SAME_SOUND_KINDS = ("speedclaim", "official")
+
+
+def _same_sound(c, why):
+    """True when `c` was refused for its title alone and its own audio says it is this clip at this
+    speed (CRATE_SAME_SOUND). A speed nothing measured does not count as the clip's speed: verify()
+    writes a bare 1.0 when it could not read one, so that needs its confidence or the lock."""
+    if not SAME_SOUND or _gate_kind(why) not in _SAME_SOUND_KINDS:
+        return False
+    try:
+        if float(c.get("fp") or 0.0) < SAME_SOUND_FP or float(c.get("core") or 0.0) < SAME_SOUND_CORE:
+            return False
+        if c.get("heard_lane") or (c.get("vspeed_locked") is None
+                                   and float(c.get("speed_conf") or 0.0) < 0.10):
+            return False
+        for v in (c.get("vspeed"), c.get("vspeed_locked")):
+            if v is not None and (float(v) <= 0 or abs(math.log2(float(v))) > SAME_SOUND_SPEED):
+                return False
+        return c.get("vspeed") is not None
+    except (TypeError, ValueError):
+        return False
+
+
+# CRATE_KEPT_SECTION (onesong-1221, Monday 21 December 2026), default OFF. A PROVEN SECTION WAS THROWN
+# AWAY BECAUSE A YOUTUBE ROW COULD NOT BE READ. seek_settle (engine) scores a song's rows on their heads
+# as soon as one row whose head matched has no section reading, so that an aligned score never competes
+# with a misaligned one (clip 38). On live YouTube sections nearly always fail to fetch, so that row is
+# usually a YouTube one: 20 of 535 settles from 14 to 21 December dropped a section this way. On
+# DhJ6QZ5AFtF "Who Do You Love (Slowed 37Hz)" had read fp 0.916 / core 1.000 against 0.638 reversed on
+# the right 11 seconds, was put back on its head (0.699 / 0.873) and refused, and the scan had no answer.
+# So when NO row passed the gates there is nothing left to be unfair to: a verified row whose section was
+# dropped is scored on it again if the section clears the bar below, and then meets every gate and the
+# reversed copy (on that section) like any row. Refused = put back exactly as it was. No download.
+KEPT_SECTION = os.environ.get("CRATE_KEPT_SECTION", "0").strip().lower() in ("1", "true", "yes", "on")
+KEPT_SECTION_FP = 0.75      # 738 labelled wrong pairs: 0.690 at most
+KEPT_SECTION_CORE = 0.999
+KEPT_SECTION_SPEED = 0.0145     # |log2 v|: within 1% of the clip's speed
+
+
+def _kept_section(c):
+    """The section reading of `c` that seek_settle dropped, when it proves this clip at this speed
+    (CRATE_KEPT_SECTION), else None."""
+    sk = c.get("_seek") if KEPT_SECTION else None
+    if not isinstance(sk, dict) or sk.get("state") != "head" or sk.get("mix") or not sk.get("head"):
+        return None
+    sec = sk.get("sec")
+    if not isinstance(sec, dict) or sk.get("meas") != "section" or not isinstance(sec.get("v"), dict):
+        return None
+    v = sec["v"]
+    try:
+        if (float(v.get("fp") or 0.0) < KEPT_SECTION_FP or float(v.get("core") or 0.0) < KEPT_SECTION_CORE
+                or float(v.get("speed_conf") or 0.0) < 0.10 or float(v.get("speed") or 0.0) <= 0
+                or abs(math.log2(float(v["speed"]))) > KEPT_SECTION_SPEED):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return sec
+
+
+def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None,
+                       title_rules=True):
     """Why this candidate must not be crowned as the exact edit, or None if it may be.
 
     The two speed rules only fire when the clip was measured to be AT NORMAL SPEED. On a
@@ -6371,7 +6455,7 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
       So the ordering fix is scoped to the rule it is actually about.
     """
     title = "%s %s" % (top.get("title") or "", top.get("uploader") or "")
-    if _OFFICIAL.search(title):
+    if title_rules and _OFFICIAL.search(title):
         return "candidate is the official release, not an edit of it"
 
     # -- RULE 1: the speed claim, judged on the MEASURED view. THIS is cog A.
@@ -6404,7 +6488,7 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
         # NOT "clip measured as posted" - nothing measured it. Saying so was the visible
         # half of cog A: the refusal asserted a finding the engine did not have.
         _phrase = "nothing measured a speed shift on this clip"
-    if speed_as_posted and _SPEED_CLAIM.search(title):
+    if title_rules and speed_as_posted and _SPEED_CLAIM.search(title):
         # ...and only for an upload that plays at the clip's own speed (rank_key's speed_exact
         # band): the consistency argument is "the clip IS Shazam's speed edit at 1.0x", so an
         # upload of it must measure 1.0x too. Test box 2026-12-09, FOCUS II with the YouTube
@@ -6707,6 +6791,53 @@ def _fig_fp_hold(top, cand):
         return False
 
 
+# CRATE_CLOSER_SPEED (onesong-1221, Monday 21 December 2026), default OFF. THE ANSWER WAS 1% TO 2%
+# OFF THE CLIP'S SPEED WHILE AN UPLOAD AT THE CLIP'S OWN SPEED PASSED EVERY CHECK. speed_exact's
+# bucket 0 and the figure both call anything inside about 2% exact, so between two such uploads the
+# order is decided by EQ, plays and the figure's other legs. DhGMUCptjnj crowned "FUNK CONTRA" at
+# 1.019 (fp 0.955) over the TikTok version at 1.000 (fp 0.966); on DeiVsAYK9pZ the figure moved the
+# crown from fp 0.967 at 1.000 to fp 0.929 at 1.010. With the flag on, a crown at least one step of
+# verify()'s speed grid (0.95%) off gives way to a gate-clean row that reads the clip's own speed
+# with a real speed reading, a saturated core, a fingerprint no unrelated song reaches (the wrong
+# pairs top out at 0.690) and at most CLOSER_FP_DROP under the crown's. The row still has to beat
+# its own time-reversed copy. The drop is 0.02 because of Dgdb9D1A5r_: "montagem guerreiro (slowed)
+# - edit audio" at 1.000 sat 0.060 under the crown, and read whole it is only 0.046 over its reversed
+# copy, so nothing proves it. The other six rivals of the week sit from 0.011 under to 0.085 over.
+CLOSER_SPEED = os.environ.get("CRATE_CLOSER_SPEED", "0").strip().lower() in ("1", "true", "yes", "on")
+CLOSER_OFF = 0.0125         # |log2 speed| of a crown that is a grid step or more off
+CLOSER_ON = 0.006           # |log2 speed| of the row that may take its place
+CLOSER_FP = 0.75
+CLOSER_FP_DROP = 0.02
+CLOSER_CONF = 0.30          # verify() writes 1.0 under 0.10 confidence, so 1.0 alone proves nothing
+
+
+def _closer_speed(top, source_v, rows):
+    """-> the (pool_index, cand, source_v) rows that may replace `top`, best fingerprint first."""
+    def d(c):
+        v = c.get("vspeed_locked")
+        if v is None:
+            v = c.get("vspeed")
+        return abs(math.log2(float(v))) if v and float(v) > 0 else None
+    try:
+        d0 = d(top) if top is not None and source_v is None else None
+        if d0 is None or d0 < CLOSER_OFF:
+            return []
+        out = []
+        for r in rows or []:
+            i, c, sv = r
+            if sv is not None or c.get("url") == top.get("url"):
+                continue
+            d1, fp = d(c), float(c.get("fp") or 0.0)
+            if (d1 is None or d1 > CLOSER_ON or float(c.get("speed_conf") or 0.0) < CLOSER_CONF
+                    or float(c.get("core") or 0.0) < SAME_SOUND_CORE or fp < CLOSER_FP
+                    or fp < float(top.get("fp") or 0.0) - CLOSER_FP_DROP):
+                continue
+            out.append(r)
+        return sorted(out, key=lambda r: (-float(r[1].get("fp") or 0.0), r[0]))
+    except (TypeError, ValueError):
+        return []
+
+
 def _crown_by_figure(clean_all, top, source_v, shown_urls, pitched_of, null_of):
     """Move the crown to the gate-clean row with the highest figure.
 
@@ -6848,17 +6979,19 @@ _CLOSEST_SPLIT = re.compile(r"\s*[-–—|~]+\s+|\s+[-–—|~]+\s*|//|\s(?:x|vs
 _CLOSEST_CREDIT = re.compile(r"\b(?:ft|feat|featuring|prod)\b.*$")
 
 
-def _closest_words(s):
+def _closest_words(s, song=()):
     """3+ letter words of `s`, apostrophes dropped (wouldn't = wouldn’t = wouldnt), folded to
-    ASCII, edit tags out."""
+    ASCII, edit tags out. CRATE_NATIVE_NAMES: plus its words in other alphabets, read only when
+    the song's words (`song`) have some too, or when `s` is the song's own name (song=None)."""
+    nat = E.nn_words(s, song)
     s = unicodedata.normalize("NFKD", (s or "").replace("'", "").replace("’", "")).lower()
     s = s.encode("ascii", "ignore").decode()
-    return {w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3 and w not in _CLOSEST_TAGS}
+    return {w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3 and w not in _CLOSEST_TAGS} | nat
 
 
 def _closest_song_words(base_song):
     """The identified song's own words: its title without the bracketed parts."""
-    return _closest_words(re.sub(r"[\(\[\{].*?[\)\]\}]", " ", base_song or ""))
+    return _closest_words(re.sub(r"[\(\[\{].*?[\)\]\}]", " ", base_song or ""), None)
 
 
 def _closest_names_song(title, song_words, artist_words=()):
@@ -6866,12 +6999,14 @@ def _closest_names_song(title, song_words, artist_words=()):
     if not song_words:
         return False
     drop = set(artist_words or ()) - set(song_words)
-    t = unicodedata.normalize("NFKD", title or "").lower().replace("×", " x ")
+    # NFKC for a song named in another alphabet: NFKD splits its letters from their marks
+    t = unicodedata.normalize("NFKC" if any(E.nn_has(w) for w in song_words) else "NFKD",
+                              title or "").lower().replace("×", " x ")
     parts = re.findall(r"[\(\[\{]([^\)\]\}]*)[\)\]\}]", t)
     body = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", t)
     for chunk in [body] + parts:
         for seg in _CLOSEST_SPLIT.split(" %s " % chunk):
-            if (_closest_words(_CLOSEST_CREDIT.sub(" ", seg)) - drop) == song_words:
+            if (_closest_words(_CLOSEST_CREDIT.sub(" ", seg), song_words) - drop) == song_words:
                 return True
     return False
 
@@ -6886,14 +7021,16 @@ def _closest_names_song(title, song_words, artist_words=()):
 _CLOSEST_ARTIST_SPLIT = re.compile(r"\s*(?:,|&|/|\bx\b|\band\b|\bfeat\b\.?|\bft\b\.?|\bwith\b)\s*")
 
 
-def _closest_artist_names(base_artist):
+def _closest_artist_names(base_artist, song=()):
     """The credit's names, each as its word set: "Lil Baby & 42 Dugg" -> [{lil, baby}, {dugg}]."""
-    t = unicodedata.normalize("NFKD", base_artist or "").lower()
-    return [w for w in (_closest_words(p) for p in _CLOSEST_ARTIST_SPLIT.split(t)) if w]
+    t = unicodedata.normalize("NFKC" if any(E.nn_has(w) for w in song) else "NFKD",
+                              base_artist or "").lower()
+    return [w for w in (_closest_words(p, song) for p in _CLOSEST_ARTIST_SPLIT.split(t)) if w]
 
 
 def _closest_artist_named(r, artist_names):
-    hay = _closest_words("%s %s" % (r.get("title") or "", r.get("uploader") or ""))
+    hay = _closest_words("%s %s" % (r.get("title") or "", r.get("uploader") or ""),
+                         {w for n in artist_names or () for w in n})
     return any(n <= hay for n in artist_names or ())
 
 
@@ -6976,8 +7113,8 @@ def _closest_pick(res, where="hunt"):
         ex = res.get("exact") or None
         rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
         sw = _closest_song_words(res.get("base_song"))
-        aw = _closest_words(res.get("base_artist"))
-        an = _closest_artist_names(res.get("base_artist"))
+        aw = _closest_words(res.get("base_artist"), sw)
+        an = _closest_artist_names(res.get("base_artist"), sw)
         ok = [r for r in rows if _closest_usable(r, sw, aw, an)]
         src = None
         if ex and res.get("crown_is_source") and ex.get("url"):
@@ -7072,7 +7209,7 @@ def _resped_pick(res):
         return None, "crowned"
     rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
     sw = _closest_song_words(res.get("base_song"))
-    aw = _closest_words(res.get("base_artist"))
+    aw = _closest_words(res.get("base_artist"), sw)
     as_edit = bool(re.search(r"slow|sped|speed", res.get("speed") or "", re.I))
     ok = []
     for r in rows:
@@ -9216,6 +9353,66 @@ def _phase2(ctx, on_cand=None):
                         _fp_floor_hits = [c for c in _fp_floor_hits if c is not _cand]
                         _clean.append((_i, _cand, _sv))
                 _clean.sort(key=lambda r: r[0])
+            if SAME_SOUND and not _clean:
+                # CRATE_SAME_SOUND: nothing passed, and a row was refused for its title alone
+                # while its audio is this clip's at this clip's speed. Every other gate runs.
+                for _i in sorted(_rejects):
+                    _w0, _cand = _rejects[_i]
+                    if not _same_sound(_cand, _w0):
+                        continue
+                    _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                    if not _why:
+                        _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                  tilt_readable=(_sv is None), named=base_title,
+                                                  title_rules=False)
+                    if not _why:
+                        _why = _crown_other_song(_cand, base_title, _reup, res)
+                    if not _why:
+                        _why = _rendition_original_why(_cand, res.get("rendition"))
+                    if not _why:
+                        _why = _crown_fp_floor(_cand, _sv)
+                    E.tlog("same_sound", 0.0, ok=not _why, was=_gate_kind(_w0),
+                           why=(_why or "")[:100], fp=round(float(_cand.get("fp") or 0.0), 4),
+                           v=_cand.get("vspeed"), bass=_cand.get("bass_delta"),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if not _why:
+                        _clean.append((_i, _cand, _sv))
+                for _i, _cand, _sv in _clean:
+                    _rejects.pop(_i, None)
+            _kept_was = {}                 # CRATE_KEPT_SECTION: pool index -> the row as it was
+            if KEPT_SECTION and not _clean and top:
+                # CRATE_KEPT_SECTION: nothing passed, so a section dropped for fairness may speak
+                _ks = [(_kept_section(_c), _i, _c) for _i, _c in enumerate(_gate_pool or [])]
+                for _sec, _i, _cand in sorted((x for x in _ks if x[0]),
+                                              key=lambda x: (-float(x[0]["v"]["fp"]), x[1])):
+                    _was = dict(_cand)
+                    try:
+                        E._seek_apply(_cand, _sec["v"], _sec["path"])
+                        _cand.update(_sec.get("row") or {})
+                        _cand["vspeed_locked"] = None       # it was locked on the head
+                        _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                        if not _why:
+                            _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                      tilt_readable=(_sv is None), named=base_title)
+                        if not _why:
+                            _why = _crown_other_song(_cand, base_title, _reup, res)
+                        if not _why:
+                            _why = _rendition_original_why(_cand, res.get("rendition"))
+                        if not _why:
+                            _why = _crown_fp_floor(_cand, _sv)
+                    except Exception as _ke:
+                        _why = "kept section: %s" % type(_ke).__name__
+                    E.tlog("kept_section", 0.0, ok=not _why, why=(_why or "")[:100],
+                           fp=round(float(_sec["v"].get("fp") or 0.0), 4), v=_sec["v"].get("speed"),
+                           head_fp=round(float(_was.get("fp") or 0.0), 4),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if _why:
+                        _cand.clear()
+                        _cand.update(_was)
+                    else:
+                        _kept_was[_i] = _was
+                        _clean.append((_i, _cand, _sv))
+                        _rejects.pop(_i, None)
             _clean_all = list(_clean)      # the walk below consumes _clean; rows read this
 
             def _tempo_d(c):
@@ -9251,6 +9448,9 @@ def _phase2(ctx, on_cand=None):
                 if _why:
                     _rejects[_pick[0]] = (_why, _pick[1])
                     _clean.remove(_pick)
+                    if _pick[0] in _kept_was:       # CRATE_KEPT_SECTION: back on its head
+                        _pick[1].clear()
+                        _pick[1].update(_kept_was[_pick[0]])
                     continue
                 top, _source_v = _pick[1], _pick[2]
                 break
@@ -9297,6 +9497,20 @@ def _phase2(ctx, on_cand=None):
                        tried=len(_fig_info.get("tried") or []))
             except Exception as _fex:
                 E.tlog("crown_by_figure", 0.0, error=type(_fex).__name__)
+            if CLOSER_SPEED and top is not None:
+                # CRATE_CLOSER_SPEED: an upload at the clip's own speed over one 1% to 2% off
+                for _r in _closer_speed(top, _source_v, [r for r in _clean_all if r[0] not in _rejects]):
+                    _why = _time_reversed_null(src.get("audio"), _r[1].get("url"), _r[1].get("core"),
+                                               floor=0.0, seek=_seek_of(_r[1]))
+                    E.tlog("closer_speed", 0.0, ok=not _why, frm=(top.get("title") or "")[:60],
+                           frm_v=top.get("vspeed"), frm_fp=round(float(top.get("fp") or 0.0), 4),
+                           to=(_r[1].get("title") or "")[:60], to_v=_r[1].get("vspeed"),
+                           to_fp=round(float(_r[1].get("fp") or 0.0), 4), url=(_r[1].get("url") or "")[:120])
+                    if not _why:
+                        top, _source_v = _r[1], _r[2]
+                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                            _fig_label(res, measured, _reup, top, _source_v) or ""))
+                        break
             _hunt_ev(key, "k", 2)                           # PROGRESS 2026-09-29
             # CORRECTIONS 2026-09-29 (X-TO-FIX). The owners confirmed the right upload for
             # this clip. It is NEVER crowned blind: it takes the crown only if it passed the
@@ -10055,8 +10269,9 @@ def _ladder_label(credit_title):
 def _ladder_pick(res, rows, label=""):
     """-> (pick, others): the step-2 card row and the rest, from `rows` (pool + measured + search)."""
     song, artist = res.get("base_song") or "", res.get("base_artist") or ""
-    sw, aw, an = _closest_song_words(song), _closest_words(artist), _closest_artist_names(artist)
-    lw = _closest_words(label) if label else set()
+    sw = _closest_song_words(song)
+    aw, an = _closest_words(artist, sw), _closest_artist_names(artist, sw)
+    lw = _closest_words(label, sw) if label else set()
     # the label counts only when it names the identified song itself ("Thunder slowed imagine
     # dragons" for "Thunder"); a reel credited to another track (ig:DfAR-YTunyI: "TELL US WHAT YOU
     # WANT TO DO" over a Kiss It Better clip) is a different song and never promotes a row
@@ -10075,11 +10290,12 @@ def _ladder_pick(res, rows, label=""):
         if isinstance(core, (int, float)) and core < 0.15:      # the page's SHELF_FLOOR: audio said no
             continue
         hay = "%s %s" % (r.get("title") or "", r.get("uploader") or "")
-        lab = bool(lw and len(lw) >= 2 and lw <= _closest_words(hay) and sw <= _closest_words(r.get("title")))
+        lab = bool(lw and len(lw) >= 2 and lw <= _closest_words(hay, lw)
+                   and sw <= _closest_words(r.get("title"), sw))
         if not (lab or (_closest_names_song(r.get("title"), sw, aw) and _closest_artist_named(r, an))):
             continue
         seen.add(u)
-        up = _closest_words(r.get("uploader"))
+        up = _closest_words(r.get("uploader"), aw)
         own = any(n and n <= up for n in an) or bool(aw and aw <= up)
         key = (1 if lab else 0,
                1 if (fam and _ladder_row_fam(r.get("title")) == fam) else 0,
