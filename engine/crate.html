@@ -10176,7 +10176,12 @@ function exOpen(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; if(!ex.clip) return
       '<div class="exapps"><span>'+DROP+'AirDrop</span><span>'+MSG+'Messages</span><button type="button" id="exaddify"><i><img src="'+APP_ICON+'" alt=""></i>Addify<b class="excoach ex2">Tap Addify</b></button><span>'+MAIL+'Mail</span><span>'+NOTES+'Notes</span></div>'+
       '<div class="exlist"><div>Copy'+COPY+'</div><div>Add to Reading List'+BOOK+'</div></div></div>';
   document.body.appendChild(v); onbEv('onb_ex_open'); var vid=v.querySelector('video'), gone=false, g=function(id){return document.getElementById(id);}, to=function(n){v.setAttribute('data-s',n);};
-  var shut=function(){if(gone) return; gone=true; try{vid.pause(); vid.removeAttribute('src'); vid.load();}catch(e){} v.remove();};
+  /* Android's back button knows nothing of this view, so it left the app from here (seen Tue 22 Dec 2026). A history entry
+     while the reel is open makes back mean the same as the arrow: one sheet back, then slide 1. */
+  var held=false, hold=function(){if(!PLAY) return; try{history.pushState({ex:1},''); held=true;}catch(e){}},
+      pop=function(){if(gone) return; held=false; var n=+v.getAttribute('data-s'); if(n){to(n-1); hold();} else shut();};
+  if(PLAY){window.addEventListener('popstate',pop); hold();}
+  var shut=function(){if(gone) return; gone=true; window.removeEventListener('popstate',pop); if(held){held=false; try{history.back();}catch(e){}} try{vid.pause(); vid.removeAttribute('src'); vid.load();}catch(e){} v.remove();};
   vid.onerror=function(){vid.onerror=null; vid.removeAttribute('src');};   // a clip that won't load leaves its picture: the taps still work
   var pl=vid.play(); if(pl&&pl.catch) pl.catch(function(){if(gone) return; vid.muted=true; var q=vid.play(); if(q&&q.catch) q.catch(function(){});});
   g('exback').onclick=function(){var n=+v.getAttribute('data-s'); if(n) to(n-1); else shut();};
