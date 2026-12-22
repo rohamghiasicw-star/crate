@@ -157,7 +157,9 @@ class Want(Base):
 
     def test_the_command(self):
         a = E._yt_whole_args("u", "/x/c1", "/ck")
-        self.assertIn("bestaudio[filesize<?15M]", a)
+        f = a[a.index("-f") + 1].split("/")                    # audio first, then the combined file, both capped
+        self.assertEqual((f[0], f[1].split("[")[0], len(f)), ("bestaudio[filesize<?15M]", "best", 2))
+        self.assertIn("[filesize<?15M]", f[1])
         self.assertEqual(a[a.index("--max-filesize") + 1], "15M")
         self.assertNotIn("--download-sections", a)
 
@@ -219,6 +221,19 @@ class On(Base):
             self.assertEqual((bool(q["raw"]), q["partial"]), (want, True))
             for f in glob.glob(stem + ".*"):
                 os.remove(f)
+
+    def test_the_combined_file_works_too(self):
+        """picture and sound in one mp4, cut off partway: the head still comes out"""
+        w, stem = T + "/song.mp4", self.d + "/v"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=10", "-i", T + "/song.wav",
+                        "-shortest", "-c:v", "mpeg4", "-b:v", "60k", "-c:a", "aac", "-movflags", "+faststart", w], check=True)
+        with open(w, "rb") as f, open(stem + ".whole.mp4.part", "wb") as g:
+            g.write(f.read(int(os.path.getsize(w) * .6)))
+        q = {"why": "placed", "dur": 130.0, "raw": None, "partial": False}
+        self.assertTrue(E._yt_whole_land(q, stem, stem + ".wav", 20, False))
+        self.assertEqual((q["ext"], q["partial"]), ("mp4", True))
+        got = E._yt_whole_cut(q["raw"], stem + ".sec.wav", 50.0, 20.0)
+        self.assertGreater(got[1], 19)
 
     def test_a_track_over_the_size_cap_is_not_kept(self):
         keep, E.YT_WHOLE_MAX_MB = E.YT_WHOLE_MAX_MB, 1

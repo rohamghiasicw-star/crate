@@ -1266,10 +1266,12 @@ YT_WHOLE_NAMED = 3              # whole tracks a scan for a named song Shazam di
 
 
 def _yt_whole_args(url, stem, ck):
-    """yt-dlp's argv for one whole track, audio only, never over YT_WHOLE_MAX_MB."""
+    """yt-dlp's argv for one whole track, never over YT_WHOLE_MAX_MB. Audio only; the combined file when
+    YouTube offers nothing else, as today's "bestaudio/best" does (without it the row is lost)."""
+    m = YT_WHOLE_MAX_MB
     return [a for a in YTDLP_YT if a != "--no-warnings"] + [
-        url, "-f", "bestaudio[filesize<?%dM]" % YT_WHOLE_MAX_MB,
-        "--max-filesize", "%dM" % YT_WHOLE_MAX_MB, "--no-playlist",
+        url, "-f", "bestaudio[filesize<?%dM]/best[filesize<?%dM][filesize_approx<?%dM]" % (m, m, m),
+        "--max-filesize", "%dM" % m, "--no-playlist",
         "-o", stem + ".whole.%(ext)s", "--cookies", ck]
 
 
@@ -1302,6 +1304,7 @@ def _yt_whole_land(w, stem, dst, seconds, done):
         return False
     w["mb"] = round(os.path.getsize(raw) / 1e6, 2)
     w["partial"] = not full
+    w["ext"] = raw.split(".whole.")[-1].split(".")[0]
     ok, n = _yt_whole_cut(raw, dst, 0.0, seconds)
     if ok and n >= min(float(seconds), w["dur"]) - 1.0 and w["mb"] <= YT_WHOLE_MAX_MB * 1.05:
         w["raw"] = raw
@@ -1557,7 +1560,8 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
     tlog("yt_ck", now - t0, url=url, ok=ok, kind=kind, scan_n=scan.n, hour_n=hour,
          **dict(({"acct": _ytckf_label(path)} if multi else {}),
                 **({"route": route} if route else {}),
-                **({"whole": whole["why"], "mb": whole.get("mb")} if whole is not None else {}),
+                **({"whole": whole["why"], "mb": whole.get("mb"), "ext": whole.get("ext")}
+                   if whole is not None else {}),
                 **({} if ok else {"err": _ytckf_err(err)})))
     if not ok:
         return None
