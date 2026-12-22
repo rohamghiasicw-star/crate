@@ -6296,6 +6296,42 @@ def _same_sound(c, why):
         return False
 
 
+# CRATE_KEPT_SECTION (onesong-1221, Monday 21 December 2026), default OFF. A PROVEN SECTION WAS THROWN
+# AWAY BECAUSE A YOUTUBE ROW COULD NOT BE READ. seek_settle (engine) scores a song's rows on their heads
+# as soon as one row whose head matched has no section reading, so that an aligned score never competes
+# with a misaligned one (clip 38). On live YouTube sections nearly always fail to fetch, so that row is
+# usually a YouTube one: 20 of 535 settles from 14 to 21 December dropped a section this way. On
+# DhJ6QZ5AFtF "Who Do You Love (Slowed 37Hz)" had read fp 0.916 / core 1.000 against 0.638 reversed on
+# the right 11 seconds, was put back on its head (0.699 / 0.873) and refused, and the scan had no answer.
+# So when NO row passed the gates there is nothing left to be unfair to: a verified row whose section was
+# dropped is scored on it again if the section clears the bar below, and then meets every gate and the
+# reversed copy (on that section) like any row. Refused = put back exactly as it was. No download.
+KEPT_SECTION = os.environ.get("CRATE_KEPT_SECTION", "0").strip().lower() in ("1", "true", "yes", "on")
+KEPT_SECTION_FP = 0.75      # 738 labelled wrong pairs: 0.690 at most
+KEPT_SECTION_CORE = 0.999
+KEPT_SECTION_SPEED = 0.0145     # |log2 v|: within 1% of the clip's speed
+
+
+def _kept_section(c):
+    """The section reading of `c` that seek_settle dropped, when it proves this clip at this speed
+    (CRATE_KEPT_SECTION), else None."""
+    sk = c.get("_seek") if KEPT_SECTION else None
+    if not isinstance(sk, dict) or sk.get("state") != "head" or sk.get("mix") or not sk.get("head"):
+        return None
+    sec = sk.get("sec")
+    if not isinstance(sec, dict) or sk.get("meas") != "section" or not isinstance(sec.get("v"), dict):
+        return None
+    v = sec["v"]
+    try:
+        if (float(v.get("fp") or 0.0) < KEPT_SECTION_FP or float(v.get("core") or 0.0) < KEPT_SECTION_CORE
+                or float(v.get("speed_conf") or 0.0) < 0.10 or float(v.get("speed") or 0.0) <= 0
+                or abs(math.log2(float(v["speed"]))) > KEPT_SECTION_SPEED):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return sec
+
+
 def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None,
                        title_rules=True):
     """Why this candidate must not be crowned as the exact edit, or None if it may be.
@@ -9185,6 +9221,40 @@ def _phase2(ctx, on_cand=None):
                         _clean.append((_i, _cand, _sv))
                 for _i, _cand, _sv in _clean:
                     _rejects.pop(_i, None)
+            _kept_was = {}                 # CRATE_KEPT_SECTION: pool index -> the row as it was
+            if KEPT_SECTION and not _clean and top:
+                # CRATE_KEPT_SECTION: nothing passed, so a section dropped for fairness may speak
+                _ks = [(_kept_section(_c), _i, _c) for _i, _c in enumerate(_gate_pool or [])]
+                for _sec, _i, _cand in sorted((x for x in _ks if x[0]),
+                                              key=lambda x: (-float(x[0]["v"]["fp"]), x[1])):
+                    _was = dict(_cand)
+                    try:
+                        E._seek_apply(_cand, _sec["v"], _sec["path"])
+                        _cand.update(_sec.get("row") or {})
+                        _cand["vspeed_locked"] = None       # it was locked on the head
+                        _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                        if not _why:
+                            _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                      tilt_readable=(_sv is None), named=base_title)
+                        if not _why:
+                            _why = _crown_other_song(_cand, base_title, _reup, res)
+                        if not _why:
+                            _why = _rendition_original_why(_cand, res.get("rendition"))
+                        if not _why:
+                            _why = _crown_fp_floor(_cand, _sv)
+                    except Exception as _ke:
+                        _why = "kept section: %s" % type(_ke).__name__
+                    E.tlog("kept_section", 0.0, ok=not _why, why=(_why or "")[:100],
+                           fp=round(float(_sec["v"].get("fp") or 0.0), 4), v=_sec["v"].get("speed"),
+                           head_fp=round(float(_was.get("fp") or 0.0), 4),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if _why:
+                        _cand.clear()
+                        _cand.update(_was)
+                    else:
+                        _kept_was[_i] = _was
+                        _clean.append((_i, _cand, _sv))
+                        _rejects.pop(_i, None)
             _clean_all = list(_clean)      # the walk below consumes _clean; rows read this
 
             def _tempo_d(c):
@@ -9220,6 +9290,9 @@ def _phase2(ctx, on_cand=None):
                 if _why:
                     _rejects[_pick[0]] = (_why, _pick[1])
                     _clean.remove(_pick)
+                    if _pick[0] in _kept_was:       # CRATE_KEPT_SECTION: back on its head
+                        _pick[1].clear()
+                        _pick[1].update(_kept_was[_pick[0]])
                     continue
                 top, _source_v = _pick[1], _pick[2]
                 break
