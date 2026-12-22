@@ -3519,7 +3519,7 @@ function endHunt(){ if(HUNT){ try{HUNT.abort();}catch(e){} HUNT=null; } }
    scan, and now at a human pace: the song lands 2.6-3.5 s after the tap and the exact-version
    half takes 3.2-4.5 s more, so 0 to 100 reads as a real 6-8 s scan. Only replays wait. */
 var REPLAY_NAME_MS=[2600,3500], REPLAY_HUNT_MS=[3200,4500];
-var EX_NAME_MS=[1700,2000], EX_HUNT_MS=[2100,2500];   // ONBOARDING EXAMPLES 1222 (Roham: "fairly quick. Not like lightning, but pretty quick")
+var EX_NAME_MS=[1000,1200], EX_HUNT_MS=[1300,1500];   // ONBOARDING EXAMPLES 1222 (Roham: "fairly quick. Not like lightning, but pretty quick")
 function replayMs(r){return r[0]+Math.round(Math.random()*(r[1]-r[0]));}
 function replayHold(since,ms){var w=ms-(performance.now()-since); return new Promise(function(res){setTimeout(res,Math.max(0,w));});}
 /* SAME PHONE, SAME ANSWER (Konnor 2026-10-14: "the second time I scan it, it's not doing the
@@ -10159,6 +10159,7 @@ function exOpen(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; if(!ex.clip) return
   var ppl=function(n,c){var h=''; for(var k=0;k<n;k++) h+='<span><i style="background:linear-gradient(160deg,'+tones[(k+c)%6]+')"></i><u style="width:'+wid[(k+c)%6]+'px"></u></span>'; return h;};
   var num=function(n){n=+n; return !n?'':n<1000?String(n):n<10000?n.toLocaleString('en-US'):n<1e6?(Math.floor(n/1000)+'K'):(Math.floor(n/1e5)/10+'M');};
   var v=document.createElement('div'); v.className='exview'; v.id='exview'; v.setAttribute('role','dialog'); v.setAttribute('aria-label','Reel by '+ex.who); v.setAttribute('data-s','0');
+  v.style.background='#000 url("'+ex.img+'") center/cover';   // the reel's picture sits under the video, so a slow connection never opens on black
   v.innerHTML='<video playsinline loop preload="auto" poster="'+ex.img+'" src="'+esc(ENGINE+ex.clip)+'"></video><i class="exsh"></i>'+
     '<div class="exft"><div class="exwho"><img src="'+ex.img+'" alt=""><span>'+esc(String(ex.who).replace(/^@/,''))+'</span><em>Follow</em></div><span class="exau">'+NOTE+'Original audio</span></div>'+
     '<div class="exrail"><span>'+HEART+num(ex.likes)+'</span><span>'+CHAT+num(ex.comments)+'</span><span>'+REPOST+'</span>'+
