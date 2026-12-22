@@ -82,7 +82,7 @@ class Hunt(Base):
     def setUp(self):
         super().setUp()
         self.saved = {k: getattr(S, k) for k in ("_url_is_dead", "_time_reversed_null", "_floor_align",
-                                                 "_creator_attach", "_official_refs")}
+                                                 "_creator_attach", "_official_refs", "_version_ladder")}
         self.null = set()
         S._url_is_dead = lambda u: False
         S._time_reversed_null = lambda a, url, core, seek=None, **k: (
@@ -91,6 +91,7 @@ class Hunt(Base):
         S._floor_align = lambda *a, **k: None
         S._creator_attach = lambda *a, **k: None
         S._official_refs = lambda *a, **k: []
+        S._version_ladder = lambda *a, **k: None         # it searches for a card picture
         self.fe, self.con, self.cc = E.find_edit, socket.socket.connect, socket.create_connection
 
         def blocked(*a, **k):
@@ -151,13 +152,13 @@ class Hunt(Base):
         self.assertEqual(json.dumps(a, sort_keys=True, default=str), json.dumps(b, sort_keys=True, default=str))
 
     def test_random_pools(self):
-        """On 200 random pools: a scan that had an exact answer is byte for byte the same with the flag
+        """On 1,500 random pools: a scan that had an exact answer is byte for byte the same with the flag
         on; a new one is always a title-refused row over the whole bar."""
         rnd = random.Random(21)
         T = ["Give Me Everything (slowed + reverb)", "Give Me Everything (Official Video)", "Give Me Everything",
              "Give Me Everything sped up", "Pitbull - Give Me Everything lyrics", "Other Song (slowed)"]
         new = same = 0
-        for k in range(200):
+        for k in range(1500):
             pool = [row(rnd.choice(T) + " %d" % i, i=i, fp=round(rnd.uniform(0.45, 0.98), 3),
                         core=rnd.choice([1.0, 1.0, round(rnd.uniform(0.2, 1), 3)]),
                         v=rnd.choice([1.0, 1.0, 1.004, round(rnd.uniform(0.75, 1.3), 3)]),

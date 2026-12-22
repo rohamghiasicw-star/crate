@@ -6664,6 +6664,51 @@ def _fig_fp_hold(top, cand):
         return False
 
 
+# CRATE_CLOSER_SPEED (onesong-1221, Monday 21 December 2026), default OFF. THE ANSWER WAS 1% TO 2%
+# OFF THE CLIP'S SPEED WHILE AN UPLOAD AT THE CLIP'S OWN SPEED PASSED EVERY CHECK. speed_exact's
+# bucket 0 and the figure both call anything inside about 2% exact, so between two such uploads the
+# order is decided by EQ, plays and the figure's other legs. DhGMUCptjnj crowned "FUNK CONTRA" at
+# 1.019 (fp 0.955) over the TikTok version at 1.000 (fp 0.966); on DeiVsAYK9pZ the figure moved the
+# crown from fp 0.967 at 1.000 to fp 0.929 at 1.010. With the flag on, a crown at least one step of
+# verify()'s speed grid (0.95%) off gives way to a gate-clean row that reads the clip's own speed
+# with a real speed reading, a saturated core, a fingerprint no unrelated song reaches (the wrong
+# pairs top out at 0.690) and at most CLOSER_FP_DROP under the crown's. The row still has to beat
+# its own time-reversed copy.
+CLOSER_SPEED = os.environ.get("CRATE_CLOSER_SPEED", "0").strip().lower() in ("1", "true", "yes", "on")
+CLOSER_OFF = 0.0125         # |log2 speed| of a crown that is a grid step or more off
+CLOSER_ON = 0.006           # |log2 speed| of the row that may take its place
+CLOSER_FP = 0.75
+CLOSER_FP_DROP = 0.08
+CLOSER_CONF = 0.30          # verify() writes 1.0 under 0.10 confidence, so 1.0 alone proves nothing
+
+
+def _closer_speed(top, source_v, rows):
+    """-> the (pool_index, cand, source_v) rows that may replace `top`, best fingerprint first."""
+    def d(c):
+        v = c.get("vspeed_locked")
+        if v is None:
+            v = c.get("vspeed")
+        return abs(math.log2(float(v))) if v and float(v) > 0 else None
+    try:
+        d0 = d(top) if top is not None and source_v is None else None
+        if d0 is None or d0 < CLOSER_OFF:
+            return []
+        out = []
+        for r in rows or []:
+            i, c, sv = r
+            if sv is not None or c.get("url") == top.get("url"):
+                continue
+            d1, fp = d(c), float(c.get("fp") or 0.0)
+            if (d1 is None or d1 > CLOSER_ON or float(c.get("speed_conf") or 0.0) < CLOSER_CONF
+                    or float(c.get("core") or 0.0) < SAME_SOUND_CORE or fp < CLOSER_FP
+                    or fp < float(top.get("fp") or 0.0) - CLOSER_FP_DROP):
+                continue
+            out.append(r)
+        return sorted(out, key=lambda r: (-float(r[1].get("fp") or 0.0), r[0]))
+    except (TypeError, ValueError):
+        return []
+
+
 def _crown_by_figure(clean_all, top, source_v, shown_urls, pitched_of, null_of):
     """Move the crown to the gate-clean row with the highest figure.
 
@@ -9221,6 +9266,20 @@ def _phase2(ctx, on_cand=None):
                        tried=len(_fig_info.get("tried") or []))
             except Exception as _fex:
                 E.tlog("crown_by_figure", 0.0, error=type(_fex).__name__)
+            if CLOSER_SPEED and top is not None:
+                # CRATE_CLOSER_SPEED: an upload at the clip's own speed over one 1% to 2% off
+                for _r in _closer_speed(top, _source_v, [r for r in _clean_all if r[0] not in _rejects]):
+                    _why = _time_reversed_null(src.get("audio"), _r[1].get("url"), _r[1].get("core"),
+                                               floor=0.0, seek=_seek_of(_r[1]))
+                    E.tlog("closer_speed", 0.0, ok=not _why, frm=(top.get("title") or "")[:60],
+                           frm_v=top.get("vspeed"), frm_fp=round(float(top.get("fp") or 0.0), 4),
+                           to=(_r[1].get("title") or "")[:60], to_v=_r[1].get("vspeed"),
+                           to_fp=round(float(_r[1].get("fp") or 0.0), 4), url=(_r[1].get("url") or "")[:120])
+                    if not _why:
+                        top, _source_v = _r[1], _r[2]
+                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                            _fig_label(res, measured, _reup, top, _source_v) or ""))
+                        break
             _hunt_ev(key, "k", 2)                           # PROGRESS 2026-09-29
             # CORRECTIONS 2026-09-29 (X-TO-FIX). The owners confirmed the right upload for
             # this clip. It is NEVER crowned blind: it takes the crown only if it passed the
