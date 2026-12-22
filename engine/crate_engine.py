@@ -13327,14 +13327,26 @@ def pair_picks(cands, run, wave=()):
 
 def pair_trim(head, run, n):
     """CRATE_PAIR_PICKS: `head` without `n` rows that are not downloaded yet: from the end, the ones
-    that name none of the clip's songs first, and a CRATE_SONG_SLOTS row last of all (its slots sit
-    near the end of the head). PAIR_PICKS (9) and SONG_SLOTS_N (2) fit in the 14 together, so
-    neither ever takes the other's place; in a shorter head the picks win."""
+    that name none of the clip's songs first, then the others, then the rows CRATE_SONG_SLOTS may
+    give a slot to (they sit near the end of the head), the named producer's own upload last. PAIR_PICKS
+    (9) and SONG_SLOTS_N (2) fit in the 14 together, so in wave 1 neither takes the other's place."""
     todo = [c for c in reversed(head) if not c.get("_done")]
-    out = sorted(todo, key=lambda c: 2 if c.get("_slot") or c.get("_slot_own") else
+    out = sorted(todo, key=lambda c: 3 if c.get("_slot_own") else 2 if c.get("_slot") else
                  int(bool(run._pair_hits(c.get("title")))))[:n]
     drop = {id(c) for c in out}
     return [c for c in head if id(c) not in drop]
+
+
+def pair_trim_n(head, n):
+    """CRATE_PAIR_PICKS, second wave: how many of `head`'s rows pair_trim may drop, `n` at most. The
+    slots CRATE_SONG_SLOTS still has to fill keep their rows. `_slot` marks every row that could take
+    one, and on a song everybody uploads that is the whole head, so only the open ones count: a slot
+    a downloaded row already holds asks for nothing, the named producer's own upload always for one."""
+    todo = [c for c in head if not c.get("_done")]
+    want = sum(1 for c in todo if c.get("_slot"))
+    held = sum(1 for c in head if c.get("_done") and c.get("_slot"))
+    own = any(c.get("_slot") and c.get("_slot_own") for c in todo)
+    return max(0, min(n, len(todo) - min(want, max(int(own), SONG_SLOTS_N - held))))
 
 
 def _fp_segs(c, u):
@@ -18193,9 +18205,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     if _pair_app:
         _hd_app += _pair_app
         _seen_head.update(id(c) for c in _pair_app)
-        # never a CRATE_SONG_SLOTS row: when one is all that is left to download, it stays
-        head = pair_trim(head, _seek_run(), min(len(_pair_app), sum(
-            1 for c in head if not (c.get("_done") or c.get("_slot") or c.get("_slot_own")))))
+        head = pair_trim(head, _seek_run(), pair_trim_n(head, len(_pair_app)))
     head = head + _appended + _hd_app
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),

@@ -28,7 +28,38 @@ class Trim(unittest.TestCase):
         head = [row("My House a", 1), row("Night Drive b", 2), row("random", 3), row("my house", 4, _slot=True),
                 row("kryd presents", 5, _slot_own=True)]
         t = lambda n: [c["url"][-1] for c in E.pair_trim(head, self.run_, n)]
-        self.assertEqual([t(n) for n in range(6)], [list("12345"), list("1245"), list("145"), list("45"), ["4"], []])
+        self.assertEqual([t(n) for n in range(6)], [list("12345"), list("1245"), list("145"), list("45"), ["5"], []])
+
+    def test_a_song_everybody_uploads(self):
+        """30 uploads titled just the song's name, all of them slot rows, and 2, 5 or 9 rows naming both songs: the second
+        wave downloads nothing on top of the picks (af6d752f's case: a cap on every slot row downloaded 2, 5 and 9 more)"""
+        for both in (0, 2, 5, 9):
+            cands = [row("My House (slowed)", i, _slot=True) for i in range(30)]
+            pairs = [row("My House x Night Drive", 100 + i) for i in range(both)]
+            wave1 = cands[:14]
+            picks = E.pair_picks(cands + pairs, self.run_, wave1)
+            self.assertEqual(len(picks), both)
+            wave1 = picks + E.pair_trim(wave1, self.run_, len(picks))
+            for c in wave1:
+                c["_done"] = True
+            head = cands[:14]
+            app = [c for c in picks if id(c) not in {id(x) for x in head}]
+            head = E.pair_trim(head, self.run_, E.pair_trim_n(head, len(app)))
+            self.assertEqual(sum(1 for c in head if not c.get("_done")), 0, both)
+
+    def test_only_open_slots_are_kept(self):
+        n = lambda rows, k=9: E.pair_trim_n(rows, k)
+        S_, D = dict(_slot=True), dict(_slot=True, _done=True)
+        a = [row("My House", 1, **S_)]
+        self.assertEqual(n(a), 0)                                          # the only row left holds a slot: it stays
+        self.assertEqual(n(a + [row("My House", 2, **D)]), 0)              # one slot filled, one open
+        self.assertEqual(n(a + [row("My House", i, **D) for i in (2, 3)]), 1)           # both filled already
+        own = [row("My House", 1, _slot_own=True, **S_)]
+        self.assertEqual(n(own + [row("My House", i, **D) for i in (2, 3)]), 0)         # the producer's own upload stays
+        self.assertEqual(n(own + a + [row("My House", i, **D) for i in (2, 3)]), 1)
+        self.assertEqual(n([row("x", i) for i in range(5)], 3), 3)         # no slot rows: the number asked for
+        self.assertEqual(n([row("x", i) for i in range(5)]), 5)
+        self.assertEqual(n([]), 0)
 
     def test_without_slots_it_is_the_old_trim(self):
         rnd = random.Random(3)
