@@ -13064,12 +13064,14 @@ SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.58))
 # and "Veezha Veera (slowed + reverb)" (DhMa0thOj9C, 0.546 / 0.34, at 125 s; 1 of 6 used). With the
 # flag on, a row whose title names the song but whose head is weak gets a read while fewer than
 # SLIDE_MAX - SLIDE_RESERVE have started, SLIDE_WEAK_MAX of them at most. Weak reads are counted apart,
-# so every read today's rows get they still get, and the bar a read has to clear (seek_settle, the
-# reversed copy) does not move. Live 14 to 21 December: 46 of 65 such scans used 2 reads or fewer, a
-# read costs 0.12 CPU-s and 5.6 s off the wave, joined by slide_join as before. SoundCloud rows only: a
-# YouTube one can't be read past its head on the server (37 of 38 tries failed).
+# so every read today's rows get they still get. A weak read has to clear a higher bar than theirs,
+# SLIDE_WEAK_FP: 738 wrong-song pairs top out at 0.690, and the four reels it wins read 0.751 to 0.928.
+# seek_settle and the reversed copy apply as before. Live 14 to 21 December: 46 of 65 such scans used 2
+# reads or fewer, a read costs 0.12 CPU-s and 5.6 s off the wave, joined by slide_join as before.
+# SoundCloud rows only: a YouTube one can't be read past its head on the server (37 of 38 tries failed).
 SLIDE_WEAK = _speed_flag("CRATE_SLIDE_WEAK", False)
 SLIDE_WEAK_MAX = int(os.environ.get("CRATE_SLIDE_WEAK_MAX", 3))
+SLIDE_WEAK_FP = 0.73
 # SECT-1218 (2026-12-18): SCORED ON THE WRONG 20 s, round 2. Three holes let a row of a placed song
 # keep its head score although the clip sits later in it. Live 12-11..12-18 (2,094 seek_moff rows):
 # 295 SoundCloud section fetches failed and 238 rows were skipped as "short"; the recall lane never
@@ -14023,6 +14025,7 @@ class _SeekRun(object):
                 return None
             if weak:
                 self.slides_weak += 1
+                out["weak"] = True
             self.slides += 1
             # ASYNC (2026-12-10, test box): run on the run's own executor so the read never holds
             # the download batch (kyks: 5 reads took wave 1 from 11.6 s to 20.9 s). The ranking
@@ -14044,7 +14047,8 @@ class _SeekRun(object):
         hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
         t0 = time.time()
         _c0 = time.thread_time()
-        info = {"url": (c.get("url") or "")[:120], "slide": True, "why": "near" if b_hit else "title",
+        info = {"url": (c.get("url") or "")[:120], "slide": True,
+                "why": "near" if b_hit else "weak" if out.get("weak") else "title",
                 "head_core": round(hc, 4), "head_fp": round(hf, 4),
                 "head_speed": v.get("speed"), "s": sl.get("s")}
         if late is not None:
@@ -14162,7 +14166,8 @@ class _SeekRun(object):
             out["sec_fp"] = bf
             info.update(fp=round(bf, 4), core=round(bc, 4), cand_at=round(st + woff, 2),
                         speed=vv.get("speed"))
-            ok = bf >= SEEK_FP_OK and bc >= CORE_EDIT and bf >= hf + SEEK_FP_GAIN
+            ok = (bf >= (SLIDE_WEAK_FP if out.get("weak") else SEEK_FP_OK) and bc >= CORE_EDIT
+                  and bf >= hf + SEEK_FP_GAIN)
             if ok:
                 rf = self._reversed_fp(w, clip_audio, clip_ctx, tmp, idx)
                 info["rev_fp"] = None if rf is None else round(rf, 4)

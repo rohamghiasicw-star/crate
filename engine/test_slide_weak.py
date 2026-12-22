@@ -12,7 +12,9 @@ class Run(unittest.TestCase):
     def setUp(self):
         self.saved = {k: getattr(E, k) for k in ("SLIDE_WEAK", "SEEK_SLIDE", "SLIDE_WEAK_MAX", "SLIDE_MAX", "SLIDE_RESERVE")}
         E.SEEK_SLIDE, E.SLIDE_WEAK_MAX, E.SLIDE_MAX, E.SLIDE_RESERVE = True, 3, 6, 2
-        self.rd, E._SeekRun._slide_read = E._SeekRun._slide_read, lambda self, *a, **k: {"meas": "absent"}
+        self.outs = outs = []
+        self.rd = E._SeekRun._slide_read
+        E._SeekRun._slide_read = lambda self, *a, **k: outs.append(dict(a[-1])) or {"meas": "absent"}
 
     def tearDown(self):
         E._SeekRun._slide_read = self.rd
@@ -38,6 +40,13 @@ class Run(unittest.TestCase):
                 ("OKSII - Shurter", SC % 3, 0.532, 0.32), ("OKSII_-_Shurter_", SC % 4, 0.530, 0.32)]
         self.assertEqual(self.scan(rows, False), ([], 0))
         self.assertEqual(self.scan(rows, True), ([0, 1, 2], 3))
+
+    def test_only_a_weak_read_carries_the_higher_bar(self):
+        rows = [("OKSII - Shurter", SC % 1, 0.53, 0.32), ("OKSII - Shurter", SC % 2, 0.60, 0.1),
+                ("OKSII - Shurter", SC % 3, 0.53, E.SLIDE_CORE_LO)]
+        self.assertEqual(self.scan(rows, True)[0], [0, 1, 2])
+        self.assertEqual(sorted(bool(o.get("weak")) for o in self.outs), [False, False, True])
+        self.assertTrue(E.SLIDE_WEAK_FP > 0.69 > E.SEEK_FP_OK)      # wrong-song pairs top out at 0.690
 
     def test_who_never_gets_one(self):
         rows = [("Some other song", SC % 1, 0.53, 0.2), ("OKSII - Shurter", YT % 2, 0.53, 0.2),
