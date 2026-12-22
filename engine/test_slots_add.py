@@ -242,8 +242,8 @@ class Shared(unittest.TestCase):
         with open(E.__file__.replace(".pyc", ".py"), encoding="utf-8") as f:
             src = f.read()
         self.assertEqual(src.count("tempo_lane_plan(_hunt_rows,"), 1)
-        self.assertEqual(src.count('_hunt_rows = cands if _so_lane is None else [c for c in cands if not c.get("slot_lane")]'), 1)
-        self.assertEqual(src.count('crown_near([c for c in cands if not c.get("slot_lane")])'), 1)
+        self.assertEqual(src.count('_hunt_rows = [pair_own(c) for c in cands if not c.get("slot_lane")]'), 1)
+        self.assertEqual(src.count('crown_near([pair_own(c) for c in cands if not c.get("slot_lane")])'), 1)
 
 
 if __name__ == "__main__":
