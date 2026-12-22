@@ -36,8 +36,10 @@ def pool(rnd):
 class Hunt(T.Hunt):
     test_every_download_is_still_made = None            # onesong's own tests, run by their own file
 
-    def pair_hunt(self, rows, on, slots, pair, good, slow, slide, fast=False, max_dl=14, tally=None):
-        """-> (downloads [(file prefix, url)], pair fetches, slide reads, log, result)"""
+    def pair_hunt(self, rows, on, slots, pair, good, slow, slide, fast=False, max_dl=14, tally=None,
+                  keep=None, proven=0.0):
+        """-> (downloads [(file prefix, url)], pair fetches, slide reads, log, result). `keep`: CRATE_KEEP_PROVEN and
+        its head switch; `proven`: the share of uploads whose section read proves them (test_keep_proven.py)"""
         saved, got, log, whole, reads, tried = [], [], [], [], [], []
 
         def put(o, k, v):
@@ -63,8 +65,11 @@ class Hunt(T.Hunt):
             with open(path) as f:
                 x = zlib.crc32(f.read().encode()) % 1000 / 1000.0
             hit = x < good
-            return {"spectral": .5, "fp": .8 if hit else .4 + x / 5, "arr": .1, "core": 1.0 if hit else x / 2, "score": x,
-                    "same": hit, "speed": 1.0, "bass_delta": 0.0, "lag": 0.0, "speed_conf": .5, "clip_tilt": 0.0, "cand_tilt": 0.0}
+            # a cover at core 0.7 that only the fast lane finds: it may be the answer, so a "Me vs Me" is not used there
+            near = (keep is not None and x > .8
+                    and int("".join(ch for ch in os.path.basename(path) if ch.isdigit()) or 0) >= E.FAST_FILE_BASE)
+            return {"spectral": .5, "fp": .8 if hit else .55 if near else .4 + x / 5, "arr": .1,
+                    "core": 1.0 if hit else .7 if near else x / 2, "score": x, "same": hit, "speed": 1.0, "bass_delta": 0.0, "lag": 0.0, "speed_conf": .5, "clip_tilt": 0.0, "cand_tilt": 0.0}
 
         def pair_get(url, dst, *a, **k):
             whole.append(url)
@@ -79,8 +84,28 @@ class Hunt(T.Hunt):
             return {"adopt": True, "v": dict(j["v"], fp=.79, core=1.0, score=1.0, same=True), "path": "/x", "fp": .79, "core": 1.0,
                     "row": {"seek_at": 30.0, "seek_clip_at": None, "core_head": j["v"]["core"], "fp_head": j["v"]["fp"]}}
 
+        def proves(u, share=1.0):
+            return zlib.crc32((u or "").encode()[::-1]) % 1000 < 1000 * proven * share
+
+        def section(u, tmp, idx, v):                    # the window a section read hands over
+            w = os.path.join(tmp, "win%d.wav" % idx)
+            with open(w, "w") as f:
+                f.write("window of " + u)
+            fp = .70 + zlib.crc32(u.encode()) % 28 / 100.0
+            return {"meas": "section", "head_ok": False, "alt": None, "v": dict(v, fp=fp, core=1.0, score=1.0, same=True), "path": w,
+                    "fp": fp, "core": 1.0, "row": {"seek_at": 40.0, "seek_clip_at": None, "core_head": v["core"], "fp_head": v["fp"]}}
+
+        def rescore(run, c, v, got, clip, ctx, tmp, idx, bud=None, _f=E._SeekRun.rescore, **k):
+            if k.get("fast") and proves(c.get("url")):  # the fast lane's read of a "Me vs Me": proved, and put aside
+                s_ = section(c["url"], tmp, idx, v)
+                return dict(s_, entry="me", adopt=False, mix=True, **({"own_mix": True} if len(c["url"]) % 2 else {}),
+                            alt={n: s_[n] for n in ("v", "path", "row", "fp", "core")})
+            return _f(run, c, v, got, clip, ctx, tmp, idx, bud, **k)
+
         def slide_read(run, c, v, clip, ctx, tmp, idx, *a, **k):
             reads.append((idx >= 700000, c.get("url")))
+            if proves(c.get("url"), .3):
+                return dict(section(c.get("url"), tmp, idx, v), entry=E._title_key(T.SONG), adopt=True, mix=False, slide=True)
             return {"entry": E._title_key(T.SONG), "meas": "absent", "adopt": False, "mix": False, "head_ok": False, "alt": None,
                     "slide": True}
 
@@ -89,7 +114,14 @@ class Hunt(T.Hunt):
         put(E, "SONG_SLOTS", slots), put(E, "PAIR_READ", on), put(E, "PAIR_PICKS_ON", on), put(E, "W1_SRC_QUOTA", True)
         put(E, "SEEK_MOFF", True), put(E, "SEEK_SLIDE", True), put(E, "SLIDE_WEAK", slide)
         put(E, "SLIDE_MAX", 99), put(E, "SLIDE_WEAK_MAX", 99)       # first come first read: with room for all, all are read
-        put(E, "_run_search", search), put(E, "web_search_edits", lambda *a, **k: [])
+        if keep is not None:
+            put(E, "KEEP_PROVEN", keep), put(E, "KEEP_PROVEN_HEAD", keep), put(E, "SEEK_OWN_MIX", True)
+            put(E._SeekRun, "rescore", rescore), put(E._SeekRun, "_reversed_fp", lambda *a, **k: .5)
+            put(E._speed_master, "candidate_speed_lock", lambda *a, **k: None)
+        # popular rows only the web search finds take places in dl_main's head: the rows of wave 1 they push out are wiped
+        late = [dict(c, title="%s - %s (slowed)" % (T.ART, T.SONG), plays=10 ** 8, url="https://soundcloud.com/w/%d" % i, source="soundcloud",
+                     query="web") for i, c in enumerate(rows[:9])] if keep is not None else []
+        put(E, "_run_search", search), put(E, "web_search_edits", lambda *a, **k: late)
         if tally is None:
             put(E, "dl_clip", dl)
         else:                                       # the real dl_clip, so the scan's own ceiling is asked
@@ -109,7 +141,7 @@ class Hunt(T.Hunt):
         put(E, "_pair_get", pair_get), put(E._SeekRun, "_pair_read", pair_read), put(E._SeekRun, "_slide_read", slide_read)
         put(E, "tlog", lambda stage, secs, **kw: log.append((stage, kw)))
         put(socket.socket, "connect", no_net)
-        plan = {"entries": [], "cut": [], "mashup": True, "pair": pair,
+        plan = {"entries": [], "cut": [], "mashup": keep is None or len(rows) % 3 == 0, "pair": pair,
                 "slide": {"title": T.SONG, "tkey": E._title_key(T.SONG), "s": 1.0} if slide else None}
         tok = E.SCAN_TALLY.set(tally)
         try:

@@ -6403,6 +6403,21 @@ KEPT_SECTION_CORE = 0.999
 KEPT_SECTION_SPEED = 0.0145     # |log2 v|: within 1% of the clip's speed
 
 
+def _kept_pick(rows, gates):
+    """CRATE_KEEP_PROVEN: the first set-aside row (best reading first) that passes every gate.
+    `gates`: row -> (why or None, the clip's speed against a source or None). -> (row or None, speed, log)"""
+    log = []
+    for c in rows or []:
+        if (c.get("core") or 0) < E.CORE_EDIT or not c.get("editmatch"):
+            continue
+        why, sv = gates(c)
+        log.append([(c.get("title") or "")[:60], (c.get("url") or "")[:120], c.get("kept_why"),
+                    round(float(c.get("fp") or 0.0), 4), c.get("vspeed"), (why or "")[:100]])
+        if not why:
+            return c, sv, log
+    return None, None, log
+
+
 def _kept_section(c):
     """The section reading of `c` that seek_settle dropped, when it proves this clip at this speed
     (CRATE_KEPT_SECTION), else None."""
@@ -9641,6 +9656,40 @@ def _phase2(ctx, on_cand=None):
                            title=((top or {}).get("title") or "")[:60], rows=_fs_log)
                 except Exception as _fsex:
                     E.tlog("floor_sect", 0.0, url=key[:120], error=type(_fsex).__name__)
+            if top is None and edit.get("kept_proven"):
+                # CRATE_KEEP_PROVEN: nothing was crowned, so a row the hunt proved and then wiped meets
+                # every gate the walk has, the time-reversed null included. Never raises: no crown, as today.
+                try:
+                    def _kp_gates(c):
+                        _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
+                        _w = (_w or _crown_contradicts(c, _gate_label, mdir, measured=measured,
+                                                       tilt_readable=(_s is None), named=base_title)
+                              or _crown_other_song(c, base_title, _reup, res)
+                              or _rendition_original_why(c, res.get("rendition"))
+                              or _crown_fp_floor(c, _s)
+                              or ("the upload is gone" if _is_dead(c.get("url")) else None)
+                              or _time_reversed_null(src.get("audio"), c.get("url"), c.get("core"),
+                                                     floor=0.0, seek=_seek_of(c)))
+                        return _w, _s
+                    _kp_pick, _kp_sv, _kp_log = _kept_pick(edit["kept_proven"], _kp_gates)
+                    if _kp_pick is not None:
+                        top, _source_v = _kp_pick, _kp_sv
+                        for _k, _r in enumerate(candidates):     # its row on the page says what crowned it
+                            if _r.get("url") == top.get("url"):
+                                candidates[_k] = _cand_row(top)
+                        for _i in [i for i, (_w, _c) in _rejects.items() if _c.get("url") == top.get("url")]:
+                            _rejects.pop(_i)
+                        verified[:] = [top if c.get("url") == top.get("url") else c for c in verified]
+                        if not any(c is top for c in verified):
+                            verified.append(top)
+                        for _k in ("unsure", "weak_exact", "crown_rejected"):
+                            res.pop(_k, None)
+                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                            _fig_label(res, measured, _reup, top, _source_v) or ""))
+                    E.tlog("kept_crown", 0.0, url=key[:120], crowned=(top or {}).get("url"),
+                           title=((top or {}).get("title") or "")[:60], rows=_kp_log)
+                except Exception as _kpex:
+                    E.tlog("kept_crown", 0.0, url=key[:120], error=type(_kpex).__name__)
             if top is None:
                 # every row above the bar was refused - report the FIRST refusal, which is
                 # the one about the strongest candidate and the one worth showing.

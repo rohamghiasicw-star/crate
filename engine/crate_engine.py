@@ -11049,7 +11049,7 @@ class _RecallLane(object):
                     pass
 
     @staticmethod
-    def _yield_cpu(inf):
+    def _yield_cpu(inf, idle=False):
         """LOWEST CPU PRIORITY FOR THIS JOB (Linux, where nice is per thread and every child
         process inherits it: yt-dlp, ffmpeg, fpcalc). Wave 1 keeps 4 vCPUs busy on its own; run
         beside it at the same priority, three lane jobs took kyks' wave 1 from 12.4 s to 19.0 s
@@ -11058,6 +11058,13 @@ class _RecallLane(object):
         nice value back needs privilege, so the lane's own threads are the only ones touched."""
         if not sys.platform.startswith("linux") or RECALL_NICE <= 0:
             return
+        if idle and PAIR_IDLE:               # CRATE_PAIR_PICKS, CRATE_PAIR_READ: behind the other lanes too
+            try:
+                os.sched_setscheduler(threading.get_native_id(), os.SCHED_IDLE, os.sched_param(0))
+                inf["nice"] = "idle"
+                return
+            except Exception:
+                pass                        # the lanes' own priority, then
         if LANE_NICE_CHILD:                  # CRATE_LANE_NICE_CHILD: children only, the thread stays
             _LANE_TL.nice = RECALL_NICE
             inf["nice"] = "child+%d" % RECALL_NICE
@@ -11077,8 +11084,8 @@ class _RecallLane(object):
         # (BUDGET_CAPS, no ceiling on these kinds: the lanes have three rows each at most), nor a warm
         # yt-dlp worker
         _LANE_TL.dl_kind = {"so": "slot_download", "pk": "pick_download"}.get(self.prefix)
-        if self.prefix not in ("hd", "so", "pk"):     # CRATE_HEARD_LINE's late rows and those two keep full priority
-            self._yield_cpu(inf)
+        if self.prefix not in ("hd", "so"):     # CRATE_HEARD_LINE's late rows and CRATE_SONG_SLOTS keep full priority
+            self._yield_cpu(inf, idle=self.prefix == "pk")
         _row = None
         try:
             _row = self._one(snap, i, inf, t0)
@@ -13140,6 +13147,15 @@ SLIDE_TITLE_FP = float(os.environ.get("CRATE_SLIDE_TITLE_FP", 0.58))
 SLIDE_WEAK = _speed_flag("CRATE_SLIDE_WEAK", False)
 SLIDE_WEAK_MAX = int(os.environ.get("CRATE_SLIDE_WEAK_MAX", 3))
 SLIDE_WEAK_FP = 0.73
+# CRATE_SLIDE_FAST (mashup-1222, Tuesday 22 December 2026), default OFF. THE READ NEVER GOT ITS AUDIO.
+# On the test box 9 of 16 CRATE_SLIDE_WEAK reads ended without a file, most of them inside ffmpeg at the
+# 16 s limit: _sc_hls_to_wav decodes 44.1 kHz stereo and goes through an AAC re-encode on the way, two
+# passes over up to 208 s of audio. With the flag on a weak read decodes the same rendition once, from
+# where the read starts, straight to the mono 22 kHz everything after it works in (_sc_hls_section).
+# A fetch that fails goes on to today's with the seconds left; a preview is not read. The other whole-
+# upload reads (near, title, late) are today's answers, so they only get it with CRATE_SLIDE_FAST_ALL.
+SLIDE_FAST = _speed_flag("CRATE_SLIDE_FAST", False)
+SLIDE_FAST_ALL = _speed_flag("CRATE_SLIDE_FAST_ALL", False)
 _CROWN_SPEED_WORD = re.compile(r"\b(slowed|slow ?(and|\+|&) ?reverb|sped ?up|speed ?up|nightcore|daycore|"
                                r"fast(er)?|quick|chopped|screwed|pitch(ed)?|tekk)\b", re.I)
 
@@ -13268,6 +13284,10 @@ PAIR_PICKS_ON = _speed_flag("CRATE_PAIR_PICKS", False)
 # The winning rows sat first or second of these in both test box rounds; one place for a search that
 # answers in another order.
 PAIR_PICKS = int(os.environ.get("CRATE_PAIR_PICKS_N", 3))
+# The picks and CRATE_PAIR_READ's threads run at SCHED_IDLE (Linux): they get the CPU that wave 1 AND the hunt's
+# niced lanes leave. CRATE_SONG_SLOTS' rows ran beside the recall lane at full priority and it landed 43 of
+# 116 downloads, against 62 of 112 without them (test box, 2026-12-22). A download must land, not only start.
+PAIR_IDLE = _speed_flag("CRATE_PAIR_IDLE", True)
 
 
 def _late_url_ok(c):
@@ -13913,7 +13933,7 @@ class _SeekRun(object):
     def _pair_fetch(self, u, dur, tmp, idx, bud):
         dst, got, info = os.path.join(tmp, "pr%d.wav" % idx), None, {}
         t0 = time.time()
-        _RecallLane._yield_cpu({})
+        _RecallLane._yield_cpu({}, idle=True)
         try:
             if not self.closed and not (bud is not None and bud.dead):
                 span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
@@ -13978,7 +13998,7 @@ class _SeekRun(object):
         if not j["fut"].set_running_or_notify_cancel():
             return
         out = None
-        _RecallLane._yield_cpu({})
+        _RecallLane._yield_cpu({}, idle=True)
         try:
             out = self._pair_read(j)
         except Exception as ex:
@@ -14756,7 +14776,9 @@ class _SeekRun(object):
                 _to = SLIDE_FETCH_TIMEOUT if late is None else \
                     SECT_LATE_TIMEOUT - (time.time() - _tf)
                 if _to >= 3.0:
-                    got = _slide_fetch(c["url"], sec, st, span, _to, bud, info)
+                    got = _slide_fetch(c["url"], sec, st, span, _to, bud, info,
+                                       **({"fast": "weak" if out.get("weak") else "all"} if SLIDE_FAST_ALL
+                                          or (SLIDE_FAST and out.get("weak")) else {}))
             info["fetch"] = round(time.time() - _tf, 3)
             if not got or (bud is not None and bud.dead) or self.closed:
                 info["skip"] = "fetch"
@@ -14958,12 +14980,13 @@ def _pair_get(url, dst, span, timeout, abort, info):
     return _slide_fetch(url, dst, 0.0, span, left, abort, info) if left >= 3 else None
 
 
-def _slide_fetch(url, dst, st, span, timeout, abort, info):
+def _slide_fetch(url, dst, st, span, timeout, abort, info, fast=None):
     """CRATE_SEEK_SLIDE's fetch. A SoundCloud upload with no progressive mp3 (~96% of them since
     2026-12, see SC_HLS_DIRECT) goes through its HLS rendition directly: the segments up to
     st + span, fetched in parallel, cut at st. On the test box the yt-dlp section fallback for
     those rows ran past 10 s on every phonkspeciallist STRUCT upload (2026-12-09), so the read
-    never happened. Anything else, or any failure here, is dl_section as before."""
+    never happened. Anything else, or any failure here, is dl_section as before.
+    `fast` (CRATE_SLIDE_FAST, CRATE_SLIDE_FAST_ALL): one mono decode first, then all of that."""
     if SC_HLS_DIRECT and "soundcloud.com" in (url or ""):
         t0 = time.time()
         full = dst + ".full.wav"
@@ -14975,6 +14998,19 @@ def _slide_fetch(url, dst, st, span, timeout, abort, info):
                 secs = st + span if not dur else min(st + span, dur - 0.5)
                 if secs - st < 12:
                     return None
+                if fast:
+                    try:
+                        _sc_hls_section(e, dst, st, secs - st, timeout, t0, mono=True, rate=_verify.SR)
+                        if (duration_of(dst) or 0) < 0.85 * (secs - st):
+                            raise _SectionPastEnd("preview")
+                        info["via"] = "hls_fast"
+                        return dst
+                    except _SectionPastEnd:
+                        if fast == "weak":
+                            info["hls_err"] = "preview"
+                            return None         # only 30 s of it stream: there is no whole upload
+                    except Exception as ex:
+                        info["fast_err"] = "%s %s" % (type(ex).__name__, str(ex)[-120:])
                 _sc_hls_to_wav(e, full, secs, timeout, t0)
                 if abort is not None and abort.dead:
                     return None
@@ -15156,6 +15192,124 @@ def seek_settle(rows, where=""):
              sections=sum(1 for g in groups.values() for c in g
                           if c["_seek"].get("state") == "section"))
     return changed
+
+
+# CRATE_KEEP_PROVEN (mashup-1222, Tuesday 22 December 2026), default OFF. THE RIGHT UPLOAD WAS FOUND, READ
+# AND PROVED, THEN WIPED. Two ways a hunt throws a proven row away:
+#   - THE STRIP. A row wave 1 scored that isn't in dl_main's head loses its scores. On Thunder
+#     (DgzZKQmIsbq) "thunder by imagine dragons slowed & revrb" read fp 0.728 / core 1.000 at the clip's
+#     own speed, and lost its place to a 208,728-play Sinatra upload that matches nothing. No answer.
+#   - THE FAST LANE'S END. Its rows are dropped when none ends the scan. On ZSGVY1C3K wave 1 downloads
+#     "SlimeGetEm & Jaeychino - Me vs Me" again, its second section read is refused ("cap") and the first
+#     one, fp 0.931 / core 1.000 against 0.657 reversed, is gone.
+# With the flag on a copy of such a row is set aside. The hunt never sees it: every wave, lane, limit and
+# rank decision is made without it, and no download gives way to it. After the ranking pass it is scored on
+# the reading that proved it and handed over beside the shelf (result["kept_proven"]). The server puts it
+# through every crown gate, and only when the scan would end with no exact answer. The reading keeps
+# seek_settle's rules against the hunt's rows (_kept_use) and has to clear KEEP_PROVEN_FP, above the 0.690
+# that 738 wrong-song pairs reach (a CRATE_SLIDE_WEAK read SLIDE_WEAK_FP), and the reversed copy by
+# SEEK_REV_GAP, which every section reading did before it was stored.
+# CRATE_KEEP_PROVEN_HEAD: the same for a stripped row that its FIRST 20 s proved. The reversed copy is read here.
+KEEP_PROVEN = _speed_flag("CRATE_KEEP_PROVEN", False)
+KEEP_PROVEN_HEAD = _speed_flag("CRATE_KEEP_PROVEN_HEAD", False)
+KEEP_PROVEN_FP = 0.70
+KEEP_PROVEN_MAX = 3
+
+
+def _kept_sec(c):
+    """The section reading of `c`'s own that proves it is the clip's audio, or None."""
+    sk = c.get("_seek") or {}
+    sec = sk.get("sec")
+    v = sec.get("v") if isinstance(sec, dict) and sk.get("meas") == "section" else None
+    if (not isinstance(v, dict) or not sec.get("path") or float(v.get("core") or 0) < CORE_EDIT
+            or float(v.get("fp") or 0) < (SLIDE_WEAK_FP if sk.get("weak") else KEEP_PROVEN_FP)):
+        return None
+    return sec
+
+
+def _kept_head(c):
+    """`c` is scored on its first 20 s and they match (the reversed copy is still to be read)."""
+    return bool(KEEP_PROVEN_HEAD and c.get("path") and c.get("seek_at") is None and c.get("seek_clip_at") is None
+                and float(c.get("core") or 0) >= CORE_EDIT and float(c.get("fp") or 0) >= KEEP_PROVEN_FP)
+
+
+def _kept_wants(c):
+    """A row the strip is about to wipe is worth a copy: proven, or its whole-upload read still runs."""
+    return bool(KEEP_PROVEN and (c.get("_slide_fut") is not None or _kept_sec(c) or _kept_head(c)))
+
+
+def _kept_use(c, rows, run):
+    """Would seek_settle score `c` on its section with `c` among `rows`? Its three rules, read only."""
+    sk = c["_seek"]
+    moot = _weak_moot(list(rows) + [c])
+
+    def mixed(x):
+        return moot if SEEK_OWN_MIX and x.get("own_mix") else bool(x.get("mix"))
+    grp = [r["_seek"] for r in rows if (r.get("_seek") or {}).get("entry") == sk["entry"]]
+    if any(x["meas"] == "unmeasured" and x.get("head_ok") for x in grp):
+        return False
+    fp = float(sk["sec"]["fp"])
+    if mixed(sk):
+        plain = [float((x["sec"] if x.get("sec") else x["head"]["v"]).get("fp") or 0.0) for x in grp if not mixed(x)]
+        return bool(run is not None and run.mashup and fp > max(plain or [0.0]) + SEEK_PLAIN_NOISE)
+    hok = [float(x["head"]["v"].get("fp") or 0.0) for x in grp if x.get("slide") and x.get("meas") == "head"]
+    return not (sk.get("slide") and hok and fp <= max(hok) + SEEK_PLAIN_NOISE)
+
+
+def _kept_from_fast(rows):
+    """The fast lane's rows are about to go with their folder: copies of the ones a section proved, with that
+    window's audio in memory (kept_proven writes it out again)."""
+    out = []
+    for c in rows:
+        sec = _kept_sec(c)
+        if sec is None:
+            continue
+        with open(sec["path"], "rb") as f:
+            out.append(dict(c, _kept_wav=f.read(), _kept_from="fast"))
+    return out
+
+
+def kept_proven(kept, rows, run, clip_audio, clip_ctx, tmp, hb=None, wait=0.0):
+    """The ranking pass is over: the set-aside rows that their own reading proves, scored on it, best first,
+    one an upload and KEEP_PROVEN_MAX at most. `rows`, the hunt's, are read only. `wait`: seconds a read still
+    running may take."""
+    moot, late = _weak_moot(rows), []
+    for c in kept:
+        if c.get("_slide_fut") is not None:
+            if moot and getattr(c["_slide_fut"], "_weak", False):
+                c.pop("_slide_fut")
+            else:
+                late.append(c)
+    if late and run is not None:
+        was = run.slide_waited, run.slide_late
+        run.slide_join(late, hb, wait=wait)
+        run.slide_waited, run.slide_late = was
+    out, seen = [], set()
+    for i, c in enumerate(kept):
+        sec = _kept_sec(c)
+        if sec is not None:
+            if ((c["_seek"].get("weak") and moot) or not _kept_use(c, rows, run)):
+                continue
+            path = sec["path"]
+            if c.get("_kept_wav"):
+                path = os.path.join(tmp, "kept%d.wav" % i)
+                with open(path, "wb") as f:
+                    f.write(c.pop("_kept_wav"))
+            _seek_apply(c, sec["v"], path)
+            c.update(sec["row"])
+            c["_seek"] = dict(c["_seek"], state="section")
+            c["kept_why"] = "section"
+        elif _kept_head(c) and run is not None:
+            rf = run._reversed_fp(c["path"], clip_audio, clip_ctx, tmp, 810000 + i)
+            if rf is None or float(c["fp"]) - rf < SEEK_REV_GAP:
+                continue
+            c["kept_why"] = "head"
+        else:
+            continue
+        out.append(c)
+    out.sort(key=lambda c: -float(c.get("fp") or 0.0))
+    out = [c for c in out if not (c.get("url") in seen or seen.add(c.get("url")))]
+    return out[:KEEP_PROVEN_MAX]
 
 
 def _log_spec(x, nbins=512, fmin=60.0, fmax=8000.0):
@@ -17189,6 +17343,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # FAST_EXIT_TEMPO). Carried into the broad pool with their scores and files, so the
     # evidence is not paid for twice and the family wave can read the family off them.
     _fast_carry, _fast_tmp = [], None
+    _kp = []                        # CRATE_KEEP_PROVEN: rows set aside, unseen until the ranking pass is over
     # SPEEDMAX (FAST_SC_FIRST): the SoundCloud-first searches start with the fast path's
     # own search and are read after it, bounded by FAST_SC_WAIT. Only on a scan that has
     # a fast path already (change 2): hints, a pair, comment rows or pending handle rows.
@@ -17361,6 +17516,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                             "tmp": ftmp, "fast_path": True,
                             "ref_paths": _refs}
                 if _fast_tmp is None:
+                    if KEEP_PROVEN:
+                        try:
+                            _kp += _kept_from_fast(hc)
+                        except Exception as e:
+                            tlog("kept_proven", 0.0, where="fast", error=type(e).__name__)
                     _cleanup_dir(ftmp)
 
     # SC/YT search + open-web search run concurrently. The web (DuckDuckGo - Google
@@ -18302,6 +18462,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     stripped = 0
     for c in ([] if _hb_main_off else _wave1_done):
         if id(c) not in head_ids:
+            if _kept_wants(c):
+                _kp.append(dict(c, _kept_from="strip"))
             for k in ("_spec", "path", "spectral", "fp", "arr", "core", "vscore",
                       "score", "same", "vspeed", "bass_delta", "lag", "clip_tilt",
                       "cand_tilt", "clip_reverb", "cand_reverb", "reverb_delta",
@@ -19559,6 +19721,30 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                  and not EDIT_WORDS.search(c["title"])
                  and not OTHER_RENDITION.search(c["title"])
                  and c.get("core", 0) >= CORE_KEEP][:5]
+    if _kp:
+        try:                            # NEVER FATAL: without it the result is what it is with the flag off
+            _kp_t, _kp_n, _kp_run = time.time(), len(_kp), _seek_run()
+            for c in _kp:
+                _term_hits([c])
+                c["_ah"] = _artist_hit(c)
+            _kp_w = 0.0 if recall_settled(cands) else max(0.0, SLIDE_JOIN_WAIT
+                                                          - float((_kp_run and _kp_run.slide_waited) or 0.0))
+            _kp_m = _lane_most()
+            _kp = kept_proven(_kp, cands, _kp_run, clip_audio, clip_ctx, tmp, _hb,
+                              _kp_w if _kp_m is None else min(_kp_w, _kp_m))
+            for c in _kp:               # the ranking pass's own figures; nothing it decided is read again
+                c["not_other"] = not OTHER_RENDITION.search(_ascii_fold(c["title"]))
+                c["strong_core"], c["editmatch"] = _editmatch_calc(c.get("core", 0), c["not_other"], c["_ah"])
+                c["vspeed_locked"] = _speed_master.candidate_speed_lock(clip_audio, c["path"])
+                c["final"] = round(0.85 * c.get("core", 0)
+                                   + 0.15 * (0.5 * speed_fit(c) + 0.5 * bass_fit(c)), 4)
+            result["kept_proven"] = [c for c in _kp if c["editmatch"]]
+            tlog("kept_proven", time.time() - _kp_t, n=_kp_n,
+                 rows=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], c["_kept_from"], c["kept_why"],
+                        c.get("fp"), c.get("core"), c.get("vspeed"), c["editmatch"]] for c in _kp])
+        except Exception as e:
+            result.pop("kept_proven", None)
+            tlog("kept_proven", 0.0, error=type(e).__name__)
     result.update(ranked=ranked, decisive=decisive, clip_ok=clip_spec is not None,
                   bass_boosted=bool(bassy), clip_tilt=round(clip_tilt, 1),
                   target_tilt=round(target_tilt, 1), tmp=tmp,
