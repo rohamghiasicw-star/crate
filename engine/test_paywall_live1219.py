@@ -121,7 +121,7 @@ async def main():
             await ctx.route("**/*", outside)
             flags = {"tryit": True}
             if free is not None: flags["free_scans"] = free   # FREE SCANS 1219: the server's number (no answer: the page's default, 3)
-            await ctx.route("**/onb/flags", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(flags)))
+            await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(flags)))
             pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.errs = errs
             await pg.goto(origin + "/?engine=" + origin, wait_until="load")
             if wait: await pg.wait_for_timeout(wait)

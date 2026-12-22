@@ -69,7 +69,7 @@ async def main():
                 if route.request.url.startswith(origin): return await route.continue_()
                 return await route.fulfill(status=404, body="")
             await ctx.route("**/*", outside)
-            await ctx.route("**/onb/flags", lambda route: route.fulfill(status=200, content_type="application/json", body='{"tryit":true}'))
+            await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body='{"tryit":true}'))
             pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.errs = errs
             await pg.goto(origin + "/?engine=" + origin, wait_until="load")
             if wait: await pg.wait_for_timeout(wait)

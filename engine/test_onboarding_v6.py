@@ -71,7 +71,7 @@ async def main():
                 if flags_ms: await asyncio.sleep(flags_ms / 1000.0)
                 if owner: return await route.fulfill(status=200, content_type="application/json", body='{"tryit":true}')
                 return await route.fulfill(status=404, body="")
-            await ctx.route("**/onb/flags", flags)
+            await ctx.route("**/onb/flags*", flags)
             pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.errs = errs
             sep = "&" if "?" in path else "?"
             await pg.goto(origin + path + sep + "engine=" + origin, wait_until="load")
@@ -377,7 +377,7 @@ async def main():
             ctx, pg = await fresh(pre="try{localStorage.setItem('addify-onboarded','1');}catch(e){}")
             await ctx.route("**/search?*", owner_search)
             async def flags_dead(route): await route.abort()
-            await ctx.unroute("**/onb/flags"); await ctx.route("**/onb/flags", flags_dead)
+            await ctx.unroute("**/onb/flags*"); await ctx.route("**/onb/flags*", flags_dead)
             await pg.evaluate("()=>run('ao-abcd1234')"); await pg.wait_for_timeout(1200)
             s = await st(pg)
             err = await pg.evaluate("()=>{var e=document.getElementById('err'); return e&&!e.hidden?e.textContent:'';}")

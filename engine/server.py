@@ -14625,7 +14625,21 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/onb/flags":
             # ONBOARDING 1214: which onboarding this phone gets (onbflags.py). Off by default; CRATE_ONB_TRYIT=owners
             # gives the new flow only to a phone holding an owner cookie. Read-only, nothing kept.
-            return self._send(200, ONBF.flags(OWN.who(self)))
+            return self._send(200, ONBF.flags(OWN.who(self), ex="1" in parse_qs(u.query).get("ex", [])))
+        if u.path.startswith("/onb/ex/"):
+            # ONBOARDING EXAMPLES 1222: the short clips behind slide 1's three reels (onbflags.clip). Byte ranges, because
+            # an iPhone's player asks for bytes=0-1 first and won't play a video that answers without them.
+            _cc, _ch, _cb = ONBF.clip(u.path, self.headers.get("Range"))
+            try:
+                self.send_response(_cc)
+                for _k, _v in _ch:
+                    self.send_header(_k, _v)
+                self.send_header("Content-Length", str(len(_cb)))
+                self.end_headers()
+                self.wfile.write(_cb)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                    # the player closes early between ranges
+            return
         if u.path == "/cfg/meta":
             # META KEYS 1214: the Meta App ID + Client Token the 1.1 apps start the Meta SDK with (metacfg.py). {} until
             # CRATE_META_APP_ID and CRATE_META_CLIENT_TOKEN are set, and with {} the apps never start the SDK. Read-only.

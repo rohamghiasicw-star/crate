@@ -8,6 +8,8 @@ CODE = "addify-owner-" + "T" * 43           # a test code, never a real one
 OTHER = "addify-owner-" + "U" * 43
 
 
+HAVE_EX = os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex", "examples.json"))
+
 class H:                                    # the bit of a request handler owners.who reads
     def __init__(self, cookie): self.headers = {"Cookie": cookie} if cookie else {}
 
@@ -52,6 +54,29 @@ class OnbFlags(unittest.TestCase):
         # ONBOARDING PAYWALL OFF 1222: on unless CRATE_ONB_PAYWALL is 0 or off
         for v, want in ((None, True), ("1", True), ("", True), ("0", False), (" off ", False), ("OFF", False)):
             F.reload({} if v is None else {"CRATE_ONB_PAYWALL": v}); self.assertIs(F.flags(None)["onb_pw"], want, v)
+
+    @unittest.skipUnless(HAVE_EX, "onb_ex/ is not on this machine (never committed)")
+    def test_examples_switch(self):
+        # ONBOARDING EXAMPLES 1222: off by default; owners only; everyone; and only for a phone that asks (?ex=1)
+        F.reload({"CRATE_ONB_TRYIT": "all"}); self.assertNotIn("examples", F.flags("roham"))
+        F.reload({"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "owners"})
+        self.assertNotIn("examples", F.flags(None)); self.assertEqual(len(F.flags("roham")["examples"]), 3)
+        F.reload({"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "1"})
+        self.assertEqual(len(F.flags(None)["examples"]), 3); self.assertNotIn("examples", F.flags(None, ex=False))
+        for r in F.flags(None)["examples"]:
+            self.assertEqual(F.clip(r["clip"])[0], 200, r["clip"])     # every reel has its clip in onb_ex/
+
+    @unittest.skipUnless(HAVE_EX, "onb_ex/ is not on this machine (never committed)")
+    def test_clip_ranges(self):
+        # an iPhone's player asks for bytes=0-1 first; the parts must join to the whole file
+        F.reload({"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "1"}); p = F.flags(None)["examples"][0]["clip"]
+        full = F.clip(p)[2]; n = len(full)
+        c, h, b = F.clip(p, "bytes=0-1"); self.assertEqual((c, len(b), dict(h)["Content-Range"]), (206, 2, "bytes 0-1/%d" % n))
+        self.assertEqual(F.clip(p, "bytes=0-999")[2] + F.clip(p, "bytes=1000-")[2], full)
+        self.assertEqual(F.clip(p, "bytes=-7")[2], full[-7:]); self.assertEqual(F.clip(p, "bytes=%d-" % n)[0], 416)
+        for bad in ("/onb/ex/../server.mp4", "/onb/ex/zzzzzz.mp4", "/onb/ex/", "/onb/ex/%s.py" % p[8:19]):
+            self.assertEqual(F.clip(bad)[0], 404, bad)
+        F.reload({}); self.assertEqual(F.clip(p)[0], 404)              # switch off, no clips
 
     def test_no_owner_keys_on_the_box(self):
         O.reload({})

@@ -21,23 +21,77 @@ it for the next launch, and every count it shows or gates on follows it: the fre
 ONBOARDING PAYWALL OFF 1222 (Roham, Tue 22 Dec 2026: "they need to use the app before they buy"). CRATE_ONB_PAYWALL
 rides on the same answer as `onb_pw`: unset or anything else = the paywall step shows in onboarding as before, "0" /
 "off" = it never does, and "Try it on a reel" goes straight to the Instagram / TikTok slide.
+
+ONBOARDING EXAMPLES 1222. CRATE_ONB_EXAMPLES: unset / "0" nobody, "owners" only an owner's phone, "1" / "all" everyone.
+When on, the answer to a phone that asks for them (?ex=1: its onboarding is not done, or an owner replays it) carries
+`examples` (examples.json: three reels Shazam misses, with the answers Addify gave them) and slide 1 shows them to tap.
+A tap plays the reel's short clip (GET /onb/ex/<reel code>.mp4 with byte ranges, which an iPhone's video player needs)
+and the person does the three share taps on it. examples.json and the clips live in CRATE_ONB_EX_DIR (default onb_ex/
+next to this file) and are never committed: they are other people's reels and the repo is public. New reels = new files
+in that folder and a restart, no page rebuild and no deploy.
 """
+import json
 import os
+import re
 
 MODE = "0"
 FREE_DEFAULT = 3
 FREE = FREE_DEFAULT
 ONB_PW = True
+EX_MODE = "0"
+EX = None
+EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
+_EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
     FREE = free_from(env.get("CRATE_FREE_SCANS"))
     ONB_PW = (env.get("CRATE_ONB_PAYWALL") or "1").strip().lower() not in ("0", "off")
+    x = (env.get("CRATE_ONB_EXAMPLES") or "0").strip().lower()
+    EX_MODE = x if x in ("owners", "1", "all") else "0"
+    EX_DIR = (env.get("CRATE_ONB_EX_DIR") or "").strip() or _EX_HERE
+    EX = examples_from() if EX_MODE != "0" else None
     return MODE
+
+
+def examples_from(path=None):
+    """The three example reels, or None when the file is missing or not three whole rows (slide 1 stays as it is)."""
+    try:
+        with open(path or os.path.join(EX_DIR, "examples.json"), encoding="utf-8") as f:
+            rows = json.load(f)
+        ok = isinstance(rows, list) and len(rows) == 3 and all(r["img"] and r["who"] and r["res"]["url"] and r["res"]["base_song"] for r in rows)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return rows if ok else None
+
+
+def clip(path, rng=None):
+    """GET /onb/ex/<reel code>.mp4: (status, headers, body). 404 while the switch is off or the clip isn't one of ours;
+    `rng` is the Range header (206 with that part, 416 when it is past the end)."""
+    m = re.fullmatch(r"/onb/ex/([A-Za-z0-9_-]{5,20})\.mp4", path or "")
+    if not (EX and m and any(r.get("clip") == path for r in EX)):
+        return 404, [], b""
+    try:
+        with open(os.path.join(EX_DIR, m.group(1) + ".mp4"), "rb") as f:
+            b = f.read()
+    except OSError:
+        return 404, [], b""
+    head = [("Content-Type", "video/mp4"), ("Accept-Ranges", "bytes"), ("Cache-Control", "public, max-age=86400")]
+    r = re.fullmatch(r"bytes=(\d*)-(\d*)", (rng or "").strip())
+    if not r or r.group(1) == r.group(2) == "":
+        return 200, head, b
+    n = len(b)
+    if r.group(1) == "":
+        lo, hi = max(0, n - int(r.group(2))), n - 1
+    else:
+        lo, hi = int(r.group(1)), min(n - 1, int(r.group(2)) if r.group(2) else n - 1)
+    if lo > hi or lo >= n:
+        return 416, [("Content-Range", "bytes */%d" % n)], b""
+    return 206, head + [("Content-Range", "bytes %d-%d/%d" % (lo, hi, n))], b[lo:hi + 1]
 
 
 def free_from(raw):
@@ -53,10 +107,13 @@ def free_scans():
     return FREE
 
 
-def flags(owner):
-    """The /onb/flags answer for a request from `owner` (owners.who: a name or None)."""
+def flags(owner, ex=True):
+    """The /onb/flags answer for a request from `owner` (owners.who: a name or None). `ex`: this phone asked for the examples."""
     on = MODE in ("1", "all") or (MODE == "owners" and bool(owner))
-    return {"tryit": bool(on), "free_scans": FREE, "onb_pw": ONB_PW}
+    out = {"tryit": bool(on), "free_scans": FREE, "onb_pw": ONB_PW}
+    if ex and EX and on and (EX_MODE in ("1", "all") or bool(owner)):
+        out["examples"] = EX
+    return out
 
 
 reload()

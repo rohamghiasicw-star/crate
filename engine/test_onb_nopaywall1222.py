@@ -17,7 +17,7 @@ async def main():
                 if route.request.url.startswith(origin): return await route.continue_()
                 return await route.fulfill(status=404, body="")
             await ctx.route("**/*", outside)
-            await ctx.route("**/onb/flags", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(flags)))
+            await ctx.route("**/onb/flags*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(flags)))
             pg = await ctx.new_page(); pg.errs = []; pg.on("pageerror", lambda e: pg.errs.append(str(e)[:200]))
             await pg.goto(origin + "/?engine=" + origin, wait_until="load"); await pg.wait_for_timeout(1800)
             return ctx, pg

@@ -116,7 +116,7 @@ async def main():
                 if route.request.resource_type in ("document", "sub_frame"): return await route.fulfill(status=200, content_type="text/html", body="<!doctype html><body>stub</body>")
                 return await route.fulfill(status=404, body="")
             await ctx.route("**/*", outside)
-            await ctx.route("**/onb/flags", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"tryit": True, "free_scans": free})))
+            await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"tryit": True, "free_scans": free})))
             async def share(route):
                 ctx.posts.append(route.request.post_data or "")
                 await route.fulfill(status=200, content_type="application/json", body='{"ok":true,"url":"https://addify.app/s/locktest"}')

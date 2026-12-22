@@ -1230,6 +1230,11 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .vfeed.demoend{flex-direction:column;align-items:stretch;text-align:center;gap:10px;padding:14px}
 .vfeed.demoend .vq{color:var(--text)}
 .vfeed.demoend .cta{width:100%}
+.vfeed.demoend.exend{position:fixed;left:18px;right:18px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);max-width:444px;margin:0 auto;z-index:30;
+  background:var(--raise);box-shadow:0 14px 34px rgba(0,0,0,.55);gap:8px;padding:10px}
+.vfeed.demoend.exend .vq{font-size:12px;line-height:16px;letter-spacing:-.01em}
+#result:has(.exend){padding-bottom:120px}
+.screen:has(.exend),#result:has(.exend),#result:has(.exend) .card{animation:none;transform:none}
 .obpin .obcta{margin-top:calc(26 * var(--k))}
 /* ONBFIX 1216 (Roham, Wed 16 Dec: a fresh install "looks fucked"):
    - the card sits in the middle of the SAFE AREA, not the whole screen: on an iPhone SE the tall card's top was 18 px
@@ -1281,6 +1286,89 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .onbcard.tall .obv5a .obcta,.onbcard.tall .obv5c .trybtns{margin-top:calc(28 * var(--k))}
 .onbcard.tall .obv5a .obskip,.onbcard.tall .obv5c .obskip{margin-top:calc(4 * var(--k));margin-bottom:calc(6 * var(--k))}
 .onbcard.tall .obv5c .trybtns+.obskip{margin-top:calc(4 * var(--k))}
+.obex{display:flex;justify-content:center;gap:calc(9 * var(--k));margin-top:calc(26 * var(--k));flex:none}
+.exr{position:relative;width:calc(94 * var(--k));height:calc(168 * var(--k));border-radius:calc(16 * var(--k));overflow:hidden;padding:0;
+  border:1px solid var(--line2);background:#141019;box-shadow:0 calc(10 * var(--k)) calc(24 * var(--k)) rgba(0,0,0,.4);transition:transform .15s var(--ease)}
+.exr:active{transform:scale(.96)}
+.exr:nth-child(2){border-color:var(--accent2);transform:translateY(calc(-6 * var(--k)))}
+.exr:nth-child(2):active{transform:translateY(calc(-6 * var(--k))) scale(.96)}
+.exr img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.exr::after{content:'';position:absolute;left:0;right:0;bottom:0;height:45%;background:linear-gradient(transparent,rgba(10,8,15,.86))}
+.exview{position:fixed;inset:0;z-index:90;background:#000;overflow:hidden;animation:fade .2s var(--ease) both;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#fff;-webkit-user-select:none;user-select:none}
+.exview video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.exsh{position:absolute;left:0;right:0;bottom:0;height:42%;background:linear-gradient(transparent,rgba(0,0,0,.72));pointer-events:none}
+.exview button{-webkit-tap-highlight-color:transparent;font-family:inherit}
+.exback{position:absolute;left:8px;top:calc(env(safe-area-inset-top,0px) + 8px);width:46px;height:46px;border:0;display:grid;place-items:center;background:none;color:#fff;z-index:1;filter:drop-shadow(0 1px 3px rgba(0,0,0,.55))}
+.exback svg{width:26px;height:26px}
+.exft{position:absolute;left:14px;right:84px;bottom:calc(env(safe-area-inset-bottom,0px) + 22px);display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.exwho{display:flex;align-items:center;gap:9px;font-size:14.5px;font-weight:600;max-width:100%}
+.exwho img{width:34px;height:34px;border-radius:50%;object-fit:cover;flex:none}
+.exwho em{font-style:normal;font-size:13px;font-weight:600;border:1px solid rgba(255,255,255,.75);border-radius:8px;padding:4px 10px;flex:none}
+.exau{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;background:rgba(255,255,255,.17);border-radius:20px;padding:6px 11px 6px 9px}
+.exau svg{width:12px;height:12px}
+.exdim{position:absolute;inset:0;background:#000;opacity:0;transition:opacity .3s var(--ease);pointer-events:none}
+.exview:not([data-s="0"]) .exdim{opacity:.55}
+.exrail{position:absolute;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 66px);display:flex;flex-direction:column;gap:18px;align-items:center;width:50px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.exrail>span,.exrail>button{display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:none;color:#fff;padding:0;font-size:12px;line-height:14px;font-weight:600;position:relative;width:50px}
+.exrail svg{width:28px;height:28px;display:block}
+.exrail u{width:27px;height:27px;border-radius:7px;border:2px solid #fff;overflow:hidden;box-sizing:border-box;display:block}
+.exrail u img{width:100%;height:100%;object-fit:cover;display:block}
+.exhit{display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:var(--accent);animation:expulse 1.5s infinite}
+.exhit svg{width:26px;height:26px;transform:translate(-1px,1px)}
+@keyframes expulse{0%{box-shadow:0 0 0 0 rgba(140,130,240,.8)}70%,100%{box-shadow:0 0 0 17px rgba(140,130,240,0)}}
+.excoach{position:absolute;background:#fff;color:#17141F;font-size:16px;line-height:20px;font-weight:700;padding:11px 16px;border-radius:14px;white-space:nowrap;box-shadow:0 8px 26px rgba(0,0,0,.45);z-index:3;animation:exbob 1.5s var(--ease) infinite}
+.excoach::after{content:'';position:absolute;width:13px;height:13px;background:#fff;transform:rotate(45deg);border-radius:3px;left:calc(50% - 6.5px);bottom:-5px}
+.ex0{right:calc(100% + 13px);top:4px}
+.ex0::after{left:auto;right:-5px;bottom:auto;top:14px}
+.ex1,.ex2{left:50%;translate:-50% 0;bottom:calc(100% + 16px)}
+@keyframes exbob{0%,100%{transform:none}50%{transform:translateY(-5px)}}
+.exnudge .excoach{animation:exnudge .4s linear}
+@keyframes exnudge{0%,100%{transform:none}20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.exview:not([data-s="0"]) .ex0{display:none}
+.exview:not([data-s="0"]) .exhit{animation:none}
+.exsheet{position:absolute;left:0;right:0;bottom:0;background:#212328;border-radius:16px 16px 0 0;z-index:2;transform:translateY(103%);visibility:hidden;transition:transform .36s cubic-bezier(.2,.9,.3,1),visibility 0s .36s}
+.exview[data-s="1"] .exs1,.exview[data-s="2"] .exs2{transform:none;visibility:visible;transition:transform .36s cubic-bezier(.2,.9,.3,1)}
+.exgrab{display:block;width:36px;height:4px;border-radius:3px;background:rgba(255,255,255,.3);margin:9px auto 13px}
+.exsrch{display:flex;align-items:center;gap:8px;height:38px;border-radius:11px;background:#33363c;color:#a3a7ae;font-size:15.5px;margin:0 14px 18px;padding:0 11px}
+.exsrch svg{width:17px;height:17px}
+.exppl{display:grid;grid-template-columns:repeat(3,1fr);gap:15px 0;padding:0 10px 18px;pointer-events:none}
+.exppl.r{grid-template-columns:repeat(5,72px);gap:0 8px;padding:14px 14px 13px}
+.exppl span{display:flex;flex-direction:column;align-items:center;gap:7px;filter:blur(2.6px)}
+.exppl i{width:70px;height:70px;border-radius:50%;overflow:hidden;position:relative;display:block}
+.exppl.r i{width:58px;height:58px}
+.exppl i::before{content:'';position:absolute;left:32%;top:21%;width:36%;height:36%;border-radius:50%;background:rgba(255,255,255,.78)}
+.exppl i::after{content:'';position:absolute;left:17%;top:63%;width:66%;height:60%;border-radius:50%;background:rgba(255,255,255,.78)}
+.exppl u{height:8px;border-radius:5px;background:#8b8f97}
+.exacts,.exapps{display:flex;padding:14px 8px calc(env(safe-area-inset-bottom,0px) + 14px);border-top:1px solid rgba(255,255,255,.1)}
+.exacts>*{width:80px;flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:none;color:#f1f2f4;font-size:12px;line-height:15px;font-weight:400;padding:0;position:relative}
+.exacts i{width:54px;height:54px;border-radius:50%;background:#363940;display:grid;place-items:center}
+.exacts svg{width:24px;height:24px}
+.exacts button,.exapps button{font-weight:600;color:#fff}
+#exshareto i{background:var(--accent);animation:expulse 1.5s infinite}
+.exs2{background:rgba(37,37,40,.97);border-radius:14px 14px 0 0}
+.exhd{display:flex;gap:12px;align-items:center;padding:14px 14px 13px 16px;border-bottom:1px solid rgba(255,255,255,.1)}
+.exhd img{width:44px;height:44px;border-radius:9px;object-fit:cover}
+.exhd div{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.exhd b{font-size:15px;line-height:19px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exhd span{font-size:13px;line-height:17px;color:#a0a0a8}
+.exx{width:30px;height:30px;border-radius:50%;background:#46464b;color:#b9b9c0;display:grid;place-items:center;flex:none}
+.exx svg{width:15px;height:15px}
+.exapps{padding:16px 6px 16px}
+.exapps>*{width:80px;flex:none;display:flex;flex-direction:column;align-items:center;gap:7px;border:0;background:none;color:#e4e4e8;font-size:12px;line-height:15px;font-weight:400;padding:0;position:relative}
+.exapps i{width:62px;height:62px;border-radius:14.5px;display:grid;place-items:center;overflow:hidden}
+.exapps i svg{width:100%;height:100%;display:block}
+#exaddify i{animation:expulse 1.5s infinite;overflow:visible}
+#exaddify img{width:100%;height:100%;display:block;border-radius:14.5px}
+.exlist{margin:0 16px calc(env(safe-area-inset-bottom,0px) + 16px);border-radius:12px;background:#38383c;pointer-events:none}
+.exlist div{display:flex;justify-content:space-between;align-items:center;height:47px;padding:0 15px;font-size:16.5px}
+.exlist div+div{border-top:1px solid rgba(255,255,255,.09)}
+.exlist svg{width:21px;height:21px}
+@media (max-height:700px){.exppl:not(.r) i{width:58px;height:58px}.exsrch{margin-bottom:14px}.exlist div{height:43px}}
+.exp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:calc(36 * var(--k));height:calc(36 * var(--k));border-radius:50%;
+  display:grid;place-items:center;background:var(--accent);color:#fff;z-index:1}
+.exp svg{width:52%;height:52%;margin-left:6%}
+.exw{position:absolute;left:0;right:0;bottom:calc(9 * var(--k));padding:0 calc(3 * var(--k));font-size:calc(10 * var(--k));letter-spacing:-.01em;font-weight:600;color:#fff;
+  z-index:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;box-sizing:border-box}
 .obpinx .obh{margin-top:calc(10 * var(--k))}
 .obpinx .obs{margin-top:calc(8 * var(--k));max-width:calc(295 * var(--k))}
 .obpinx .obcta{margin-top:calc(18 * var(--k))}
@@ -3431,6 +3519,7 @@ function endHunt(){ if(HUNT){ try{HUNT.abort();}catch(e){} HUNT=null; } }
    scan, and now at a human pace: the song lands 2.6-3.5 s after the tap and the exact-version
    half takes 3.2-4.5 s more, so 0 to 100 reads as a real 6-8 s scan. Only replays wait. */
 var REPLAY_NAME_MS=[2600,3500], REPLAY_HUNT_MS=[3200,4500];
+var EX_NAME_MS=[1700,2000], EX_HUNT_MS=[2100,2500];   // ONBOARDING EXAMPLES 1222 (Roham: "fairly quick. Not like lightning, but pretty quick")
 function replayMs(r){return r[0]+Math.round(Math.random()*(r[1]-r[0]));}
 function replayHold(since,ms){var w=ms-(performance.now()-since); return new Promise(function(res){setTimeout(res,Math.max(0,w));});}
 /* SAME PHONE, SAME ANSWER (Konnor 2026-10-14: "the second time I scan it, it's not doing the
@@ -3515,7 +3604,7 @@ function devFull(r){var f=JSON.parse(JSON.stringify(r)); f.dev_hit=true; f.repla
 function huntEdits(url,onCand){
   HG_ADV=0; HG_SIG=''; HG_GOT=false;   // ROUND 5E: this hunt has not moved yet (the tracker's hold, hgStill)
   // SPEED FIX 1: a scan replayed from this phone's copy hands the hunt its finished answer
-  if(DEV_REPLAY&&DEV_REPLAY.url===url){var _df=DEV_REPLAY.full, _fast=DEV_REPLAY.fast; DEV_REPLAY=null; HG_GOT=true; return replayHold(performance.now(),_fast?0:replayMs(REPLAY_HUNT_MS)).then(function(){return _df;});}
+  if(DEV_REPLAY&&DEV_REPLAY.url===url){var _df=DEV_REPLAY.full, _fast=DEV_REPLAY.fast; DEV_REPLAY=null; HG_GOT=true; return replayHold(performance.now(),_fast?0:replayMs(EX_ON?EX_HUNT_MS:REPLAY_HUNT_MS)).then(function(){return _df;});}
   var _hs=performance.now();   // BELIEVABLE REPLAY: when this hunt started
   // NAMING 2026-09-30: the hunt carries this scan's random id, so the /edits fallback below
   // gets the answer this hunt already finished (the stream only dropped before its done
@@ -6876,6 +6965,7 @@ function renderResult(d,partial){
   // KONNOR 2026-12-16: under the vote only two things, Send to a friend and Back to Instagram (or TikTok). Find another
   // song and Back go; the header arrow and the tab bar still lead out. Results with no Send button keep the old row.
   if(sendRow){ sendRow+=(_vid?'<a class="navbtn sendback" id="tikbtn" href="'+esc(_vid)+'" target="_blank" rel="noopener">'+_picon+'<span>'+_plabel+'</span></a>':''); actions=''; }
+  if(d.demo&&EX_ON) actions='';   // ONBOARDING EXAMPLES 1222: one way on, the bar with "Try my own reel"
   if(_lkOn) shelf='<div class="pwshelf">'+shelf+'</div>';   // EDIT LOCK 1219: the shelf lockCard holds back
   result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+((hunting||_lkOn)?'':verdictRow(d))+sendRow+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29; EDIT LOCK 1219: no vote on a locked card
   result.classList.toggle('pwlock',_lkOn); result.classList.toggle('pwhunt',_lk&&!_lkOn);
@@ -8743,8 +8833,8 @@ function ownerOn(){
     localStorage.removeItem('addify-free-checked');}catch(e){}
   OWN=true; PRO=true; try{localStorage.setItem('addify-own','1');}catch(e){}
   PW_DUE=false; try{kcPush();}catch(e){} try{paintPill();}catch(e){} try{lockClear();}catch(e){}   // EDIT LOCK 1219: owner mode is Plus
-  fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
-    .then(function(f){if(f){ONB_NEW=f.tryit===true; ONB_PW=f.onb_pw!==false; if(f.free_scans!=null) freeScansSet(f.free_scans);} onbReplayAll();});}
+  fetch(ENGINE+'/onb/flags?ex=1',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
+    .then(function(f){if(f){ONB_NEW=f.tryit===true; ONB_PW=f.onb_pw!==false; exSet(f); if(f.free_scans!=null) freeScansSet(f.free_scans);} onbReplayAll();});}
 function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); return;} if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:raw,opt:opt,arr:'arrived' in opt?opt.arrived:shareArrival()}; return;}
   // ROUND 6C (SHARE-R6-01): a link that arrives while Listen records (a share, EngineBridge's run) ends the recording
   // first: the mic is released and nothing is sent, so the recording never replaces the link's card or spends a scan
@@ -8752,7 +8842,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
   errHide();
   var p=parseLink(raw), arrived='arrived' in opt?opt.arrived:shareArrival();     // ROUND 5C: a share from the share sheet (no tap on this page)
   var reopen=!!opt.reopen||(!!p.host&&findReopen(p.url));
-  var demo=!!opt.demo&&p.url===DEMO_URL;          // ONBOARDING 1214: the Try-it replay
+  var demo=!!opt.demo&&(p.url===DEMO_URL||!!opt.ex); if(!opt.ex) EX_ON=false;          // ONBOARDING 1214: the Try-it replay
   // ROUND 8C (CHAOS-R8-01): a shared clip the paywall opens for goes in the Home box first, so the box, PW_AFTER and the
   // share name the same clip, and closing the paywall leaves it there ready to scan (the box kept the earlier clip). The
   // box's button follows what it holds (Find it, not Paste), as it does for a cold share's link
@@ -8812,10 +8902,10 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
   // PUSH: a tapped notification hands over the finished answer the engine kept for it; it replays like this
   // phone's own copy, without the believable-replay wait (the user already waited for it)
   var _po=(PUSH_OPEN&&PUSH_OPEN.url===p.url)?PUSH_OPEN:null; PUSH_OPEN=null;
-  (_po?Promise.resolve({res:_po.res,push:true}):demo?Promise.resolve({res:demoRes()}):devLookup(p.url)).then(function(de){
+  (_po?Promise.resolve({res:_po.res,push:true}):demo?Promise.resolve({res:demoRes(opt.ex)}):devLookup(p.url)).then(function(de){
   if(tok!==scanTok) return;
   if(de&&de.res){ DEV_REPLAY={url:p.url,full:devFull(de.res),fast:!!de.push}; SCAN_NET=false;   // this phone's own answer: nothing to wait for
-    return replayHold(t0,de.push?0:replayMs(REPLAY_NAME_MS)).then(function(){ if(tok!==scanTok) return; return onBase(devBase(de.res)); }); }
+    return replayHold(t0,de.push?0:replayMs(EX_ON?EX_NAME_MS:REPLAY_NAME_MS)).then(function(){ if(tok!==scanTok) return; return onBase(devBase(de.res)); }); }
   progPollOn(p.url);
   // The poll deliberately keeps running past /base. The edit hunt is the LONGER half and
   // it reports its own milestones now (one per candidate checked), so stopping here would
@@ -10000,10 +10090,10 @@ var ONB_PW=true;
    (onbBootOpen, at most 1.5 s), and the splash waits for it too (lxTry, inside its own cap). An answer that lands while
    someone is past slide 1 never swaps the flow under their finger: it waits for onbClose. */
 function onbFlagsLoad(){var done; ONB_FLAGS=new Promise(function(r){done=r;});
-  try{fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+  try{fetch(ENGINE+'/onb/flags'+(onbSeen()?'':'?ex=1'),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
   .then(function(j){var v=!!(j&&j.tryit===true);
     if(j&&j.free_scans!=null) freeScansSet(j.free_scans);   // FREE SCANS 1219: the server's number
-    if(j) ONB_PW=j.onb_pw!==false;
+    if(j){ONB_PW=j.onb_pw!==false; exSet(j);}
     if(onbOpen()&&onbMode==='first'&&onbStep>0){ONB_NEW_NEXT=v; done(); return;}
     var was=ONB_NEW; ONB_NEW=v; done(); if(was!==ONB_NEW) onbFlagsPainted();})
   .catch(function(){done();});}catch(e){done();}
@@ -10034,15 +10124,70 @@ var onbPwThen='try';
 function onbPwNext(){if(onbPwThen==='home') onbLetsGo(); else onbGo(3);}
 function onbFreeTxt(){return 'Start with '+FREE_SCANS+' free scan'+(FREE_SCANS===1?'':'s');}
 var DEMO_RES={"version_card":{"step":4,"kind":"none","q":"Hoodfellas Blow (Electro Remix)","search":{"soundcloud":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29","youtube":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"},"searched":true},"art":"https://is1-ssl.mzstatic.com/image/thumb/Music/82/b4/90/mzi.zksmsdmt.jpg/400x400cc.jpg","base_artist":"Hoodfellas","base_song":"Blow (Electro Remix)","candidates":[{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-XxtW9rlLZ2GH2lLQ-XIPWiQ-t200x200.jpg","bass":0.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":550230,"score":0.999,"slope":1.03,"source":"soundcloud","tempo_unmeasured":null,"title":"Kesha - Blow (Hoodtrap Remix)","uploader":"\u2671\ud83e\udd87\ud83d\ude35\u200d\ud83d\udcab\ud83c\udff3\ufe0f\u200d\ud83c\udf08\ud835\udc28\ud835\udc1c\ud835\udc2d\ud835\udc28\ud835\udc31\ud835\udfd1\ud83c\udff3\ufe0f\u200d\u26a7\ufe0f\ud83c\udfb8\ud83d\ude3b\u2671","url":"https://soundcloud.com/rockocto/kesha-blow-hoodtrap-remix-not","vspeed":1.0008}],"clip_secs":32.2,"closest":{"fig":90,"kind":"crown","title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","why":"the crowned upload"},"creator":{"caption":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","caption_mentions":[],"caption_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"clip_creator":"bouch.szn","clip_creator_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","clip_creator_url":"https://www.tiktok.com/@bouch.szn","errors":[],"ok":true,"origin_delta_s":-15,"origin_desc":"Mcdavids The Best. #creatorsearchinsights #viral #fyp #hockeyedit #connormcdavid","origin_edit_tags":[],"origin_mentions":[],"origin_plays":103400,"origin_tags":["creatorsearchinsights","viral","fyp","hockeyedit","connormcdavid"],"origin_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","platform":"tiktok","seed_queries":["creatorsearchinsights hockeyedit connormcdavid"],"seed_terms":["creatorsearchinsights","hockeyedit","connormcdavid"],"sound_age_days":142.2,"sound_author":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_created":1781489091,"sound_id":"7651437385154923271","sound_is_original":true,"sound_is_own":true,"sound_kind":"original","sound_owner":"bouch.szn","sound_owner_url":"https://www.tiktok.com/@bouch.szn","sound_title":"original sound","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","sound_video_count":6,"third_party_edit":false,"took":7.12,"top_video":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","top_video_plays":103400,"verdict":"@bouch.szn posted their own original sound - they are the editor"},"creator_line":"posted by @bouch.szn | sound by @bouch.szn | 6 videos on it | 142d old","credit":"original sound - \ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","decisive":false,"edit_certain":false,"edit_label":"as posted","edits_pending":false,"exact":{"aligned_at":null,"art":"https://i1.sndcdn.com/artworks-ULtW5AAIyaCpQGm6-H2usfw-t200x200.jpg","bass":-1.1,"claim":null,"claimkind":null,"comment_likes":null,"core":1.0,"fig":90,"from_comment":null,"from_creator":null,"from_creator_link":null,"plays":1437163,"score":0.99,"slope":1.406,"source":"soundcloud","tempo_unmeasured":null,"title":"THIS PLACE ABOUT TO BLOW (Hoodtrap / Mylancore Remix) Prod. Kryd","uploader":"slakcn","url":"https://soundcloud.com/slakcn/this-place-about-to-blow-hoodtrap-mylancore-remix-prod-kryd","vspeed":1.0006},"fig_pitched":false,"gates_on_rows":true,"handle":"bouch.szn","hunted":true,"is_original":true,"links":[{"exact":false,"kind":"soundcloud","name":"SoundCloud","url":"https://soundcloud.com/search?q=Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"spotify","name":"Spotify","url":"https://open.spotify.com/search/Hoodfellas%20Blow%20%28Electro%20Remix%29"},{"exact":false,"kind":"youtube","name":"YouTube","url":"https://www.youtube.com/results?search_query=Hoodfellas%20Blow%20%28Electro%20Remix%29"}],"peaks":[0.888,0.784,0.828,0.863,0.771,0.701,0.886,0.766,0.825,0.763,0.812,0.778,0.822,0.853,0.806,0.799,0.737,0.739,0.888,0.768,0.821,0.758,0.84,0.779,0.79,0.892,0.783,0.923,0.801,0.811,0.896,0.794,0.791,0.867,0.831,0.747,0.857,0.887,0.718,0.803,0.829,0.785,0.803,0.808,0.825,0.803,0.645,0.676,0.702,0.721,0.764,0.619,0.641,0.908,0.936,0.926,0.895,0.919,0.908,0.925,0.885,0.888,0.898,0.838,0.879,0.903,0.891,0.866,0.879,0.906,0.895,0.964,0.863,0.904,0.874,0.842,0.656,0.798,0.842,0.923,0.94,0.873,0.896,0.847,1.0,0.927,0.874,0.84,0.887,0.9,0.949,0.928,0.934,0.795,0.256,0.148],"platform":"tiktok","result":"found","shazam":"https://www.shazam.com/track/61382908/blow-electro-remix","sound_creator":"bouch.szn","sound_match_core":1.0,"sound_name":"\ud835\ude3d\ud835\ude64\ud835\ude6a\ud835\ude58\ud835\ude5d","sound_url":"https://www.tiktok.com/music/x-7651437385154923271","speed":"as posted","thumb":null,"url":"https://www.tiktok.com/@bouch.szn/video/7651437319941066005","vid_ok":true,"wave":{"amp":[0.225,0.756,0.705,0.629,0.72,0.512,0.646,0.601,0.64,0.739,0.68,0.71,0.69,0.842,0.61,0.86,0.649,0.766,0.879,0.712,0.724,0.796,0.676,0.739,0.594,0.88,0.793,1.0,0.866,0.633,0.797,0.699,0.5,0.721,0.572,0.686,0.805,0.773,0.656,0.805,0.697,0.726,0.66,0.676,0.757,0.647,0.496,0.343,0.43,0.67,0.546,0.266,0.46,0.373,0.929,0.941,0.782,0.954,0.794,0.902,0.782,0.802,0.859,0.885,0.768,0.569,0.996,0.772,0.592,0.702,0.829,0.824,0.88,0.938,0.799,0.975,0.492,0.506,0.67,0.868,0.573,0.907,0.821,0.758,0.807,0.924,0.832,0.747,0.845,0.853,0.856,0.77,0.944,0.924,0.223,0.141],"centroid":0.35,"hi":[0.136,0.538,0.556,0.58,0.368,0.431,0.494,0.531,0.465,0.392,0.547,0.503,0.393,0.456,0.439,0.391,0.573,0.666,0.602,0.453,0.481,0.499,0.475,0.446,0.516,0.474,0.516,0.519,0.426,0.474,0.426,0.477,0.455,0.527,0.566,0.457,0.517,0.571,0.484,0.465,0.593,0.505,0.536,0.533,0.443,0.616,0.632,0.473,0.526,0.58,0.524,0.293,0.586,0.548,0.371,0.347,0.34,0.321,0.358,0.317,0.409,0.391,0.308,0.289,0.338,0.558,0.565,0.447,0.557,0.532,0.51,0.384,0.397,0.367,0.339,0.268,0.502,0.395,0.438,0.34,0.489,0.364,0.274,0.309,0.322,0.405,0.321,0.275,0.278,0.475,0.354,0.345,0.453,0.481,0.47,0.434],"lo":[0.649,0.156,0.141,0.108,0.183,0.098,0.075,0.075,0.196,0.126,0.105,0.147,0.112,0.15,0.184,0.104,0.116,0.065,0.075,0.149,0.082,0.112,0.091,0.208,0.11,0.291,0.146,0.145,0.143,0.158,0.163,0.133,0.112,0.105,0.137,0.168,0.097,0.196,0.13,0.09,0.079,0.096,0.087,0.055,0.074,0.058,0.075,0.077,0.009,0.128,0.052,0.466,0.07,0.133,0.244,0.309,0.313,0.274,0.281,0.342,0.319,0.273,0.363,0.34,0.346,0.017,0.225,0.231,0.087,0.25,0.265,0.333,0.341,0.3,0.34,0.319,0.1,0.07,0.256,0.349,0.146,0.364,0.293,0.331,0.408,0.298,0.345,0.295,0.374,0.276,0.352,0.406,0.301,0.306,0.292,0.252],"mid":[0.214,0.306,0.303,0.312,0.449,0.471,0.431,0.394,0.339,0.482,0.348,0.35,0.495,0.394,0.378,0.505,0.311,0.27,0.323,0.398,0.437,0.389,0.434,0.346,0.373,0.235,0.338,0.336,0.431,0.369,0.411,0.39,0.433,0.368,0.297,0.374,0.385,0.233,0.386,0.445,0.328,0.399,0.376,0.412,0.483,0.327,0.293,0.45,0.465,0.292,0.423,0.241,0.344,0.32,0.385,0.343,0.347,0.405,0.361,0.341,0.272,0.336,0.329,0.371,0.316,0.425,0.21,0.321,0.356,0.218,0.226,0.283,0.262,0.333,0.321,0.413,0.398,0.535,0.306,0.311,0.366,0.272,0.433,0.361,0.269,0.297,0.335,0.43,0.348,0.249,0.294,0.249,0.246,0.213,0.238,0.315],"reverb":0.78,"tilt":15.5},"demo":true};
-function demoRes(){var r=JSON.parse(JSON.stringify(DEMO_RES)); r.demo=true; return r;}
+function demoRes(ex){var r=JSON.parse(JSON.stringify(ex?ex.res:DEMO_RES)); r.demo=true; return r;}
+/* ONBOARDING EXAMPLES 1222: slide 1 shows real reels from Konnor's own videos, each with the answer Addify gave it. One tap
+   replays it on the real scanning and result screens (no engine request, no free scan used), then "Try my own reel" goes
+   on to the share steps. ONB_EX comes with /onb/flags (onbflags.py, CRATE_ONB_EXAMPLES, off by default), so a phone
+   without the switch gets slide 1 unchanged and downloads nothing extra. */
+var ONB_EX=null, EX_ON=false, EX_IMG=[];
+var APP_ICON='data:image/jpeg;base64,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';   // the App Store icon itself (AppIcon-1024.png at 186 px)
+function exSet(f){ONB_EX=f&&Array.isArray(f.examples)&&f.examples.length===3?f.examples:null;
+  if(ONB_EX&&!onbSeen()) ONB_EX.forEach(function(x){[x.res.art,x.res.exact&&x.res.exact.art].forEach(function(u){if(u){var i=new Image(); i.src=u; EX_IMG.push(i);}});});}   // covers ready before the tap
+/* The reel opens and plays first, with its sound (Roham, Tue 22 Dec 2026: "they need to be able to open it up or something"),
+   so a first-timer hears the song before Addify names it. Back returns to slide 1. No clip (or it won't load) = straight to the scan. */
+function exOpen(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; if(!ex.clip) return exStart(i);
+  /* THE PRACTICE RUN (Roham, Tue 22 Dec 2026: "You have to show our mechanism"; "a lot closer to what you would see on the actual phone"):
+     the reel plays full screen and the person does the real three taps, Share, Share to..., Addify, on a copy of the two sheets their phone
+     shows. Nothing leaves the app. People in the sheets are blurred shapes, never names. Line icons: Feather (MIT). */
+  var ic=function(d){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>';};
+  var HEART=ic('<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 0 0 0-7.78z"/>'),
+      CHAT=ic('<g transform="matrix(-1 0 0 1 24 0)"><path d="M21 11.500a8.380 8.380 0 0 1-.9 3.800 8.500 8.500 0 0 1-7.600 4.700 8.380 8.380 0 0 1-3.800-.9L3 21l1.900-5.700a8.380 8.380 0 0 1-.9-3.800 8.500 8.500 0 0 1 4.700-7.600 8.380 8.380 0 0 1 3.800-.9h.5a8.480 8.480 0 0 1 8 8z"/></g>'),
+      REPOST=ic('<path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/>'),
+      PLANE=ic('<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>'),
+      UP=ic('<path d="M8 9H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-2M16 5.500l-4-4-4 4M12 1.500V14"/>'),
+      LINK=ic('<path d="M10 13a5 5 0 0 0 7.540.54l3-3a5 5 0 0 0-7.070-7.070l-1.720 1.710M14 11a5 5 0 0 0-7.540-.54l-3 3a5 5 0 0 0 7.070 7.070l1.710-1.710"/>'),
+      STORY=ic('<circle cx="12" cy="12" r="9.500" stroke-dasharray="3.700 2.270"/><path d="M12 8v8M8 12h8"/>'), FIND=ic('<circle cx="11" cy="11" r="7.500"/><path d="m21 21-4.600-4.600"/>'),
+      COPY=ic('<rect x="8.500" y="8.500" width="12.500" height="12.500" rx="2.500"/><path d="M5 15.500a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2"/>'),
+      BOOK=ic('<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>'), X=ic('<path d="M18 6 6 18M6 6l12 12"/>'),
+      NOTE='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 18.500A3 3 0 1 1 7 15.670V4.800l13-2.300v13.500a3 3 0 1 1-2-2.830V7.200L9 8.800z"/></svg>';
+  var app=function(bg,d){return '<i><svg viewBox="0 0 62 62" aria-hidden="true"><defs><linearGradient id="exg'+bg[0]+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+bg[1]+'"/><stop offset="1" stop-color="'+bg[2]+'"/></linearGradient></defs><rect width="62" height="62" fill="url(#exg'+bg[0]+')"/>'+d+'</svg></i>';};
+  var DROP=app(['a','#ffffff','#eef3f9'],'<g fill="none" stroke="#1583f7" stroke-width="2.600" stroke-linecap="round"><path d="M18.300 43.700a18 18 0 1 1 25.400 0"/><path d="M22.900 39.100a11.500 11.500 0 1 1 16.200 0"/><path d="M27.400 34.600a5.100 5.100 0 1 1 7.200 0"/></g><path d="M31 33.500 41.500 48.500h-21z" fill="#1583f7"/>'),
+      MSG=app(['m','#67e86f','#10bf33'],'<path d="M31 14.500c-10.200 0-18.500 6.700-18.500 15 0 5.100 3.100 9.500 7.800 12.200-.3 2.300-1.500 4.300-3.200 5.800 3.400-.2 6.500-1.400 8.900-3.500 1.600.3 3.300.5 5 .5 10.200 0 18.500-6.700 18.500-15s-8.300-15-18.500-15z" fill="#fff"/>'),
+      MAIL=app(['e','#1d8bf8','#1fc3fb'],'<rect x="11.500" y="18" width="39" height="27" rx="5" fill="#fff"/><path d="m13.500 20.500 14.600 13.200a4.300 4.300 0 0 0 5.800 0l14.600-13.200M13.500 43l12-11.500M48.500 43l-12-11.500" fill="none" stroke="#2a9df5" stroke-width="1.900" stroke-linecap="round"/>'),
+      NOTES=app(['n','#ffffff','#f3f2ee'],'<rect width="62" height="17" fill="#fdc92e"/><path d="M0 17.500h62" stroke="#d8d4c8"/><path d="M10 29h42M10 38.500h42M10 48h28" stroke="#c9c7c1" stroke-width="2"/>');
+  var tones=['#7d8fb3,#4a5877','#b38a7d,#77544a','#7fae98,#46705c','#a688bd,#665079','#bda778,#776443','#84a5bd,#4b677c'], wid=[44,56,38,50,42,54];
+  var ppl=function(n,c){var h=''; for(var k=0;k<n;k++) h+='<span><i style="background:linear-gradient(160deg,'+tones[(k+c)%6]+')"></i><u style="width:'+wid[(k+c)%6]+'px"></u></span>'; return h;};
+  var num=function(n){n=+n; return !n?'':n<1000?String(n):n<10000?n.toLocaleString('en-US'):n<1e6?(Math.floor(n/1000)+'K'):(Math.floor(n/1e5)/10+'M');};
+  var v=document.createElement('div'); v.className='exview'; v.id='exview'; v.setAttribute('role','dialog'); v.setAttribute('aria-label','Reel by '+ex.who); v.setAttribute('data-s','0');
+  v.innerHTML='<video playsinline loop preload="auto" poster="'+ex.img+'" src="'+esc(ENGINE+ex.clip)+'"></video><i class="exsh"></i>'+
+    '<div class="exft"><div class="exwho"><img src="'+ex.img+'" alt=""><span>'+esc(String(ex.who).replace(/^@/,''))+'</span><em>Follow</em></div><span class="exau">'+NOTE+'Original audio</span></div>'+
+    '<div class="exrail"><span>'+HEART+num(ex.likes)+'</span><span>'+CHAT+num(ex.comments)+'</span><span>'+REPOST+'</span>'+
+      '<button type="button" id="exshare" aria-label="Share"><i class="exhit">'+PLANE+'</i><b class="excoach ex0">Tap Share</b></button><u><img src="'+ex.img+'" alt=""></u></div>'+
+    '<i class="exdim"></i><button type="button" class="exback" id="exback" aria-label="Back">'+IC.lchev+'</button>'+
+    '<div class="exsheet exs1"><i class="exgrab"></i><div class="exsrch">'+FIND+'Search</div><div class="exppl">'+ppl(6,0)+'</div>'+
+      '<div class="exacts"><span><i>'+STORY+'</i>Add to story</span><button type="button" id="exshareto"><i>'+UP+'</i>Share to...<b class="excoach ex1">Tap Share to...</b></button><span><i>'+LINK+'</i>Copy link</span><span><i>'+CHAT+'</i>Messages</span><span><i>'+COPY+'</i></span></div></div>'+
+    '<div class="exsheet exs2"><div class="exhd"><img src="'+ex.img+'" alt=""><div><b>Reel by '+esc(ex.who)+'</b><span>instagram.com</span></div><i class="exx">'+X+'</i></div>'+
+      '<div class="exppl r">'+ppl(5,2)+'</div>'+
+      '<div class="exapps"><span>'+DROP+'AirDrop</span><span>'+MSG+'Messages</span><button type="button" id="exaddify"><i><img src="'+APP_ICON+'" alt=""></i>Addify<b class="excoach ex2">Tap Addify</b></button><span>'+MAIL+'Mail</span><span>'+NOTES+'Notes</span></div>'+
+      '<div class="exlist"><div>Copy'+COPY+'</div><div>Add to Reading List'+BOOK+'</div></div></div>';
+  document.body.appendChild(v); onbEv('onb_ex_open'); var vid=v.querySelector('video'), gone=false, g=function(id){return document.getElementById(id);}, to=function(n){v.setAttribute('data-s',n);};
+  var shut=function(){if(gone) return; gone=true; try{vid.pause(); vid.removeAttribute('src'); vid.load();}catch(e){} v.remove();};
+  vid.onerror=function(){vid.onerror=null; vid.removeAttribute('src');};   // a clip that won't load leaves its picture: the taps still work
+  var pl=vid.play(); if(pl&&pl.catch) pl.catch(function(){if(gone) return; vid.muted=true; var q=vid.play(); if(q&&q.catch) q.catch(function(){});});
+  g('exback').onclick=function(){var n=+v.getAttribute('data-s'); if(n) to(n-1); else shut();};
+  g('exshare').onclick=function(){to(1); onbEv('onb_ex_share');}; g('exshareto').onclick=function(){to(2); onbEv('onb_ex_shareto');};
+  g('exaddify').onclick=function(){this.onclick=null; try{vid.pause();}catch(e){} exStart(i); setTimeout(shut,480);};   // the scan starts underneath first, so Home never flashes
+  v.addEventListener('click',function(e){if(e.target.closest('button')) return; v.classList.remove('exnudge'); void v.offsetWidth; v.classList.add('exnudge'); setTimeout(function(){v.classList.remove('exnudge');},420);});}   // a tap anywhere else shakes the label
+function exStart(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; onbEv('onb_try_scan'); DEMO_DONE=false; EX_ON=true; onbDone();
+  setTimeout(function(){onbQuiet=true; try{run(ex.res.url,{demo:true,ex:ex});}finally{onbQuiet=false;}},250);}
 function demoStart(){onbEv('onb_try_scan'); DEMO_DONE=false; onbDone();
   if(!PLAY){PIN_DUE=true; PIN_SRC='onb_pin';}          // back on Home after the demo: the pin card, once
   setTimeout(function(){onbQuiet=true; try{run(DEMO_URL,{demo:true});}finally{onbQuiet=false;}},250);}
 function demoEndRow(){
   if(!DEMO_DONE){DEMO_DONE=true; onbEv('onb_try_done');}
-  return '<div class="vfeed demoend" id="demoend"><span class="vq">That was a replay, so it didn\'t use a scan. Your turn.</span>'+
+  return '<div class="vfeed demoend'+(EX_ON?' exend':'')+'" id="demoend"><span class="vq">That was a replay, so it didn\'t use a scan. Your turn.</span>'+
     '<button type="button" class="cta" id="demogo">Try my own reel</button></div>';}
-document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demogo'):null; if(b) goHome();});
+document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demogo'):null; if(!b) return; if(EX_ON){EX_ON=false; nav('idle'); setTimeout(function(){openOnb(1,'first');},200); return;} goHome();});
 var ONB_STEPS={ig:['Tap <b>Share</b> on the reel','Tap <b>More</b>','Tap <b>Addify</b>'],
   tt:['Tap <b>Share</b> on the reel','Swipe the middle row, tap <b>More</b>','Tap <b>Addify</b>']};
 /* SHARE STEPS 1215 (Konnor's PDF, exact wording): [text, icon]. One list feeds both tabs and both layouts, so the
@@ -10143,6 +10288,15 @@ function paintOnb(){
         '<button class="obcta tryapp" id="ob-open-tt">'+TTG+'<span>TikTok</span></button>'+
       '</div>'+
       '<button class="obskip" id="ob-notnow">Not now</button>';
+  } else if(onbStep===0&&ONB_EX&&onbMode==='first'){   /* 1 · welcome with three real reels (ONBOARDING EXAMPLES 1222) */
+    cls='obv5a obvex';
+    h='<div class="obex">'+ONB_EX.map(function(x,i){return '<button type="button" class="exr" id="ob-ex'+i+'" aria-label="Find the edit in the reel by '+esc(x.who)+'">'+
+        '<img src="'+x.img+'" alt=""><span class="exp"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>'+
+        '<span class="exw">'+esc(x.who)+'</span></button>';}).join('')+'</div>'+
+      '<h2 class="obh">Find the exact edit<br>in any reel</h2>'+
+      '<p class="obs">Tap one of these to see it work.</p>'+
+      '<button class="obcta" id="ob-exgo">Show me</button>'+
+      '<button class="obskip" id="ob-skip">Skip</button>';
   } else if(onbStep===0){                              /* 1 · welcome */
     cls='obv5a';
     var bars=[5,9,14,8,12,16,7,11,15,6,10,13,7,9].map(function(x){return '<i style="height:'+(x*6)+'%"></i>';}).join('');
@@ -10195,6 +10349,7 @@ function paintOnb(){
   on('ob-pwno',function(){onbEv('onb_pw_not_now'); onbPwNext();});
   on('ob-notnow',function(){onbEv('onb_try_skip'); onbLetsGo();});
   on('ob-scan',demoStart);
+  on('ob-exgo',function(){exOpen(1);}); [0,1,2].forEach(function(i){on('ob-ex'+i,function(){exOpen(i);});});
   var onbLeave=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
   on('ob-open-ig',function(){onbLeave('onb_try_ig','https://www.instagram.com/reels/');});
   on('ob-open-tt',function(){onbLeave('onb_try_tt','https://www.tiktok.com/foryou');});
