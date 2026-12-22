@@ -1,5 +1,6 @@
-"""Offline tests for CRATE_SONG_SLOTS (onesong-1221): two of the download head's SoundCloud slots go to rows whose
-title is the song's name without the artist. No network.   python3 test_song_slots.py"""
+"""Offline tests for CRATE_SONG_SLOTS (onesong-1221): up to two SoundCloud rows whose title is the song's name without the
+artist are downloaded beside wave 1, on their own lane. The whole hunt is in test_slots_add.py. No network.
+python3 test_song_slots.py"""
 import random
 import unittest
 
@@ -44,96 +45,106 @@ class Name(unittest.TestCase):
         self.assertTrue(own["_slot"])
 
 
-class Slots(unittest.TestCase):
-    def setUp(self):
-        self.f = (E.SONG_SLOTS, E.W1_SRC_QUOTA)
-        E.SONG_SLOTS, E.W1_SRC_QUOTA = True, True
-
-    def tearDown(self):
-        E.SONG_SLOTS, E.W1_SRC_QUOTA = self.f
-
-    def head(self, pool, name, artist, on=True):
+class Rows(unittest.TestCase):
+    """song_slot_rows: which rows the lane takes"""
+    def lane(self, pool, name, artist, wave=14, **kw):
         E.song_slot_mark(pool, name, hit(*artist))
-        E.SONG_SLOTS = on
-        return [c["title"] for c in E._head_quota(pool, 14, "t")]
+        return [c["title"] for c in E.song_slot_rows(pool, pool[:wave], **kw)]
 
-    def test_the_artists_other_songs_go_first(self):             # ZSGWjC7wX
-        pool = [row("MONTAGEM LOST MEDIA %d - DJ ZENITE (Slowed)" % i, i) for i in range(9)]
-        pool[3]["title"], pool[8]["title"] = "MONTAGEM TEM QUE TIRAR O CHAPEU - DJ ZENITE", "MONTAGEM LUNAR TALENTO - DJ ZENITE"
-        pool += [row("DJ ZENITE - Montagem Lost Media", 20 + i) for i in range(8)]
+    def test_a_reupload_far_down_the_list(self):                # ZSGWjC7wX
+        pool = [row("MONTAGEM LOST MEDIA %d - DJ ZENITE (Slowed)" % i, i) for i in range(17)]
         pool += [row("MONTAGEM OUTRA (slowed)", 40), row("MONTAGEM LOST MEDIA (slowed)", 41, plays=660778)]
-        a, b = (self.head(pool, ["montagem", "lost", "media"], ["zenite"], on) for on in (False, True))
-        self.assertNotIn("MONTAGEM LOST MEDIA (slowed)", a)
-        self.assertIn("MONTAGEM LOST MEDIA (slowed)", b)
-        self.assertEqual(set(a) - set(b), {"MONTAGEM LUNAR TALENTO - DJ ZENITE"})
-        self.assertEqual(len(a), len(b))
+        self.assertEqual(self.lane(pool, ["montagem", "lost", "media"], ["zenite"]), ["MONTAGEM LOST MEDIA (slowed)"])
 
-    def test_the_last_rows_when_all_name_the_song(self):         # Dg1zGcxxV6H
+    def test_every_row_of_the_head_names_both(self):            # Dg1zGcxxV6H: "nothing names both yet" would miss it
         pool = [row("Flo Rida - My House (Remix %d)" % i, i) for i in range(20)]
-        pool += [row("thugs in my house", 30), row("MY HOUSE", 31, plays=9), row("My house (Uptempo Remix)", 32)]
-        b = self.head(pool, ["my", "house"], ["flo", "rida"])
-        self.assertEqual(b[:12], [c["title"] for c in pool[:12]])
-        self.assertEqual(b[12:], ["MY HOUSE", "My house (Uptempo Remix)"])
+        pool += [row("In My House", 30), row("MY HOUSE", 31, plays=9), row("My house (Uptempo Remix)", 32)]
+        self.assertEqual(self.lane(pool, ["my", "house"], ["flo", "rida"]), ["MY HOUSE", "My house (Uptempo Remix)"])
 
-    def test_the_named_producers_own_upload_is_first(self):      # kelthraxx
-        pool = [row("Luhh Dyl - Wouldn't Believe %d" % i, i) for i in range(11)]
-        pool += [row("Make Believe x I'm Not Alone", 20), row("I still Believe in your eyes (slowed)", 21), row("Can't believe we made it", 22)]
-        pool += [row("Wouldnt believe", 30 + i) for i in range(6)]
+    def test_the_named_producers_own_upload(self):              # kelthraxx
+        pool = [row("Luhh Dyl - Wouldn't Believe %d" % i, i) for i in range(14)] + [row("Wouldnt believe", 30 + i) for i in range(6)]
         pool += [row("wouldnt believe flipp (prod.kelthraxx)", 40, up="kelthraxx", _slot_own=True)]
-        a, b = (self.head(pool, ["wouldnt", "believe"], ["luhh", "dyl"], on) for on in (False, True))
-        self.assertNotIn(pool[-1]["title"], a)
-        self.assertIn(pool[-1]["title"], b)
-        self.assertEqual(set(a) - set(b), {"I still Believe in your eyes (slowed)", "Can't believe we made it"})
+        n, a = ["wouldnt", "believe"], ["luhh", "dyl"]
+        self.assertEqual(self.lane(pool, n, a), [pool[-1]["title"], "Wouldnt believe"])
+        self.assertEqual(self.lane(pool, n, a, own=True), [pool[-1]["title"]])
+        self.assertEqual(self.lane(pool, n, a, own=True, skip={id(pool[-1])}), [])
 
-    def test_two_already_there_changes_nothing(self):
+    def test_wave_one_has_two_already(self):
         pool = [row("My House", 1), row("My House (slowed)", 2)] + [row("Flo Rida - Low %d" % i, 10 + i) for i in range(12)]
-        pool += [row("my house (remix)", 40)]
-        self.assertEqual(self.head(pool, ["my", "house"], ["flo", "rida"]), [c["title"] for c in pool[:14]])
+        self.assertEqual(self.lane(pool + [row("my house (remix)", 40)], ["my", "house"], ["flo", "rida"]), [])
+        self.assertEqual(self.lane(pool[1:] + [row("x", 39), row("my house (remix)", 40)], ["my", "house"], ["flo", "rida"]), ["my house (remix)"])
 
-    def test_random_heads(self):
-        """3,000 random pools: same length, same YouTube rows, at most two rows swapped, the rows that come in name the
-        song, a row that may hold a slot never leaves, and with the switch off the head is the old one."""
-        rnd, moved = random.Random(5), 0
+    def test_random_pools(self):
+        """3,000 random pools: the head is base's with the switch on, and the lane's rows name the song, are SoundCloud rows,
+        are in no other lane and number SONG_SLOTS_N at most with the ones wave 1 holds"""
+        rnd, n, old = random.Random(5), 0, (E.SONG_SLOTS, E.W1_SRC_QUOTA)
         T = ["My House", "Flo Rida - My House", "My House (slowed)", "Flo Rida - Low", "Flo Rida Whistle", "In My House",
              "thugs in my house tonight", "My House x Low", "Housework"]
-        for _ in range(3000):
-            pool = [row(rnd.choice(T), i, src=rnd.choice(["soundcloud", "soundcloud", "youtube"]), dur=rnd.choice([30.0, 150.0]))
-                    for i in range(rnd.randint(0, 45))]
-            if pool and rnd.random() < .3:
-                rnd.choice(pool)["_slot_own"] = True
-            E.song_slot_mark(pool, ["my", "house"], hit("flo", "rida"))
-            E.SONG_SLOTS = False
-            a = E._head_quota(pool, 14)
-            self.assertEqual([id(c) for c in a], [id(c) for c in E._src_quota(pool, 14)])
-            E.SONG_SLOTS = True
-            b = E._head_quota(pool, 14)
-            A, B = {id(c) for c in a}, {id(c) for c in b}
-            new, out = [c for c in b if id(c) not in A], [c for c in a if id(c) not in B]
-            self.assertTrue(len(a) == len(b) == len(B) and len(new) == len(out) <= 2)
-            self.assertEqual([id(c) for c in a if c["source"] == "youtube"], [id(c) for c in b if c["source"] == "youtube"])
-            self.assertTrue(all(c["_slot"] for c in new) and not any(c["_slot"] for c in out))
-            moved += bool(new)
-        self.assertGreater(moved, 500)
-
-    def test_the_log_names_the_rows(self):
-        """who holds a slot, who got one and who lost it, titles and urls only; nothing with the switch off"""
-        pool = [row("My House", 0)] + [row("Flo Rida - Low %d" % i, i) for i in range(1, 20)] + [row("My house (Uptempo Remix)", 30)]
-        got, keep = [], E.tlog
-        E.tlog = lambda stage, secs, **kw: got.append((stage, kw))
         try:
-            self.head(pool, ["my", "house"], ["flo", "rida"], False)
-            self.assertFalse([g for g in got if g[0] == "song_slots"])
-            self.head(pool, ["my", "house"], ["flo", "rida"])
+            E.W1_SRC_QUOTA = True
+            for _ in range(3000):
+                pool = [row(rnd.choice(T), i, src=rnd.choice(["soundcloud", "soundcloud", "youtube"]), dur=rnd.choice([30.0, 150.0]))
+                        for i in range(rnd.randint(0, 45))]
+                for c in pool:
+                    c.update(rnd.choice([{}, {}, {}, {"_done": True}, {"recall_why": "length"}, {"fast_carry": True}]))
+                if pool and rnd.random() < .3:
+                    rnd.choice(pool)["_slot_own"] = True
+                E.song_slot_mark(pool, ["my", "house"], hit("flo", "rida"))
+                E.SONG_SLOTS = False
+                a = E._head_quota(pool, 14)
+                E.SONG_SLOTS = True
+                b = E._head_quota(pool, 14)
+                self.assertEqual([id(c) for c in a], [id(c) for c in b])
+                skip = {id(c) for c in rnd.sample(pool, min(3, len(pool)))}
+                got = E.song_slot_rows(pool, a, skip)
+                held = sum(1 for c in a if c.get("_slot"))
+                self.assertTrue(len(got) <= max(E.SONG_SLOTS_N - held, 1) and len({id(c) for c in got}) == len(got))
+                for c in got:
+                    self.assertTrue(c["_slot"] and c["source"] == "soundcloud" and id(c) not in skip and all(c is not h for h in a)
+                                    and not c.get("_done") and not c.get("recall_why") and not c.get("fast_carry"))
+                n += bool(got)
         finally:
-            E.tlog = keep
-        r = [kw for st, kw in got if st == "song_slots"]
-        u = "https://soundcloud.com/u/t%d"
-        self.assertEqual(r, [dict(where="t", held=[["My House", u % 0]], added=[["My house (Uptempo Remix)", u % 30]],
-                                  cut=[["Flo Rida - Low 13", u % 13]])])
+            E.SONG_SLOTS, E.W1_SRC_QUOTA = old
+        self.assertGreater(n, 300)
 
-    def test_an_error_leaves_the_head_alone(self):
-        pool = [row("Flo Rida - Low %d" % i, i) for i in range(20)] + [{"title": None, "source": "soundcloud", "_slot": True}]
-        self.assertEqual(len(E._head_quota(pool, 14)), 14)
+
+class Reads(unittest.TestCase):
+    """a slot row's section read uses none of the reads the hunt's own rows share"""
+    def run_(self):
+        r = E._SeekRun({"entries": [{"title": "My House", "m0": 60.0, "s": 1.0}],
+                        "slide": {"title": "My House", "tkey": E._title_key("My House"), "s": 1.0}})
+        return r
+
+    def test_the_counts_do_not_move(self):
+        r = self.run_()
+        for _ in range(40):
+            r._slot_tl.on = True
+            self.assertTrue(r._take_fetch() and r._take_fetch(pre=True) and r._take_fetch(reserve=True))
+            r._give_back()
+        r._slot_tl.on = False
+        self.assertEqual((r.fetches, r.late_n, r.slides, r.slides_weak), (0, 0, 0, 0))
+        n = sum(1 for _ in range(40) if r._take_fetch(reserve=True))
+        self.assertEqual(n, E.SEEK_MAX_FETCH)
+        r._slot_tl.on = True
+        self.assertTrue(r._take_fetch())                        # the hunt used them all up: a slot row still reads
+        r.close()
+
+    def test_a_slide_read_is_the_lanes_own(self):
+        old, seen = (E._SeekRun._slide_read, E.SLIDE_WEAK, E.SEEK_SLIDE), []
+        E._SeekRun._slide_read = lambda self, c, v, *a, **k: seen.append(c["url"]) or dict(a[-1], adopt=True, v=v, path="p", row={})
+        E.SLIDE_WEAK = E.SEEK_SLIDE = True
+        try:
+            r = self.run_()
+            r.entries = []
+            for i in range(10):
+                out = r.slot_read(row("My House", i), {"fp": .5, "core": .2}, "h", "clip.wav", {"fp": [1]}, "/tmp", i, None)
+                self.assertTrue(out["apart"] and out["weak"] and out["adopt"])
+            self.assertEqual((len(seen), r.slides, r.slides_weak, r.slot_weak), (10, 0, 0, 10))
+            self.assertFalse(r._slot_on())
+            self.assertIsNone(r.slot_read(row("Other", 1), {"fp": .5, "core": .2}, "h", "clip.wav", {"fp": [1]}, "/tmp", 1, None))
+            r.close()
+        finally:
+            E._SeekRun._slide_read, E.SLIDE_WEAK, E.SEEK_SLIDE = old
 
 
 if __name__ == "__main__":

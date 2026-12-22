@@ -10991,9 +10991,9 @@ class _RecallLane(object):
         # CRATE_SECT_RECALL (sect-1218): the recall and target lanes' rows get the section read a
         # wave row gets. Not the tempo lane ("tp"): it starts after seek_settle, which would never
         # see its readings. The run is the find_edit thread's own (captured here, on that thread).
-        self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd"))
+        self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd", "so"))
                      else None)
-        self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000}.get(prefix, 740000)
+        self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000, "so": 780000}.get(prefix, 740000)
         self.settle = _SETTLE.current() if SETTLE_SHADOW else None   # CRATE_SETTLE_SHADOW (read only)
 
     @property
@@ -11070,7 +11070,7 @@ class _RecallLane(object):
     def one(self, snap, i):
         t0 = time.time()
         inf = {}
-        if self.prefix != "hd":         # CRATE_HEARD_LINE's late rows keep full priority
+        if self.prefix not in ("hd", "so"):     # CRATE_HEARD_LINE's late rows and CRATE_SONG_SLOTS' keep full priority
             self._yield_cpu(inf)
         _row = None
         try:
@@ -11113,7 +11113,10 @@ class _RecallLane(object):
         _sk, _hv, _hp = None, v, got
         if self.seek is not None and not self.dead:
             try:
-                if self.seek.entry_for(snap.get("title")) is not None:
+                if self.prefix == "so":         # CRATE_SONG_SLOTS: its reads are its own
+                    _sk = self.seek.slot_read(dict(snap), v, got, self.clip_audio, self.clip_ctx,
+                                              self.tmp, self.idx0 + i, self)
+                elif self.seek.entry_for(snap.get("title")) is not None:
                     _sk = self.seek.rescore(dict(snap), v, got, self.clip_audio, self.clip_ctx,
                                             self.tmp, self.idx0 + i, bud=self, sync=True)
             except Exception:
@@ -11122,10 +11125,10 @@ class _RecallLane(object):
                 _sk = None                      # never here (sync), but never a dangling future
             if _sk is not None:
                 inf["sect"] = _sk.get("meas") + ("+" if _sk.get("adopt") else "")
-                if _sk.get("adopt"):
+                if _sk.get("adopt") and not _sk.get("apart"):
                     v, got = _sk["v"], _sk["path"]
         if self.dead:
-            for _x in {_hp, got, ((_sk or {}).get("alt") or {}).get("path")}:
+            for _x in {_hp, got, ((_sk or {}).get("alt") or {}).get("path"), (_sk or {}).get("path")}:
                 self._drop(_x)
             return None
         try:
@@ -11140,17 +11143,21 @@ class _RecallLane(object):
                    clip_tilt=v["clip_tilt"], cand_tilt=v["cand_tilt"], recall_lane=True)
         inf.update(ok=True, core=v.get("core"), fp=v.get("fp"))
         if _sk is not None:                     # CRATE_SECT_RECALL: both readings travel
-            if _sk.get("adopt"):
+            _on = bool(_sk.get("adopt")) and not _sk.get("apart")
+            if _on:
                 row.update(_sk["row"])
             row["_seek"] = {"entry": _sk["entry"], "meas": _sk["meas"],
                             "head_ok": _sk["head_ok"], "mix": _sk.get("mix", False),
                             "head": {"v": _hv, "path": _hp},
                             "sec": (_sk if _sk.get("adopt") else _sk.get("alt")),
-                            "state": "section" if _sk.get("adopt") else "head",
+                            "state": "section" if _on else "head",
                             "slide": bool(_sk.get("slide"))}
+            if _sk.get("weak"):
+                row["_seek"]["weak"] = True
             if _sk.get("own_mix"):
                 row["_seek"]["own_mix"] = True
-        if PAIR_READ and self.seek is not None and self.seek.pair and not (_sk or {}).get("adopt"):
+        if PAIR_READ and self.prefix != "so" and self.seek is not None and self.seek.pair \
+                and not (_sk or {}).get("adopt"):
             # CRATE_PAIR_READ: a two-song clip's lane row gets the whole-upload read as well
             _pfu = self.seek.pair_offer(dict(snap), _hv, _hp, self.clip_audio, self.clip_ctx,
                                         self.tmp, self.idx0 + i, self.hb)
@@ -11160,7 +11167,7 @@ class _RecallLane(object):
         eq_reread(row, self.clip_audio)
         inf["eq"] = [row.get("eq_head"), row.get("eq_window")]
         if self.dead:
-            for _x in {_hp, got, ((_sk or {}).get("alt") or {}).get("path")}:
+            for _x in {_hp, got, ((_sk or {}).get("alt") or {}).get("path"), (_sk or {}).get("path")}:
                 self._drop(_x)              # RETENTION: the head and any section window
             return None
         return row
@@ -11239,6 +11246,29 @@ class _RecallLane(object):
             _killpg(p)
         if ex is not None:
             ex.shutdown(wait=wait, cancel_futures=True)
+
+
+class _SlotLane(_RecallLane):
+    """CRATE_SONG_SLOTS' downloads: wave 1's rows beside it, the named producer's own upload after the
+    producer chase (start() again). Otherwise the recall lane: jobs read a snapshot, and no row
+    changes before the ranking pass joins them."""
+
+    def __init__(self, clip_audio, clip_ctx, tmp, hb=None):
+        super().__init__(clip_audio, clip_ctx, tmp, hb, prefix="so")
+
+    def start(self, rows, why="slot"):
+        with self.lock:
+            if self.closed or not rows:
+                return
+            if self.ex is None:
+                self.ex = ThreadPoolExecutor(max_workers=SONG_SLOTS_N + 1, thread_name_prefix="slot")
+                self.t0 = time.time()
+            for c in rows:
+                snap = {k: c.get(k) for k in ("url", "title", "source", "duration")}
+                snap["recall_why"] = why
+                self.jobs.append((c, self.ex.submit(self.one, snap, len(self.jobs))))
+            if self.settle is not None:
+                self.settle.lane_queued(len(rows))      # CRATE_SETTLE_SHADOW
 
 
 def _num(s):
@@ -13327,26 +13357,11 @@ def pair_picks(cands, run, wave=()):
 
 def pair_trim(head, run, n):
     """CRATE_PAIR_PICKS: `head` without `n` rows that are not downloaded yet: from the end, the ones
-    that name none of the clip's songs first, then the others, then the rows CRATE_SONG_SLOTS may
-    give a slot to (they sit near the end of the head), the named producer's own upload last. PAIR_PICKS
-    (9) and SONG_SLOTS_N (2) fit in the 14 together, so in wave 1 neither takes the other's place."""
+    that name none of the clip's songs first."""
     todo = [c for c in reversed(head) if not c.get("_done")]
-    out = sorted(todo, key=lambda c: 3 if c.get("_slot_own") else 2 if c.get("_slot") else
-                 int(bool(run._pair_hits(c.get("title")))))[:n]
+    out = sorted(todo, key=lambda c: bool(run._pair_hits(c.get("title"))))[:n]
     drop = {id(c) for c in out}
     return [c for c in head if id(c) not in drop]
-
-
-def pair_trim_n(head, n):
-    """CRATE_PAIR_PICKS, second wave: how many of `head`'s rows pair_trim may drop, `n` at most. The
-    slots CRATE_SONG_SLOTS still has to fill keep their rows. `_slot` marks every row that could take
-    one, and on a song everybody uploads that is the whole head, so only the open ones count: a slot
-    a downloaded row already holds asks for nothing, the named producer's own upload always for one."""
-    todo = [c for c in head if not c.get("_done")]
-    want = sum(1 for c in todo if c.get("_slot"))
-    held = sum(1 for c in head if c.get("_done") and c.get("_slot"))
-    own = any(c.get("_slot") and c.get("_slot_own") for c in todo)
-    return max(0, min(n, len(todo) - min(want, max(int(own), SONG_SLOTS_N - held))))
 
 
 def _fp_segs(c, u):
@@ -13755,6 +13770,8 @@ class _SeekRun(object):
         self.pair_fetches = 0
         self.pair_urls = set()      # their urls: CRATE_SLIDE_WEAK leaves those rows to this read
         self.pair_held = []         # fast lane rows whose head did not match, read once wave 1 starts
+        self._slot_tl = threading.local()   # CRATE_SONG_SLOTS: set while a slot row is read
+        self.slot_weak = 0          # ...and how many of those reads were CRATE_SLIDE_WEAK's
         self.pair_n = 0
         self.pair_adopted = 0
         self.pair_late = 0
@@ -14156,7 +14173,7 @@ class _SeekRun(object):
 
     def _give_back(self):
         with self.lock:
-            if self.fetches > 0:
+            if self.fetches > 0 and not self._slot_on():
                 self.fetches -= 1
             self.fetch_failed += 1
 
@@ -14197,11 +14214,26 @@ class _SeekRun(object):
                 best, bs = e, ov
         return best
 
+    def slot_read(self, c, v, head, clip_audio, clip_ctx, tmp, idx, bud):
+        """CRATE_SONG_SLOTS: the section or whole-upload read a wave row with this title would get, on
+        the slot lane's own thread and in none of the counts below, so it can never use up a read
+        one of the hunt's own rows still asks for. The lane has three rows at most."""
+        self._slot_tl.on = True
+        try:
+            return self.rescore(c, v, head, clip_audio, clip_ctx, tmp, idx, bud=bud, sync=True)
+        finally:
+            self._slot_tl.on = False
+
+    def _slot_on(self):
+        return getattr(self._slot_tl, "on", False)
+
     def _take_fetch(self, pre=False, reserve=False):
         """v2: a prefetch (started before the head is known) may use SEEK_MAX_FETCH minus
         SEEK_RESERVE; a row whose head already matched may also use the reserve, so its
         section is read and the comparison stays aligned against aligned. Total never
         exceeds SEEK_MAX_FETCH."""
+        if self._slot_on():
+            return True
         with self.lock:
             lim = SEEK_MAX_FETCH - (SEEK_RESERVE if (pre or not reserve) else 0)
             if self.fetches >= max(0, lim):
@@ -14271,7 +14303,9 @@ class _SeekRun(object):
         with self.lock:
             if self.closed:
                 return None
-            if fast:
+            if self._slot_on():
+                pass
+            elif fast:
                 if self.late_fast >= SECT_LATE_FAST_MAX:
                     return None
                 self.late_fast += 1
@@ -14581,6 +14615,13 @@ class _SeekRun(object):
             return out
         if self.settled or self.closed or clip_ctx is None or clip_ctx.get("fp") is None:
             return None
+        if self._slot_on():             # CRATE_SONG_SLOTS: read here, `apart` = seek_settle decides
+            if weak:
+                self.slot_weak += 1
+                out["weak"] = True
+            r = self._slide_read({k: c.get(k) for k in ("url", "title", "duration")}, dict(v),
+                                 clip_audio, clip_ctx, tmp, idx, bud, b_hit, out)
+            return dict(r, apart=True) if r else r
         with self.lock:
             lim = SLIDE_MAX if b_hit else max(0, SLIDE_MAX - SLIDE_RESERVE)
             # CRATE_SLIDE_WEAK: a weak read never uses up a slot one of today's rows may still ask for
@@ -14839,7 +14880,7 @@ class _SeekRun(object):
             if sk.get("weak"):
                 c["_seek"]["weak"] = True
             n += 1
-        if SLIDE_WEAK and self.slides_weak and _weak_moot(rows):
+        if SLIDE_WEAK and (self.slides_weak or self.slot_weak) and _weak_moot(rows):
             for c in rows:
                 if (c.get("_seek") or {}).get("weak"):
                     c.pop("_seek")
@@ -15237,12 +15278,17 @@ def _yt_cap(head, cands, yt_max):
 # songs, "My house (Uptempo Remix)" (Dg1zGcxxV6H) 113th, and the kelthraxx gate clip's own upload,
 # "wouldnt believe flipp", 36th behind "I still Believe in your eyes". (_producer_quota was written for
 # that last one, but it is handed a list already cut to `max_dl` rows, so it never adds one.) With the
-# flag on, SONG_SLOTS_N of the head's SoundCloud slots are for rows whose title is the song's name and
-# at most one word more, without the artist: first an upload by a producer the pool names, then the
-# closest title, then today's order. They take the slots of rows that don't name the song, last first,
-# then of the last rows. The head keeps its length and its YouTube rows. A one-word name gets no slots:
-# "FAF" is also a GloRilla song, and those rows would have pushed out Dgs8jQ8ohMU's crown, "Werenoi Faf
-# Speed Up", the only one of 174 crowned scans (14 to 21 December) that lost its place.
+# flag on, up to SONG_SLOTS_N SoundCloud rows whose title is the song's name and at most one word more,
+# without the artist, are downloaded BESIDE wave 1 on their own lane (_SlotLane), and after the producer
+# chase the named producer's own upload.
+# A SLOT ADDS A DOWNLOAD, IT NEVER PUSHES ONE OUT (Tuesday 22 December 2026). The first build gave
+# these rows two of the head's own places. "50 Cent - Just A Lil Bit (Wanuboi Remix)" (core 1.000), the
+# upload a user had voted for on Dg9LLXAxDn4, was one of the two rows that left, and the reel ended with
+# no answer. So the head is now the one the flag knows nothing about, and the lane's rows are invisible
+# to the hunt until the ranking pass, like the recall lane's: they settle nothing, count in no budget,
+# and use none of the section reads the hunt's own rows share (_SeekRun.slot_read).
+# Nothing starts once a scored row has settled the clip, and a row that settles it stops the lane. A
+# one-word name gets no slots: "FAF" is also a GloRilla song.
 SONG_SLOTS = _speed_flag("CRATE_SONG_SLOTS", False)
 SONG_SLOTS_N = 2
 _SLOT_TAIL = re.compile(r"\b(?:feat|ft|featuring|prod|with)\b.*$")
@@ -15271,7 +15317,7 @@ def song_slot_extra(title, name):
 
 
 def song_slot_mark(rows, name, artist_hit):
-    """Write what _song_slots reads on each row: `_slot_x` (extra words, None = names another song)
+    """Write what song_slot_rows reads on each row: `_slot_x` (extra words, None = names another song)
     and `_slot` (may take a song slot). Zero network."""
     for c in rows:
         x = song_slot_extra(c.get("title"), name)
@@ -15283,46 +15329,24 @@ def song_slot_mark(rows, name, artist_hit):
             and abs(_dur_s(c) - 30.0) >= 0.01)         # a 30.0 s SoundCloud row is a snippet
 
 
-def _song_slots(head, cands, where=""):
-    """CRATE_SONG_SLOTS: `head` with up to SONG_SLOTS_N of its SoundCloud rows given to rows of
-    `cands` (priority order) that name the song without the artist. Same length, same YouTube rows."""
-    ids = {id(c) for c in head}
-    want = [c for c in cands if c.get("_slot") and id(c) not in ids]
-    own = [c for c in want if c.get("_slot_own")][:1]
-    room = max(0, SONG_SLOTS_N - len(own) - sum(1 for c in head if c.get("_slot")))
-    rest = sorted((c for c in want if not any(c is o for o in own)), key=lambda c: c["_slot_x"])
-    picks = own + rest[:room]
-    out = [i for i in range(len(head) - 1, -1, -1)
-           if head[i].get("source") == "soundcloud" and not head[i].get("_slot")
-           and not head[i].get("_slot_own")]
-    out.sort(key=lambda i: head[i].get("_slot_x") is not None)     # stable: last rows first
-    new = list(head)
-    for i, c in zip(sorted(out[:len(picks)]), picks):
-        new[i] = c
-    def tu(rows):
-        return [[(c.get("title") or "")[:60], (c.get("url") or "")[:120]] for c in rows]
-    held = [c for c in head if c.get("_slot")]
-    if held or (picks and out):         # titles and urls only: who got the slots, who lost them
-        tlog("song_slots", 0.0, where=where, held=tu(held[:4]), added=tu(picks[:len(out)]),
-             cut=tu(head[i] for i in out[:len(picks)]))
-    return new
+def song_slot_rows(cands, wave, skip=(), own=False):
+    """CRATE_SONG_SLOTS: the rows of `cands` (priority order) the slot lane downloads beside `wave`:
+    the named producer's own upload, then the closest titles, SONG_SLOTS_N less the slot rows `wave`
+    holds already. `own`: the producer's upload only. `skip`: ids another lane has. Zero network."""
+    ids = {id(c) for c in wave} | set(skip)
+    want = [c for c in cands if c.get("_slot") and id(c) not in ids and not c.get("_done")
+            and not c.get("fast_carry") and not c.get("recall_why")]
+    mine = [c for c in want if c.get("_slot_own")][:1]
+    if own:
+        return mine
+    room = max(0, SONG_SLOTS_N - len(mine) - sum(1 for c in wave if c.get("_slot")))
+    return mine + sorted((c for c in want if not any(c is o for o in mine)),
+                         key=lambda c: c["_slot_x"])[:room]
 
 
 def _head_quota(cands, max_dl, where="head"):
-    """The download head every main wave uses: the source quotas, then CRATE_SONG_SLOTS when on."""
-    head = _src_quota(cands, max_dl, where)
-    if not SONG_SLOTS:
-        return head
-    try:                                # NEVER FATAL: an error = the head as without the flag
-        return _song_slots(head[:max_dl], cands, where)
-    except Exception as e:
-        tlog("song_slots", 0.0, where=where, error=type(e).__name__)
-        return head
-
-
-def _src_quota(cands, max_dl, where="head"):
-    """_sc_quota, then CRATE_W1_SRC_QUOTA's YouTube cap when on. Off, this is
-    `_sc_quota(cands, max_dl)` exactly. One tlog row when the cap cut."""
+    """The download head every main wave uses: _sc_quota, then CRATE_W1_SRC_QUOTA's YouTube cap
+    when on. Off, this is `_sc_quota(cands, max_dl)` exactly. One tlog row when the cap cut."""
     head = _sc_quota(cands, max_dl)
     if not W1_SRC_QUOTA:
         return head
@@ -17750,6 +17774,21 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _tg_launch = None               # ...and the thread that picks and starts them
     _hd_x, _hd_late, _hd_len = [], False, 0     # CRATE_HEARD_LINE: rows at the head of wave 1
     _hd_lane = _hd_launch = None    # ...and the late lane, when the search came back after wave 1
+    _so_lane = None                 # CRATE_SONG_SLOTS: its own downloads, beside wave 1
+
+    def _so_start(rows, where):
+        """CRATE_SONG_SLOTS: start these rows on the slot lane (made on first use)."""
+        nonlocal _so_lane
+        if not rows or not (_hb is None or _hb.evidence
+                            or (not _hb.dead and _hb.elapsed() <= _hb.T)):
+            return
+        if _so_lane is None:
+            _so_lane = _SlotLane(clip_audio, clip_ctx, tmp, _hb)
+            if _closers is not None:
+                _closers.append(_so_lane)
+        _so_lane.start(rows, why="slot_own" if where == "dl_main" else "slot")
+        tlog("song_slots", 0.0, where=where,
+             added=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120]] for c in rows])
     if cands:
         # carried fast-path rows never take a head slot: they are appended below, the
         # same rule as the creator lane and the comment links, so the 14-row head is the
@@ -17847,6 +17886,20 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             if _rc_lane is not None:
 
                 def _w1_hit(c, _h=_hit, _l=_rc_lane):
+                    if _h is not None:
+                        _h(c)
+                    if not _l.closed and recall_settles(c):
+                        _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
+                        _l.close()
+        if SONG_SLOTS and not recall_settled(cands):
+            try:                    # NEVER FATAL: no lane = the hunt exactly as without the flag
+                _so_start(song_slot_rows(sorted(cands, key=_dl_priority), wave1 + _style_x,
+                                         {id(c) for c in _rc_x}), "wave1")
+            except Exception as e:
+                tlog("song_slots", 0.0, where="wave1", error=type(e).__name__)
+            if _so_lane is not None:
+
+                def _w1_hit(c, _h=_w1_hit, _l=_so_lane):
                     if _h is not None:
                         _h(c)
                     if not _l.closed and recall_settles(c):
@@ -18127,6 +18180,12 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _tm0 = time.time()
     _main_pool = [c for c in cands if not c.get("fast_carry") and not c.get("rescue_q")]
     head = _producer_quota(_web_quota(_head_quota(_main_pool, max_dl, "dl_main"), max_dl), max_dl)
+    if SONG_SLOTS and not recall_settled(cands):
+        try:                            # the producer chase may have brought the producer's own upload
+            _so_start(song_slot_rows(cands, head, {id(c) for c, _f in (_so_lane.jobs if _so_lane else [])},
+                                     own=True), "dl_main")
+        except Exception as e:
+            tlog("song_slots", 0.0, where="dl_main", error=type(e).__name__)
     # CRATE_W1_SRC_QUOTA: the YouTube rows the cap kept out of this head still download while the
     # scan's cookie budget has a slot for them (appended below, after every other lane's rows)
     _w1_yt_x = []
@@ -18205,7 +18264,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     if _pair_app:
         _hd_app += _pair_app
         _seen_head.update(id(c) for c in _pair_app)
-        head = pair_trim(head, _seek_run(), pair_trim_n(head, len(_pair_app)))
+        head = pair_trim(head, _seek_run(), len(_pair_app))
     head = head + _appended + _hd_app
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),
@@ -18668,6 +18727,41 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                        for c in cands if c.get("heard_lane")])
         except Exception:
             pass
+
+    # CRATE_SONG_SLOTS: the slot rows join last, on the recall lane's terms. On a clip the hunt settled
+    # nothing is waited for, and a finished row counts only at CORE_SAME with FP_LEAD on every settling row
+    if _so_lane is not None:
+        try:
+            _so_t, _so_set = time.time(), recall_settled(cands)
+            if _so_set:
+                _so_best = max(float(c.get("fp") or 0) for c in cands if recall_settles(c))
+                _so_got = [(c, r) for c, r in _so_lane.finished()
+                           if RECALL_SETTLED_LEAD and (r.get("core") or 0) >= CORE_SAME
+                           and float(r.get("fp") or 0) >= _so_best + FP_LEAD]
+            else:
+                _so_got = _so_lane.join(_hb)
+            _so_lane.close()
+            _so_took = []
+            for c, r in _so_got:
+                if c.get("_done") or c.get("path"):
+                    continue
+                c.update(r)
+                c["_done"], c["recall_why"] = True, c.get("recall_why") or "slot"
+                _so_took.append(c)
+            if SLIDE_WEAK and _weak_moot(cands):
+                for c in _so_took:
+                    if (c.get("_seek") or {}).get("weak"):
+                        c.pop("_seek")
+            tlog("song_slots_end", time.time() - _so_t, settled=_so_set, n=len(_so_lane.jobs),
+                 took=len(_so_took), waited=_so_lane.waited, landed_waited=_so_lane.landed_waited,
+                 stopped_at=_so_lane.stopped_at,
+                 since_start=round(time.time() - (_so_lane.t0 or time.time()), 2),
+                 rows=[[(c.get("title") or "")[:50], (c.get("url") or "")[:120],
+                        any(c is t for t in _so_took), _so_lane.info.get(c.get("url"))]
+                       for c, _f in _so_lane.jobs])
+        except Exception as e:
+            tlog("song_slots_end", 0.0, error=type(e).__name__)
+            _so_lane.close()
 
     if SEEK_MOFF:
         _skr = _seek_run()

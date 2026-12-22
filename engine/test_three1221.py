@@ -16,78 +16,42 @@ def row(t, i, **kw):
 
 
 class Trim(unittest.TestCase):
-    """CRATE_SONG_SLOTS and CRATE_PAIR_PICKS both change the head"""
+    """CRATE_PAIR_PICKS changes the head, CRATE_SONG_SLOTS doesn't (its rows ride their own lane)"""
     def setUp(self):
-        self.f, E.PAIR_PICKS_ON = E.PAIR_PICKS_ON, True
+        self.f, E.PAIR_PICKS_ON = (E.PAIR_PICKS_ON, E.SONG_SLOTS), True
         self.run_ = E._SeekRun({"pair": ["My House", "Night Drive"]})
 
     def tearDown(self):
-        E.PAIR_PICKS_ON = self.f
+        E.PAIR_PICKS_ON, E.SONG_SLOTS = self.f
 
-    def test_a_slot_row_is_the_last_to_go(self):
-        head = [row("My House a", 1), row("Night Drive b", 2), row("random", 3), row("my house", 4, _slot=True),
-                row("kryd presents", 5, _slot_own=True)]
-        t = lambda n: [c["url"][-1] for c in E.pair_trim(head, self.run_, n)]
-        self.assertEqual([t(n) for n in range(6)], [list("12345"), list("1245"), list("145"), list("45"), ["5"], []])
-
-    def test_a_song_everybody_uploads(self):
-        """30 uploads titled just the song's name, all of them slot rows, and 2, 5 or 9 rows naming both songs: the second
-        wave downloads nothing on top of the picks (af6d752f's case: a cap on every slot row downloaded 2, 5 and 9 more)"""
-        for both in (0, 2, 5, 9):
-            cands = [row("My House (slowed)", i, _slot=True) for i in range(30)]
-            pairs = [row("My House x Night Drive", 100 + i) for i in range(both)]
-            wave1 = cands[:14]
-            picks = E.pair_picks(cands + pairs, self.run_, wave1)
-            self.assertEqual(len(picks), both)
-            wave1 = picks + E.pair_trim(wave1, self.run_, len(picks))
-            for c in wave1:
-                c["_done"] = True
-            head = cands[:14]
-            app = [c for c in picks if id(c) not in {id(x) for x in head}]
-            head = E.pair_trim(head, self.run_, E.pair_trim_n(head, len(app)))
-            self.assertEqual(sum(1 for c in head if not c.get("_done")), 0, both)
-
-    def test_only_open_slots_are_kept(self):
-        n = lambda rows, k=9: E.pair_trim_n(rows, k)
-        S_, D = dict(_slot=True), dict(_slot=True, _done=True)
-        a = [row("My House", 1, **S_)]
-        self.assertEqual(n(a), 0)                                          # the only row left holds a slot: it stays
-        self.assertEqual(n(a + [row("My House", 2, **D)]), 0)              # one slot filled, one open
-        self.assertEqual(n(a + [row("My House", i, **D) for i in (2, 3)]), 1)           # both filled already
-        own = [row("My House", 1, _slot_own=True, **S_)]
-        self.assertEqual(n(own + [row("My House", i, **D) for i in (2, 3)]), 0)         # the producer's own upload stays
-        self.assertEqual(n(own + a + [row("My House", i, **D) for i in (2, 3)]), 1)
-        self.assertEqual(n([row("x", i) for i in range(5)], 3), 3)         # no slot rows: the number asked for
-        self.assertEqual(n([row("x", i) for i in range(5)]), 5)
-        self.assertEqual(n([]), 0)
-
-    def test_without_slots_it_is_the_old_trim(self):
+    def test_the_trim_never_looks_at_slot_marks(self):
         rnd = random.Random(3)
         for _ in range(500):
-            head = [row(rnd.choice(["My House", "Night Drive", "x", "My House x Night Drive"]), i, _done=rnd.random() < .3)
-                    for i in range(rnd.randint(0, 14))]
+            head = [row(rnd.choice(["My House", "Night Drive", "x", "My House x Night Drive"]), i, _done=rnd.random() < .3,
+                        _slot=rnd.random() < .3, _slot_own=rnd.random() < .1) for i in range(rnd.randint(0, 14))]
             n = rnd.randint(0, 9)
             todo = [c for c in reversed(head) if not c["_done"]]
             drop = {id(c) for c in sorted(todo, key=lambda c: bool(self.run_._pair_hits(c["title"])))[:n]}
             self.assertEqual(E.pair_trim(head, self.run_, n), [c for c in head if id(c) not in drop])
 
-    def test_both_fit_in_the_fourteen(self):
-        """2,000 random heads: wave 1 as the hunt builds it holds every pick and every slot row, 14 rows at most"""
-        self.assertTrue(E.PAIR_PICKS + E.SONG_SLOTS_N <= 14)
+    def test_the_slot_lane_takes_what_the_head_and_the_picks_left(self):
+        """2,000 random pools: wave 1 is the same with the slots on, and no slot row is one wave 1 downloads"""
         rnd = random.Random(4)
         for _ in range(2000):
             cands = [row(rnd.choice(["My House", "Night Drive", "x", "y", "My House x Night Drive", "Flo - My House"]), i)
                      for i in range(rnd.randint(0, 50))]
-            wave1 = cands[:14]
-            for c in rnd.sample(wave1, min(2, len(wave1))):
-                c["_slot"] = True
-            picks = E.pair_picks(cands, self.run_, wave1)
-            ids = {id(c) for c in picks}
-            keep = [c for c in wave1 if id(c) not in ids]
-            out = picks + E.pair_trim(keep, self.run_, max(0, len(picks) + len(keep) - 14))
-            self.assertEqual(len(out), max(len(wave1), min(14, len(ids | {id(c) for c in wave1}))))
-            have = {id(c) for c in out}
-            self.assertTrue(ids <= have and all(id(c) in have for c in wave1 if c.get("_slot")))
+            E.song_slot_mark(cands, ["my", "house"], lambda c: "flo" in c["title"].lower())
+            out = []
+            for on in (False, True):
+                E.SONG_SLOTS = on
+                wave1 = E._head_quota(cands, 14)[:14]
+                picks = E.pair_picks(cands, self.run_, wave1)
+                ids = {id(c) for c in picks}
+                keep = [c for c in wave1 if id(c) not in ids]
+                out.append(picks + E.pair_trim(keep, self.run_, max(0, len(picks) + len(keep) - 14)))
+            self.assertEqual([id(c) for c in out[0]], [id(c) for c in out[1]])
+            slot = E.song_slot_rows(cands, out[1])
+            self.assertTrue(len(slot) <= E.SONG_SLOTS_N and not {id(c) for c in slot} & {id(c) for c in out[1]})
 
 
 class OneRead(unittest.TestCase):

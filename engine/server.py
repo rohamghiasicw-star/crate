@@ -6796,31 +6796,49 @@ def _fig_fp_hold(top, cand):
 # bucket 0 and the figure both call anything inside about 2% exact, so between two such uploads the
 # order is decided by EQ, plays and the figure's other legs. DhGMUCptjnj crowned "FUNK CONTRA" at
 # 1.019 (fp 0.955) over the TikTok version at 1.000 (fp 0.966); on DeiVsAYK9pZ the figure moved the
-# crown from fp 0.967 at 1.000 to fp 0.929 at 1.010. With the flag on, a crown at least one step of
-# verify()'s speed grid (0.95%) off gives way to a gate-clean row that reads the clip's own speed
+# crown from fp 0.967 at 1.000 to fp 0.929 at 1.010. With the flag on, a crown clearly off the clip's
+# speed (more than CLOSER_OFF) gives way to a gate-clean row that reads the clip's own speed
 # with a real speed reading, a saturated core, a fingerprint no unrelated song reaches (the wrong
 # pairs top out at 0.690) and at most CLOSER_FP_DROP under the crown's. The row still has to beat
-# its own time-reversed copy. The drop is 0.02 because of Dgdb9D1A5r_: "montagem guerreiro (slowed)
+# its own time-reversed copy. CLOSER_OFF was one step of verify()'s speed grid (0.96%) until Dg96p0mIZM6
+# (Tuesday 22 December 2026): the upload users had voted for, "VUKEINE - SKORN (Ultra Slowed)", reads
+# 1.0096 and lost its crown to a re-upload at 1.000. One step is the grid's own error, so it is no reason
+# to move. And an upload by the artist or producer named in its title, or by Shazam's artist, keeps the
+# crown up to CLOSER_OWN_OFF. The drop is 0.02 because of Dgdb9D1A5r_: "montagem guerreiro (slowed)
 # - edit audio" at 1.000 sat 0.060 under the crown, and read whole it is only 0.046 over its reversed
 # copy, so nothing proves it. The other six rivals of the week sit from 0.011 under to 0.085 over.
 CLOSER_SPEED = os.environ.get("CRATE_CLOSER_SPEED", "0").strip().lower() in ("1", "true", "yes", "on")
-CLOSER_OFF = 0.0125         # |log2 speed| of a crown that is a grid step or more off
-CLOSER_ON = 0.006           # |log2 speed| of the row that may take its place
+CLOSER_OFF = 0.012          # a crown stays unless its speed is more than this off the clip's
+CLOSER_OWN_OFF = 0.02       # ...and more than this when the artist or producer uploaded it
+CLOSER_ON = 0.005           # the row that may take its place reads the clip's speed within this
 CLOSER_FP = 0.75
 CLOSER_FP_DROP = 0.02
 CLOSER_CONF = 0.30          # verify() writes 1.0 under 0.10 confidence, so 1.0 alone proves nothing
 
 
-def _closer_speed(top, source_v, rows):
+def _own_upload(c, artist=""):
+    """Did somebody the title names, or the artist Shazam named, upload `c`? Reads the uploader and
+    the SoundCloud account name. "north" on "Skillet - Monster (slowed & reverb)" did not."""
+    n = E._norm_name
+    title, url = c.get("title") or "", (c.get("url") or "").split("/")
+    up = {n(c.get("uploader")), n(url[3]) if len(url) > 4 and "soundcloud.com" in url[2] else ""}
+    up = {u for u in up if len(u) >= 3 and not E.EDIT_WORDS.search(u)}
+    who = [artist or ""] + E._extract_prod_handles([title]) + re.findall(r"^(.+?)\s[-\u2013\u2014|]\s", title)
+    who = {n(w) for x in who for w in re.split(r",|&|/|\bfeat\.?|\bft\.?|\bx\b|\band\b|\bvs\.?", x, flags=re.I)}
+    who = {w for w in who if len(w) >= 3 and not E.EDIT_WORDS.search(w)}
+    return any(len(u) >= 4 and u in n(title) for u in up) or any(w in u for w in who for u in up)
+
+
+def _closer_speed(top, source_v, rows, artist=""):
     """-> the (pool_index, cand, source_v) rows that may replace `top`, best fingerprint first."""
     def d(c):
         v = c.get("vspeed_locked")
         if v is None:
             v = c.get("vspeed")
-        return abs(math.log2(float(v))) if v and float(v) > 0 else None
+        return round(abs(float(v) - 1.0), 6) if v and float(v) > 0 else None
     try:
         d0 = d(top) if top is not None and source_v is None else None
-        if d0 is None or d0 < CLOSER_OFF:
+        if d0 is None or d0 <= (CLOSER_OWN_OFF if _own_upload(top, artist) else CLOSER_OFF):
             return []
         out = []
         for r in rows or []:
@@ -9510,7 +9528,7 @@ def _phase2(ctx, on_cand=None):
             if CLOSER_SPEED and top is not None and not mash:
                 # CRATE_CLOSER_SPEED: an upload at the clip's own speed over one 1% to 2% off. Not on
                 # a clip the audio confirmed holds two songs: the rival may be one song of the pair.
-                for _r in _closer_speed(top, _source_v, [r for r in _clean_all if r[0] not in _rejects]):
+                for _r in _closer_speed(top, _source_v, [r for r in _clean_all if r[0] not in _rejects], base_artist):
                     _why = _time_reversed_null(src.get("audio"), _r[1].get("url"), _r[1].get("core"),
                                                floor=0.0, seek=_seek_of(_r[1]))
                     E.tlog("closer_speed", 0.0, ok=not _why, frm=(top.get("title") or "")[:60],
