@@ -204,6 +204,15 @@ class ClosestProven(unittest.TestCase):
                                                     3: (TEMPO, ITALO)}, "Outside", "x"))
         self.assertEqual(len(rows), 1)
 
+    def test_a_card_already_over_the_unrelated_level_stays(self):
+        """ig Dg-cZILPvdb, bench hold two: the card's own upload read fp 0.6818 at 0.842x, and a
+        proven copy sat further off at 1.332x. Both are the song, so today's card stands."""
+        mine = cand("Dopebwoy - Hans Kazan (Sped Up)", "https://sc/sped", 0.9177, 0.6818, 0.842)
+        far = cand("Hans Kazan ( slowed reverb )", "https://sc/slow", 1.0, 0.8688, 1.332)
+        r = self.res([shown(mine, TEMPO, 25), shown(far, TEMPO, 25)], base_song="Hans Kazan", base_artist="Dopebwoy")
+        S._closest_pick(r)
+        self.assertEqual(r["closest"]["url"], mine["url"])
+
     def test_a_crown_is_never_changed(self):
         ex = shown(ONEHEART, TILT, 90)
         r = self.res([ex, shown(ITALO, TEMPO, 25)], exact=ex)
