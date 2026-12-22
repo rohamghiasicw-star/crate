@@ -63,12 +63,33 @@ async def walk(b, origin, i, size):
     await ctx.close()
 
 
+async def replay(b, origin):
+    """An owner past onboarding (booted without the reels) taps Replay onboarding: slide 1 has the three reels."""
+    ctx = await b.new_context(viewport={"width": 390, "height": 844}, has_touch=True, color_scheme="dark", user_agent=T.UA)
+    await ctx.add_init_script("if(!sessionStorage.t){sessionStorage.t=1;localStorage.setItem('addify-onboarded','1');localStorage.setItem('addify-own','1');}window.__pwm=" + json.dumps({"pro": False}) + ";" + (T.STORE % {"P": "ios", "M": T.MONTHLY, "Y": T.YEARLY}) + T.INSET % (47, 34))
+    asked = []
+
+    async def flags(route):
+        ex = "ex=1" in route.request.url; asked.append(ex)
+        await route.fulfill(status=200, content_type="application/json", body=json.dumps(F.flags(None, ex=ex)))
+    await ctx.route("**/onb/flags*", flags)
+    pg = await ctx.new_page(); await pg.goto(origin + "/?engine=" + origin, wait_until="load"); await pg.wait_for_timeout(1500)
+    check("replay: a phone past onboarding boots without the reels", asked and not any(asked), asked)
+    await pg.evaluate("()=>onbReplayAll()")
+    try:
+        await pg.wait_for_selector("#ob-ex2", timeout=4000); ok = True
+    except Exception:
+        ok = False
+    check("replay: Replay onboarding shows the three reels", ok, asked)
+    await ctx.close()
+
+
 async def main():
     from playwright.async_api import async_playwright
     origin = T.LG.Mock(T.HTML).start()
     async with async_playwright() as p:
         b = await p.chromium.launch(channel=os.environ.get("PW_BROWSER") or None, headless=True, args=["--autoplay-policy=no-user-gesture-required", "--mute-audio"])
-        await asyncio.gather(walk(b, origin, 0, (390, 844)), walk(b, origin, 1, (375, 667)), walk(b, origin, 2, (430, 932)))
+        await asyncio.gather(walk(b, origin, 0, (390, 844)), walk(b, origin, 1, (375, 667)), walk(b, origin, 2, (430, 932)), replay(b, origin))
         await b.close()
     print("%d failed" % bad); sys.exit(1 if bad else 0)
 

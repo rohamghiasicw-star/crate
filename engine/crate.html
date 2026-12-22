@@ -10108,7 +10108,11 @@ function onbBootOpen(note){var gone=false, open=function(){if(gone) return; gone
   (ONB_FLAGS||Promise.resolve()).then(open); setTimeout(open,1500);}
 /* OWNER PREVIEW (Roham, 14 Dec): You tab > "Replay onboarding", only with ONB_NEW. Clears this phone's onboarding-seen
    state (and the pin card's once-only mark) and opens the first-run flow from slide 1, as a fresh install sees it. */
-function onbReplayAll(){onbSet('addify-onboarded',null); onbSet('addify-onb-at',null); onbSet('addify-pin-shown',null); onbSet('addify-onb-tab',null);
+function onbReplayAll(asked){
+  if(!ONB_EX&&asked!==true){   // a phone past onboarding boots without the example reels: ask for them, then replay (at most 2.5 s; no answer = the plain slide 1)
+    var went=false, go=function(){if(went) return; went=true; onbReplayAll(true);}; setTimeout(go,2500);
+    fetch(ENGINE+'/onb/flags?ex=1',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(f){if(f&&!went) exSet(f);}).catch(function(){}).then(go); return;}
+  onbSet('addify-onboarded',null); onbSet('addify-onb-at',null); onbSet('addify-pin-shown',null); onbSet('addify-onb-tab',null);
   PIN_DUE=false; PIN_SRC=''; ONB_TAB='ig'; ONB_NEW_NEXT=null; nav('idle'); setTimeout(function(){ONB_OWNREPLAY=true; openOnb(0,'first');},250);}
 /* PAYWALL LIVE 1219: THE ONBOARDING'S PAYWALL STEP (step 2, A2i), between "Share a reel to Addify" and "Let's try it on a
    reel", in the new flow only (ONB_NEW; v5 has no Try it). Shown only with a store, and only once a real entitlement
