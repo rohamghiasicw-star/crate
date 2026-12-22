@@ -7060,7 +7060,10 @@ def _closest_usable(r, song_words, artist_words=(), artist_names=()):
 # upload at fp >= 0.70. With this flag, on a hunt with no crown:
 #   - the best proven row (core >= CORE_SAME, raw fp >= CLOSEST_PROVEN_FP, refused for tempo, EQ or
 #     a speed title only, its title naming the song) joins the shown list when it sat past row 6;
-#   - _closest_pick chooses among proven rows when there is one.
+#   - _closest_pick chooses among proven rows when there is one, and only while today's pick sits
+#     at or under the unrelated-song level (E.FP_FLOOR). Over it the card already names this song,
+#     and a proven copy may be further off in speed: ig Dg-cZILPvdb on the test box, card fp 0.6818
+#     at 0.842x against a proven copy at 1.332x.
 # Never on a clip the audio confirmed holds two songs: there a proven upload of ONE song would push
 # the mashup's own upload off the card. Display only: no crown, no rank and no row's figure changes.
 # Off by default.
@@ -7072,6 +7075,11 @@ _CLOSEST_PROVEN_KINDS = ("tempo", "tilt", "speedclaim")
 def _fp_proven(core, fp):
     return (isinstance(core, (int, float)) and isinstance(fp, (int, float)) and not isinstance(fp, bool)
             and core >= E.CORE_SAME and fp >= CLOSEST_PROVEN_FP)
+
+
+def _fp_related(fp):
+    """The row's raw fp sits over the unrelated-song level, so it may well be this recording."""
+    return isinstance(fp, (int, float)) and not isinstance(fp, bool) and fp > E.FP_FLOOR
 
 
 def _show_proven_row(candidates, rejects, base_song, base_artist):
@@ -7125,7 +7133,9 @@ def _closest_pick(res, where="hunt"):
             ok = [r for r in ok if r.get("url") != ex.get("url")]
             ex = None
         if CLOSEST_PROVEN and not ex and not res.get("mashup"):
-            ok = [r for r in ok if _fp_proven(r.get("core"), r.get("fp_raw"))] or ok
+            _pv = [r for r in ok if _fp_proven(r.get("core"), r.get("fp_raw"))]
+            if _pv and not _fp_related(sorted(ok, key=_closest_key)[0].get("fp_raw")):
+                ok = _pv
         if ex and (ex.get("url") or ex.get("title")):
             pick = {"kind": "crown", "url": ex.get("url"), "title": ex.get("title"),
                     "fig": ex.get("fig"), "why": "the crowned upload"}
