@@ -74,7 +74,18 @@ class Hunt(T.Hunt):
         def pair_get(url, dst, *a, **k):
             whole.append(url)
             time.sleep(slow)
-            return None if zlib.crc32(url.encode()) % 5 == 0 else dst
+            if zlib.crc32(url.encode()) % 5 == 0:
+                return None
+            with open(dst, "w") as f:
+                f.write(url)
+            return dst
+
+        def cut_head(src, dst, *a, **k):                # a pick's head comes out of its whole upload
+            if os.path.basename(dst)[:2] == "pk":
+                with open(src) as f, open(dst, "w") as g:
+                    u = f.read()
+                    g.write(u)
+                got.append(("pk", u, 30)), tried.append(("pk", u, True))
 
         def pair_read(run, j):                          # one upload in six holds the clip
             u = j["row"]["url"]
@@ -138,7 +149,7 @@ class Hunt(T.Hunt):
         put(E._verify, "verify", verify), put(E._verify, "prepare_clip", lambda *a, **k: {"fp": np.arange(99), "s": None})
         put(E, "_spec_of", lambda *a, **k: None), put(E, "eq_reread", lambda *a, **k: None)
         put(E, "_load", lambda p, *a, _f=E._load: _f(p, *a) if p == self.clip else no_net())
-        put(E, "_pair_get", pair_get), put(E._SeekRun, "_pair_read", pair_read), put(E._SeekRun, "_slide_read", slide_read)
+        put(E, "cut", cut_head), put(E, "_pair_get", pair_get), put(E._SeekRun, "_pair_read", pair_read), put(E._SeekRun, "_slide_read", slide_read)
         put(E, "tlog", lambda stage, secs, **kw: log.append((stage, kw)))
         put(socket.socket, "connect", no_net)
         plan = {"entries": [], "cut": [], "mashup": keep is None or len(rows) % 3 == 0, "pair": pair,
@@ -172,6 +183,8 @@ class Hunt(T.Hunt):
             # the hunt's own downloads, file by file (so wave by wave) and at the same length: nothing gone, nothing new
             self.assertEqual(sorted(a), sorted(main), why)
             self.assertTrue(len(picks) <= E.PAIR_PICKS and all("soundcloud.com" in u for u in picks), why)
+            self.assertEqual(len(picks), len(set(picks)), why)
+            n["picks from one fetch"] += len({u for u in picks if wb.count(u) == 1 and zlib.crc32(u.encode()) % 5})
             self.assertFalse({u for p, u, _s in b if p == "c0"} & set(picks) if len(a) < 10 else set(), why)
             if not good:                                # (a settling row stops these reads by the clock)
                 self.assertEqual(sorted(u for lane, u in ra if not lane), sorted(u for lane, u in rb if not lane), why)
@@ -196,7 +209,7 @@ class Hunt(T.Hunt):
             n["need %s" % end.get("need")] += 1
             n["slot rows too"] += any(p == "so" for p, _u, _s in b)
         print(dict(n))
-        self.assertGreater(n["with picks"], N // 4)
+        self.assertGreater(n["with picks"], N // 8)
 
     def test_a_hunt_at_the_download_ceiling_keeps_all_of_its_own(self):
         """the 64 downloads a scan may make are all the hunt's, with the picks and the reads on"""

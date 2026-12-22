@@ -184,11 +184,11 @@ class Names(Flags):
         try:
             E._sc_media_url = media
             E._slide_fetch = lambda u, d, st, span, t, b, i: calls.append(("slide", st, span)) or d
-            E._sc_hls_section = lambda e, d, st, s, bud, t0, mono, rate: calls.append((st, s, mono, rate)) or d
+            E._sc_hls_section = lambda e, d, st, s, bud, t0, info: calls.append((st, s)) or d
             real = E._pair_get
             info = {}
             self.assertEqual(real("https://soundcloud.com/u/x", "d.wav", 240.0, 15.0, None, info), "d.wav")
-            self.assertEqual((calls, info), ([(0.0, 99.5, True, SR)], {"via": "hls_par"}))
+            self.assertEqual((calls, info), ([(0.0, 99.5)], {"via": "hls_raw"}))
 
             def boom(*a, **k):
                 raise RuntimeError("segment 403")
@@ -294,26 +294,17 @@ class Read(Flags):
         run.close()
         self.assertIsNone(go(row))
 
-    def test_fetch_beside_the_head(self):
+    def test_which_rows_are_fetched(self):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})
         row = lambda t, u="https://soundcloud.com/u/right": {"url": u, "title": t, "duration": 80}
         self.assertIsNone(run.pair_fetch(row("Naza - Tout Donner"), self.tmp, 1, None))
         self.assertIsNone(run.pair_fetch(row("red cum", "https://youtu.be/x"), self.tmp, 1, None))
         fs = [run.pair_fetch(row("red cum"), self.tmp, 20 + i, None) for i in range(E.PAIR_FETCH_MAX + 2)]
         self.assertEqual(sum(1 for f in fs if f is not None), E.PAIR_FETCH_MAX)
-        x = run.pair_fetch(row("red cum"), self.tmp, 29, None, extra=True)      # a pick's is on top
-        self.assertTrue(x.result(timeout=30)[0])
-        run.pair_drop(x)
-        path = fs[0].result(timeout=30)[0]
-        self.assertTrue(os.path.exists(path))
-        for f in fs:
-            run.pair_drop(f)                                # the head matched: nothing is left behind
-        for f in fs[:E.PAIR_FETCH_MAX]:
-            if not f.cancelled():
-                f.result(timeout=30)
-        time.sleep(0.2)
-        self.assertEqual([x for x in os.listdir(self.tmp) if x.startswith("pr2")], [])
-        run.close()
+        self.assertTrue(os.path.exists(run.pair_whole(row("red cum"), self.tmp, 49, None)[0]))      # a pick's is on top
+        run.close()                                         # the hunt is over: what still lands is deleted
+        time.sleep(0.5)
+        self.assertTrue(all(f.done() for f in fs[:E.PAIR_FETCH_MAX]))
         self.assertIsNone(run.pair_fetch(row("red cum"), self.tmp, 9, None))
 
     def test_join_never_waits_long(self):
