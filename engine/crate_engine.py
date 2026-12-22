@@ -1984,6 +1984,48 @@ _FSP.TLOG = tlog    # SHAZAM ROUTE HEALTH: find_song writes its "shazam_route" r
 POOL_LOG = _speed_flag("CRATE_POOL_LOG", False)
 
 
+# CRATE_DEDUP_FP (onesong-1221, Monday 21 December 2026), default OFF. THE RIGHT UPLOAD WAS THROWN
+# OUT AS A DUPLICATE OF A WRONG ONE. The shelf's dedup calls two rows the same audio when both cores
+# are at CORE_SAME and speed and bass agree, but core reads 1.000 on unrelated songs too
+# (core-saturation.md). On DhGr8VeST-9 "BEHEMOTH [slowed]" (fp 0.935 at the clip's own speed) was
+# dropped behind "Cool for the summer (slowed + reverbed)" (fp 0.545), and on DhLVgUsN3vD
+# "Unforgettable (edit audio)" (0.698) behind a plain "Unforgettable" at 0.467; the crown's own fp
+# floor then refused the row that was kept. With the flag on, a row at noise level (0 < fp <= 0.62,
+# the crown's floor) only collapses other rows at noise level. Real duplicates still collapse, and a
+# row with no fp reading is treated as before.
+DEDUP_FP = os.environ.get("CRATE_DEDUP_FP", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+def dedup_noise(c):
+    """True when this row's raw fp is a reading, at the level unrelated songs reach."""
+    try:
+        return 0.0 < float(c.get("fp") or 0.0) <= FP_FLOOR
+    except (TypeError, ValueError):
+        return False
+
+
+def dedup_shelf(ranked):
+    """find_edit's shelf dedup (moved out of it unchanged so a test can reach it): the first row
+    of each same-speed / same-bass cluster of saturated rows, in rank order."""
+    def _edit_sig(c):
+        v = max(0.25, min(4.0, c.get("vspeed", 1.0) or 1.0))
+        return (round(float(np.log2(v)) * 50),          # ~1.4% speed buckets
+                round((c.get("cand_tilt") or 0.0) / 2.0))   # 2 dB bass buckets
+    seen_sig, deduped = set(), []
+    for c in ranked:
+        if c.get("core", 0) >= CORE_SAME:      # only collapse provably identical audio
+            sig = _edit_sig(c)
+            if DEDUP_FP and dedup_noise(c):
+                sig = ("noise",) + sig         # CRATE_DEDUP_FP: stands for no real match
+            # CORRECTIONS 2026-09-29: never collapse the owner-confirmed upload into another
+            # upload of the same audio; WHICH upload is exactly what the owners corrected
+            if sig in seen_sig and not c.get("correction"):
+                continue
+            seen_sig.add(sig)
+        deduped.append(c)
+    return deduped
+
+
 def pool_log(cands, ranked=(), keep=(), queries=(), where="hunt", since=None):
     if not _TLOG_PATH:
         return
@@ -18446,21 +18488,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # same speed, same bass tilt. Keep the strongest representative of each cluster so
     # the shelf offers real alternatives instead of repeats, and so the decisiveness
     # margin below compares against a genuine rival rather than a copy of the winner.
-    def _edit_sig(c):
-        v = max(0.25, min(4.0, c.get("vspeed", 1.0) or 1.0))
-        return (round(float(np.log2(v)) * 50),          # ~1.4% speed buckets
-                round((c.get("cand_tilt") or 0.0) / 2.0))   # 2 dB bass buckets
-    seen_sig, deduped = set(), []
-    for c in ranked:
-        if c.get("core", 0) >= CORE_SAME:      # only collapse provably identical audio
-            sig = _edit_sig(c)
-            # CORRECTIONS 2026-09-29: never collapse the owner-confirmed upload into another
-            # upload of the same audio; WHICH upload is exactly what the owners corrected
-            if sig in seen_sig and not c.get("correction"):
-                continue
-            seen_sig.add(sig)
-        deduped.append(c)
-    ranked = deduped
+    ranked = dedup_shelf(ranked)
     # decisive = the audio verdict is clear, not a play-count guess: a real edit on top
     # with a genuine match margin over the next edit rival.
     decisive = False
