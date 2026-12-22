@@ -7158,8 +7158,10 @@ function unVkeys(u,d){
    on the count reads FREE_SCANS: the pill and its bars, the You tab's line, "N scans left", the paywall's gate, the edit
    lock on the last free scan (lockDue). The line below is the default and the history. */
 var FREE_SCANS=freeScansKept();
+function freeScansHas(){try{return !!localStorage.getItem('addify-free-n');}catch(e){return false;}}
 function freeScansKept(){var n=0; try{n=parseInt(localStorage.getItem('addify-free-n'),10)||0;}catch(e){} return (n>=1&&n<=50)?n:3;}
 function freeScansSet(v){var n=parseInt(v,10); if(!(n>=1&&n<=50)) return;
+  if(n<FREE_SCANS&&freeScansHas()&&scansUsed()>0) return;   // FREE SCANS 1222: a phone already told 4 and part way through them keeps its 4
   try{localStorage.setItem('addify-free-n',String(n));}catch(e){}
   if(n===FREE_SCANS) return; FREE_SCANS=n;
   try{paintPill();}catch(e){}
@@ -8742,7 +8744,7 @@ function ownerOn(){
   OWN=true; PRO=true; try{localStorage.setItem('addify-own','1');}catch(e){}
   PW_DUE=false; try{kcPush();}catch(e){} try{paintPill();}catch(e){} try{lockClear();}catch(e){}   // EDIT LOCK 1219: owner mode is Plus
   fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
-    .then(function(f){if(f){ONB_NEW=f.tryit===true; if(f.free_scans!=null) freeScansSet(f.free_scans);} onbReplayAll();});}
+    .then(function(f){if(f){ONB_NEW=f.tryit===true; ONB_PW=f.onb_pw!==false; if(f.free_scans!=null) freeScansSet(f.free_scans);} onbReplayAll();});}
 function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); return;} if(busy) return; opt=opt||{}; if(RUN_GATE){RUN_NEXT={raw:raw,opt:opt,arr:'arrived' in opt?opt.arrived:shareArrival()}; return;}
   // ROUND 6C (SHARE-R6-01): a link that arrives while Listen records (a share, EngineBridge's run) ends the recording
   // first: the mic is released and nothing is sent, so the recording never replaces the link's card or spends a scan
@@ -9991,6 +9993,9 @@ var DEMO_URL='https://www.tiktok.com/@bouch.szn/video/7651437319941066005', DEMO
 /* ONB_NEW: the server says this phone gets the new flow (GET /onb/flags, onbflags.py: CRATE_ONB_TRYIT, off by default,
    "owners" = only a phone with an owner cookie). False until it answers, and on any error or an older server: v5 unchanged. */
 var ONB_NEW=false, ONB_NEW_NEXT=null, ONB_FLAGS=null;
+/* ONBOARDING PAYWALL OFF 1222 (Roham, Tue 22 Dec 2026: people use the app before they buy): the server's onb_pw (CRATE_ONB_PAYWALL,
+   onbflags.py). false = the paywall step never shows in onboarding, a replay included; an older server says nothing = shown. */
+var ONB_PW=true;
 /* ONBFIX 1216 (F4, L6): ONB_FLAGS settles when the answer (or an error) is in; a fresh install opens onboarding after it
    (onbBootOpen, at most 1.5 s), and the splash waits for it too (lxTry, inside its own cap). An answer that lands while
    someone is past slide 1 never swaps the flow under their finger: it waits for onbClose. */
@@ -9998,6 +10003,7 @@ function onbFlagsLoad(){var done; ONB_FLAGS=new Promise(function(r){done=r;});
   try{fetch(ENGINE+'/onb/flags',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
   .then(function(j){var v=!!(j&&j.tryit===true);
     if(j&&j.free_scans!=null) freeScansSet(j.free_scans);   // FREE SCANS 1219: the server's number
+    if(j) ONB_PW=j.onb_pw!==false;
     if(onbOpen()&&onbMode==='first'&&onbStep>0){ONB_NEW_NEXT=v; done(); return;}
     var was=ONB_NEW; ONB_NEW=v; done(); if(was!==ONB_NEW) onbFlagsPainted();})
   .catch(function(){done();});}catch(e){done();}
@@ -10021,7 +10027,7 @@ function onbReplayAll(){onbSet('addify-onboarded',null); onbSet('addify-onb-at',
    Replay onboarding (ONB_OWNREPLAY, set by onbReplayAll, ended by onbClose) shows it, muted like "Show paywall"
    (PW_PREVIEW): none of its onb_pw_* or pw_* events reach the stats. */
 var ONB_OWNREPLAY=false, onbPwSeen=false;
-function onbPwDue(){if(!STORE) return false; if(ONB_OWNREPLAY&&OWN) return true; return PRO_KNOWN&&!PRO;}
+function onbPwDue(){if(!STORE||!ONB_PW) return false; if(ONB_OWNREPLAY&&OWN) return true; return PRO_KNOWN&&!PRO;}
 /* ONB FREE 1219: the step is reached from "Try it on a reel" (then Try it follows) or from "Start scanning" (then it is the
    last screen and Home follows). onbPwThen remembers which; its free button and Plus turning on both go there. */
 var onbPwThen='try';

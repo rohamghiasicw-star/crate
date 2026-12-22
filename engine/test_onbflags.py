@@ -44,9 +44,14 @@ class OnbFlags(unittest.TestCase):
         # FREE SCANS 1219: CRATE_FREE_SCANS rides on the same answer; default 3, a whole number 1 to 50, else 3
         F.reload({}); self.assertEqual(F.flags(None)["free_scans"], 3)
         F.reload({"CRATE_FREE_SCANS": "4"}); self.assertEqual(F.flags(None)["free_scans"], 4); self.assertEqual(F.free_scans(), 4)
-        F.reload({"CRATE_FREE_SCANS": " 4 ", "CRATE_ONB_TRYIT": "all"}); self.assertEqual(F.flags(None), {"tryit": True, "free_scans": 4})
+        F.reload({"CRATE_FREE_SCANS": " 4 ", "CRATE_ONB_TRYIT": "all"}); self.assertEqual(F.flags(None), {"tryit": True, "free_scans": 4, "onb_pw": True})
         for bad in ("0", "-2", "51", "four", "", "3.5"):
             F.reload({"CRATE_FREE_SCANS": bad}); self.assertEqual(F.flags(None)["free_scans"], 3, bad)
+
+    def test_onboarding_paywall_switch(self):
+        # ONBOARDING PAYWALL OFF 1222: on unless CRATE_ONB_PAYWALL is 0 or off
+        for v, want in ((None, True), ("1", True), ("", True), ("0", False), (" off ", False), ("OFF", False)):
+            F.reload({} if v is None else {"CRATE_ONB_PAYWALL": v}); self.assertIs(F.flags(None)["onb_pw"], want, v)
 
     def test_no_owner_keys_on_the_box(self):
         O.reload({})

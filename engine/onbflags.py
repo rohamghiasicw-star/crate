@@ -17,20 +17,26 @@ else is 3) rides on the same answer as `free_scans`. The page (crate.html, freeS
 it for the next launch, and every count it shows or gates on follows it: the free-scan pill, the You tab's line, the
 "N scans left" note, the paywall's gate and the edit lock on the last free scan. The friend's share page
 (sharelink.py) prints the same number.
+
+ONBOARDING PAYWALL OFF 1222 (Roham, Tue 22 Dec 2026: "they need to use the app before they buy"). CRATE_ONB_PAYWALL
+rides on the same answer as `onb_pw`: unset or anything else = the paywall step shows in onboarding as before, "0" /
+"off" = it never does, and "Try it on a reel" goes straight to the Instagram / TikTok slide.
 """
 import os
 
 MODE = "0"
 FREE_DEFAULT = 3
 FREE = FREE_DEFAULT
+ONB_PW = True
 
 
 def reload(env=None):
-    global MODE, FREE
+    global MODE, FREE, ONB_PW
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
     FREE = free_from(env.get("CRATE_FREE_SCANS"))
+    ONB_PW = (env.get("CRATE_ONB_PAYWALL") or "1").strip().lower() not in ("0", "off")
     return MODE
 
 
@@ -50,7 +56,7 @@ def free_scans():
 def flags(owner):
     """The /onb/flags answer for a request from `owner` (owners.who: a name or None)."""
     on = MODE in ("1", "all") or (MODE == "owners" and bool(owner))
-    return {"tryit": bool(on), "free_scans": FREE}
+    return {"tryit": bool(on), "free_scans": FREE, "onb_pw": ONB_PW}
 
 
 reload()
