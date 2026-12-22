@@ -10176,16 +10176,17 @@ function exOpen(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; if(!ex.clip) return
       '<div class="exapps"><span>'+DROP+'AirDrop</span><span>'+MSG+'Messages</span><button type="button" id="exaddify"><i><img src="'+APP_ICON+'" alt=""></i>Addify<b class="excoach ex2">Tap Addify</b></button><span>'+MAIL+'Mail</span><span>'+NOTES+'Notes</span></div>'+
       '<div class="exlist"><div>Copy'+COPY+'</div><div>Add to Reading List'+BOOK+'</div></div></div>';
   document.body.appendChild(v); onbEv('onb_ex_open'); var vid=v.querySelector('video'), gone=false, g=function(id){return document.getElementById(id);}, to=function(n){v.setAttribute('data-s',n);};
-  /* Android's back button knows nothing of this view, so it left the app from here (seen Tue 22 Dec 2026). A history entry
-     while the reel is open makes back mean the same as the arrow: one sheet back, then slide 1. */
-  var held=false, hold=function(){if(!PLAY) return; try{history.pushState({ex:1},''); held=true;}catch(e){}},
-      pop=function(){if(gone) return; held=false; var n=+v.getAttribute('data-s'); if(n){to(n-1); hold();} else shut();};
+  /* Android's back button knows nothing of this view, so it left the app from here (seen Tue 22 Dec 2026). One history entry
+     per tap makes back mean the same as the arrow: one sheet back, then slide 1. Pushed inside the tap: Android skips an
+     entry that no tap made (tried on the emulator the same day). */
+  var held=0, hold=function(){if(!PLAY) return; try{history.pushState({ex:1},''); held++;}catch(e){}},
+      pop=function(){if(gone) return; held=Math.max(0,held-1); var n=+v.getAttribute('data-s'); if(n) to(n-1); else shut();};
   if(PLAY){window.addEventListener('popstate',pop); hold();}
-  var shut=function(){if(gone) return; gone=true; window.removeEventListener('popstate',pop); if(held){held=false; try{history.back();}catch(e){}} try{vid.pause(); vid.removeAttribute('src'); vid.load();}catch(e){} v.remove();};
+  var shut=function(){if(gone) return; gone=true; window.removeEventListener('popstate',pop); if(held){try{history.go(-held);}catch(e){} held=0;} try{vid.pause(); vid.removeAttribute('src'); vid.load();}catch(e){} v.remove();};
   vid.onerror=function(){vid.onerror=null; vid.removeAttribute('src');};   // a clip that won't load leaves its picture: the taps still work
   var pl=vid.play(); if(pl&&pl.catch) pl.catch(function(){if(gone) return; vid.muted=true; var q=vid.play(); if(q&&q.catch) q.catch(function(){});});
-  g('exback').onclick=function(){var n=+v.getAttribute('data-s'); if(n) to(n-1); else shut();};
-  g('exshare').onclick=function(){to(1); onbEv('onb_ex_share');}; g('exshareto').onclick=function(){to(2); onbEv('onb_ex_shareto');};
+  g('exback').onclick=function(){if(held){history.back(); return;} var n=+v.getAttribute('data-s'); if(n) to(n-1); else shut();};
+  g('exshare').onclick=function(){to(1); hold(); onbEv('onb_ex_share');}; g('exshareto').onclick=function(){to(2); hold(); onbEv('onb_ex_shareto');};
   g('exaddify').onclick=function(){this.onclick=null; try{vid.pause();}catch(e){} exStart(i); setTimeout(shut,480);};   // the scan starts underneath first, so Home never flashes
   v.addEventListener('click',function(e){if(e.target.closest('button')) return; v.classList.remove('exnudge'); void v.offsetWidth; v.classList.add('exnudge'); setTimeout(function(){v.classList.remove('exnudge');},420);});}   // a tap anywhere else shakes the label
 function exStart(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; onbEv('onb_try_scan'); DEMO_DONE=false; EX_ON=true; onbDone();
