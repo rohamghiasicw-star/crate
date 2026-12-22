@@ -1,0 +1,156 @@
+"""CRATE_PAIR_PICKS and CRATE_PAIR_READ never push a download out (mashup-1222, Tuesday 22 December 2026). The whole hunt,
+find_edit, on random search results with the network, the downloads, verify() and the reads stubbed, run twice on a clip Shazam
+heard two songs on: switches off, then on, CRATE_SONG_SLOTS on in both or off in both. Every row the hunt downloads with them
+off it downloads with them on, in the same wave, every read it makes it still makes, and the rest are PAIR_PICKS rows at most.
+Built on onesong's test_slots_add.py. No network.   python3 test_pairs_add.py [number of pools]"""
+import asyncio
+import collections
+import os
+import random
+import socket
+import sys
+import time
+import unittest
+import zlib
+
+os.environ.setdefault("CRATE_YTDLP_WORKER", "0")
+N = int(sys.argv.pop(1)) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 16
+import numpy as np  # noqa: E402
+import crate_engine as E  # noqa: E402
+import test_slots_add as T  # noqa: E402
+
+PAIRS = [[T.SONG, "Fake Love"], ["Red cum", "Blow"], ["Blow", T.SONG]]
+MORE = ["Red cum", "red cum (slowed)", "RedCum Tiktok Loop", "Blow", "blow sped up", "Blow hoodtrap", "red cum x blow",
+        "wouldnt believe x blow", "Fake Love x Wouldn't Believe"]
+
+
+def pool(rnd):
+    rows = T.pool(rnd)
+    for c in rows:
+        if rnd.random() < .35:
+            c["title"] = rnd.choice(MORE)
+    return rows
+
+
+class Hunt(T.Hunt):
+    test_every_download_is_still_made = None            # onesong's own test, run by its own file
+
+    def pair_hunt(self, rows, on, slots, pair, good, slow, slide, fast):
+        """-> (downloads [(file prefix, url)], pair fetches, slide reads, log, result)"""
+        saved, got, log, whole, reads = [], [], [], [], []
+
+        def put(o, k, v):
+            saved.append((o, k, getattr(o, k)))
+            setattr(o, k, v)
+
+        def search(spec, *a, **k):
+            q = str(spec[0] if isinstance(spec, (tuple, list)) else spec)
+            r = random.Random(zlib.crc32(q.encode()))
+            return [dict(c, query=q) for c in rows if r.random() < .5]
+
+        def dl(url, dst, seconds=20, timeout=15, abort=None, **kw):
+            p = os.path.basename(dst)[:2]
+            got.append((p, url, seconds))
+            self.assertEqual(p == "pk", bool(getattr(E._LANE_TL, "pick", False)), dst)      # counted apart (dl_clip)
+            if slow:
+                time.sleep(slow * (zlib.crc32(url.encode()) % 7) / 7.0)
+            with open(dst, "w") as f:
+                f.write(url)
+            return dst
+
+        def verify(clip, path, seconds=20, clip_ctx=None, **kw):
+            with open(path) as f:
+                x = zlib.crc32(f.read().encode()) % 1000 / 1000.0
+            hit = x < good
+            return {"spectral": .5, "fp": .8 if hit else .4 + x / 5, "arr": .1, "core": 1.0 if hit else x / 2, "score": x,
+                    "same": hit, "speed": 1.0, "bass_delta": 0.0, "lag": 0.0, "speed_conf": .5, "clip_tilt": 0.0, "cand_tilt": 0.0}
+
+        def pair_get(url, dst, *a, **k):
+            whole.append(url)
+            time.sleep(slow)
+            return None if zlib.crc32(url.encode()) % 5 == 0 else dst
+
+        def pair_read(run, j):                          # one upload in six holds the clip
+            u = j["row"]["url"]
+            j["pre"].result()
+            if zlib.crc32(u.encode()) % 6:
+                return {"adopt": False}
+            return {"adopt": True, "v": dict(j["v"], fp=.79, core=1.0, score=1.0, same=True), "path": "/x", "fp": .79, "core": 1.0,
+                    "row": {"seek_at": 30.0, "seek_clip_at": None, "core_head": j["v"]["core"], "fp_head": j["v"]["fp"]}}
+
+        def slide_read(run, c, v, clip, ctx, tmp, idx, *a, **k):
+            reads.append((idx >= 700000, c.get("url")))
+            return {"entry": E._title_key(T.SONG), "meas": "absent", "adopt": False, "mix": False, "head_ok": False, "alt": None,
+                    "slide": True}
+
+        def no_net(*a, **k):
+            raise OSError("no network in this test")
+        put(E, "SONG_SLOTS", slots), put(E, "PAIR_READ", on), put(E, "PAIR_PICKS_ON", on), put(E, "W1_SRC_QUOTA", True)
+        put(E, "SEEK_MOFF", True), put(E, "SEEK_SLIDE", True), put(E, "SLIDE_WEAK", slide)
+        put(E, "SLIDE_MAX", 99), put(E, "SLIDE_WEAK_MAX", 99)       # first come first read: with room for all, all are read
+        put(E, "_run_search", search), put(E, "dl_clip", dl), put(E, "web_search_edits", lambda *a, **k: [])
+        put(E, "_producer_search", lambda *a, **k: [dict(rows[0], url="https://soundcloud.com/kryd/own", source="soundcloud",
+                                                         uploader="kryd", title="wouldnt believe flipp (prod.kryd)",
+                                                         duration=150.0, query="producer")])
+        put(E._verify, "verify", verify), put(E._verify, "prepare_clip", lambda *a, **k: {"fp": np.arange(99), "s": None})
+        put(E, "_spec_of", lambda *a, **k: None), put(E, "eq_reread", lambda *a, **k: None)
+        put(E, "_load", lambda p, *a, _f=E._load: _f(p, *a) if p == self.clip else no_net())
+        put(E, "_pair_get", pair_get), put(E._SeekRun, "_pair_read", pair_read), put(E._SeekRun, "_slide_read", slide_read)
+        put(E, "tlog", lambda stage, secs, **kw: log.append((stage, kw)))
+        put(socket.socket, "connect", no_net)
+        plan = {"entries": [], "cut": [], "mashup": True, "pair": pair,
+                "slide": {"title": T.SONG, "tkey": E._title_key(T.SONG), "s": 1.0} if slide else None}
+        try:
+            E.seek_plan_arm(plan)
+            r = asyncio.run(E.find_edit(self.clip, "", "", T.SONG, T.ART, "", max_dl=14,
+                                        **({"hints": ["%s x %s" % tuple(pair)], "pair": list(pair)} if fast else {})))
+        finally:
+            for o, k, v in reversed(saved):
+                setattr(o, k, v)
+        return got, whole, reads, log, r
+
+    def test_every_download_is_still_made(self):
+        rnd, n = random.Random(int(os.environ.get("SEED", 11))), collections.Counter()
+        for k in range(N):
+            rows, good = pool(rnd), rnd.choice([0.0, 0.0, 0.0, .03, .1])
+            slots, slide, pair, slow = rnd.random() < .6, rnd.random() < .5, rnd.choice(PAIRS), rnd.choice([0.0, .02])
+            fast = rnd.random() < .5                    # comments named the pair: the fast lane runs first
+            a, wa, ra, la, A = self.pair_hunt(rows, False, slots, pair, good, slow, slide, fast)
+            b, wb, rb, lb, B = self.pair_hunt(rows, True, slots, pair, good, slow, slide, fast)
+            why = (k, slots, slide, pair, good, slow, fast)
+            self.assertFalse([1 for p, _u, _s in a if p == "pk"] + wa + [1 for st, _k in la if st.startswith("pair_")], why)
+            err = [(st, kw) for st, kw in lb if (st.startswith("pair_") or st == "seek_settle") and kw.get("error")]
+            self.assertFalse(err, why)
+            main = [x for x in b if x[0] != "pk"]
+            picks = [u for p, u, _s in b if p == "pk"]
+            # the hunt's own downloads, file by file (so wave by wave) and at the same length: nothing gone, nothing new
+            self.assertEqual(sorted(a), sorted(main), why)
+            self.assertTrue(len(picks) <= E.PAIR_PICKS and all("soundcloud.com" in u for u in picks), why)
+            self.assertFalse({u for p, u, _s in b if p == "c0"} & set(picks) if len(a) < 10 else set(), why)
+            if not good:                                # (a settling row stops these reads by the clock)
+                self.assertEqual(sorted(u for lane, u in ra if not lane), sorted(u for lane, u in rb if not lane), why)
+            # no new row = the same ranking, row for row; and where the hunt had its answer there is no new row
+            va = [(c["url"], c.get("core"), c.get("fp")) for c in A["ranked"]]
+            vb = [(c["url"], c.get("core"), c.get("fp")) for c in B["ranked"]]
+            new = {c["url"] for c in B["ranked"] if c.get("pair_pick") or c.get("pair_read") == "adopted"}
+            if not new:
+                self.assertEqual(va, vb, why)
+            end = next((kw for st, kw in lb if st == "pair_picks_end"), {})
+            settled = any(core >= E.CORE_SAME and fp > E.FP_FLOOR for _u, core, fp in va)
+            if settled:
+                self.assertFalse(new, why)
+            n["hunts"] += 1
+            n["fast lane first"] += any(st == "fast_dl_score" for st, _k in lb)
+            n["picks"] += len(picks)
+            n["with picks"] += bool(picks)
+            n["picks ranked"] += bool({c["url"] for c in B["ranked"] if c.get("pair_pick")})
+            n["reads adopted"] += bool([1 for c in B["ranked"] if c.get("pair_read") == "adopted"])
+            n["settled by the hunt"] += settled
+            n["need %s" % end.get("need")] += 1
+            n["slot rows too"] += any(p == "so" for p, _u, _s in b)
+        print(dict(n))
+        self.assertGreater(n["with picks"], N // 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

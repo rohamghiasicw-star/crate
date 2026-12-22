@@ -1,6 +1,7 @@
 """Offline tests for mashup-1221 (2026-12-21), TWO-SONG CLIPS:
 CRATE_PAIR_READ (a row whose first 20 s did not match is read whole and aligned piece by piece) and
-CRATE_PAIR_PICKS (wave 1 downloads rows that name the songs Shazam heard). No network, no Shazam.
+CRATE_PAIR_PICKS (rows that name the songs Shazam heard are downloaded beside wave 1). No network, no Shazam.
+The whole hunt with both on is test_pairs_add.py.
 run: cd <engine dir> && /usr/bin/python3 test_mashup1221.py [-v]
      (also with CRATE_PAIR_READ=1 CRATE_PAIR_PICKS=1 in the environment: every test sets its own)"""
 import os
@@ -18,6 +19,15 @@ import crate_engine as E  # noqa: E402
 SR = E._verify.SR
 FP = {"title": "Red cum", "artist": "ZWE1HVNDXR", "mashup": {"pair": ["Red cum", "Blow"]},
       "songs": [{"title": "Red cum"}, {"title": "Blow"}], "sections": []}
+
+
+def hits(*rows):
+    """seek_hit_row's rows: (title, window start, timeskew[, rate])"""
+    return [{"title": r[0], "sid": "1", "off": r[1], "ts": r[2], "rate": r[3] if len(r) > 3 else 1.0,
+             "moff": 10.0, "junk": False} for r in rows]
+
+
+HITS = hits(("Blow", 18.0, -0.0022), ("Red cum", 0.0, 0.0), ("Blow", 36.0, -0.003))     # Dfqr4OvAWUT
 
 
 def tune(seed, secs, sr=SR):
@@ -53,24 +63,44 @@ class Plan(Flags):
         plan = {"entries": [], "cut": [], "mashup": True, "slide": None}
         E._seek_plan = lambda fp, *a, **k: dict(plan)
         E.PAIR_READ = E.PAIR_PICKS_ON = False
-        self.assertEqual(E.seek_plan(FP, []), plan)
+        self.assertEqual(E.seek_plan(FP, HITS), plan)
         run = E._SeekRun(dict(plan, pair=["Red cum", "Blow"]))
         self.assertIsNone(run.pair)
-        self.assertIsNone(run.pair_head_s({"url": "https://youtu.be/x", "source": "youtube"}))
         self.assertIsNone(run.pair_offer({"url": "https://soundcloud.com/a/b"}, {"core": 0, "fp": 0},
                                          "/x", "/clip", {"fp": np.arange(9)}, self.tmp, 1, None))
         self.assertEqual(E.pair_picks([{"title": "Red cum"}], run), [])
 
     def test_one_song_clip_gets_no_pair(self):
         E._seek_plan = lambda fp, *a, **k: {"entries": [], "cut": [], "mashup": False, "slide": None}
-        p = E.seek_plan({"title": "Red cum", "songs": [{"title": "Red cum"}]}, [])
+        p = E.seek_plan({"title": "Red cum", "songs": [{"title": "Red cum"}]}, HITS)
         self.assertFalse((p or {}).get("pair"))
         self.assertIsNone(E._SeekRun(p).pair)
 
     def test_two_song_clip_gets_both(self):
         E._seek_plan = lambda fp, *a, **k: None
-        run = E._SeekRun(E.seek_plan(FP, []))
-        self.assertEqual(sorted(sorted(w) for w in run.pair), [["blow"], ["cum", "red"]])
+        run = E._SeekRun(E.seek_plan(FP, HITS))
+        self.assertEqual([sorted(w) for w in run.pair], [["blow"], ["cum", "red"]])
+
+    def test_which_clips(self):
+        """Shazam's answers on live two-song scans of Thu 17 to Mon 21 Dec 2026"""
+        E._seek_plan = lambda fp, *a, **k: None
+        pair = lambda h, fp=FP: (E.seek_plan(fp, h) or {}).get("pair")
+        self.assertEqual(pair(hits(("RING AROUND", 0.0, 0.0001), ("RING AROUND", 12.0, 0.0001),        # DgGqT9WI2CT
+                                   ("Vastatio", 42.0, 0.0002), ("Vastatio", 54.0, 0.0004))), ["RING AROUND", "Vastatio"])
+        self.assertEqual(pair(hits(("Wildest Dreams", 0.0, 0.0214), ("Wildest Dreams", 6.0, 0.0214),   # ZSGVYM3NY
+                                   ("This Could Be Us", 30.0, 0.0))), ["Wildest Dreams", "This Could Be Us"])
+        # one song under two spellings, and one that only the slowed probe gave (ZT542Bu92)
+        two = hits(("Chunk Up The Duece (feat. Paul Wall & UGK)", 6.0, 0.03), ("Dj Rolling Coster", 0.0, 0.0004),
+                   ("Chunk up the Deuce", 24.0, 0.0283), ("Diamonds in My Mouth", 0.0, 0.0, 1.2))
+        self.assertEqual(pair(two), ["Chunk Up The Duece (feat. Paul Wall & UGK)", "Dj Rolling Coster"])
+        self.assertIsNone(pair([dict(h, ts=0.004) if h["title"] == "Dj Rolling Coster" else h for h in two]))
+        # refused: a second name from one window off the catalogue's speed, no song heard twice, the mark missing
+        self.assertIsNone(pair(hits(("Selfie Pulla", 0.0, 0.0001), ("Selfie Pulla", 12.0, 0.0001), ("Greece Leadbas", 6.0, 0.01))))
+        self.assertIsNone(pair(hits(("Lost in Space", 0.0, 0.0101), ("Feels Like 2016", 6.0, 0.0001))))
+        self.assertIsNone(pair(HITS, {"title": "Blow"}))
+        self.assertIsNone(pair([dict(h, junk=True) if h["title"] == "Red cum" else h for h in HITS]))
+        for bad in ([], None, [{"title": None}], [{"title": "Blow", "rate": "x"}], [{"title": "Blow"}]):
+            self.assertIsNone(pair(bad))
 
 
 class Names(Flags):
@@ -92,32 +122,56 @@ class Names(Flags):
                  "duration": 60} for i, (t, q) in enumerate([
                      ("Naza - Tout Donner", "a"), ("blow", "a"), ("blow kesha remix long name here", "a"),
                      ("red cum", "b"), ("red cum sped up", "b"), ("red cum x blow", "b"),
-                     ("red cum (1 hour)", "b")])]
+                     ("red cum (1 hour)", "b"), ("red cum", "c")])]
         rows[6]["duration"] = 3600
-        picks = lambda wave=(): [c["title"] for c in E.pair_picks(rows, self.run_, wave)]
+        rows[7].update(url="https://www.youtube.com/watch?v=abcdefghijk", source="youtube")
+        picks = lambda wave=(), skip=(): [c["title"] for c in E.pair_picks(rows, self.run_, wave, skip)]
         old, E.PAIR_PICKS = E.PAIR_PICKS, 4
         try:
             self.assertEqual(picks(), ["red cum x blow", "red cum", "blow", "red cum sped up"])
-            # wave 1 names two already: two single rows are missing, and none it holds is picked twice
-            self.assertEqual(picks([rows[1], rows[3], rows[0]]),
-                             ["red cum x blow", "red cum sped up", "blow kesha remix long name here"])
-            # wave 1 is full of named rows: only the row naming two songs
-            self.assertEqual(picks([rows[1]] * 4), ["red cum x blow"])
+            # the song wave 1 holds the fewest rows of goes first, and no row wave 1 or another lane has is picked
+            self.assertEqual(picks([rows[3], rows[0]]), ["red cum x blow", "blow", "red cum sped up", "blow kesha remix long name here"])
+            self.assertEqual(picks([rows[3], rows[0]], [rows[5]]), ["blow", "red cum sped up", "blow kesha remix long name here"])
+            # wave 1 is full of rows of one song: the other one's, and the row naming two
+            self.assertEqual(picks([dict(rows[1], url="u%d" % i) for i in range(4)]), ["red cum x blow", "red cum", "red cum sped up"])
+            for n in range(5):
+                E.PAIR_PICKS = n
+                self.assertEqual(picks(), ["red cum x blow", "red cum", "blow", "red cum sped up"][:n])
         finally:
             E.PAIR_PICKS = old
         rows[3]["_done"] = True
         self.assertNotIn("red cum", picks())
+        self.assertEqual(E.pair_picks(rows, None), [])
 
-    def test_trim_keeps_done_and_named_rows(self):
-        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
-        row = lambda t: {"url": "u/" + t, "title": t}
-        head = [dict(row("aragon"), _done=True), row("aragon 2"), row("red cum loop"), row("aragon 3"), row("aragon 4")]
-        got = [c["title"] for c in E.pair_trim(head, run, 2)]
-        self.assertEqual(got, ["aragon", "aragon 2", "red cum loop"])
-        # nothing unnamed left to drop: named rows go too, from the end, never a downloaded one
-        self.assertEqual([c["title"] for c in E.pair_trim(head, run, 9)], ["aragon"])
-        self.assertEqual([c["title"] for c in E.pair_trim(head, run, 3)], ["aragon", "red cum loop"])
-        self.assertEqual(E.pair_trim(head, run, 0), head)
+    def test_the_hunts_own_answer_stands(self):
+        """pair_need: how many songs a row must name to join, from what the hunt's own rows read"""
+        row = lambda core, fp, v=1.0, **k: dict({"core": core, "fp": fp, "vspeed": v, "path": "/x"}, **k)
+        self.assertEqual(E.pair_need([]), 1)
+        self.assertEqual(E.pair_need([row(0.4, 0.55), row(1.0, 0.60), row(1.0, 0.8, 1.2)]), 1)    # nothing that could be crowned
+        self.assertEqual(E.pair_need([row(0.4, 0.55), row(0.628, 0.657)]), 2)                      # ZSGVYM3NY
+        self.assertEqual(E.pair_need([row(1.0, 0.85)]), 99)
+        weak = {"weak": True, "head": {"v": {"core": .1, "fp": .5}}, "sec": {"v": {"core": .9, "fp": .7, "speed": 1.0}}}
+        self.assertEqual(E.pair_need([row(0.1, 0.5, _seek=weak)]), 2)
+
+    def test_picks_have_a_count_of_their_own(self):
+        """a pick's download never uses up one of the 64 a scan may make (CRATE_BUDGET_DOWNLOAD)"""
+        old = {k: getattr(E, k) for k in ("DM_ON", "_is_dm", "_dl_dm")}
+        cap, E.BUDGET_CAPS["download"] = E.BUDGET_CAPS["download"], 2
+        tok = E.SCAN_TALLY.set(E.ScanTally())
+        try:
+            E.DM_ON, E._is_dm, E._dl_dm = True, lambda u: True, lambda u, dst, *a: dst
+            get = lambda: E.dl_clip("https://soundcloud.com/u/x", "/tmp/none.wav")
+            E._LANE_TL.pick = True
+            self.assertEqual([get() for _ in range(3)], ["/tmp/none.wav"] * 3)
+            E._LANE_TL.pick = False
+            self.assertEqual([get() for _ in range(3)], ["/tmp/none.wav"] * 2 + [None])
+            self.assertEqual(E.SCAN_TALLY.get().snapshot()["calls"], {"pick": 3, "download": 2})
+        finally:
+            E._LANE_TL.pick = False
+            E.SCAN_TALLY.reset(tok)
+            E.BUDGET_CAPS["download"] = cap
+            for k, v in old.items():
+                setattr(E, k, v)
 
     def test_fetch_falls_back_and_skips_previews(self):
         old = {k: getattr(E, k) for k in ("_sc_media_url", "_sc_hls_section", "_slide_fetch")}
@@ -167,14 +221,14 @@ class Read(Flags):
             return dst
         E._pair_get = fetch
 
-    def go(self, name, head=None):
+    def go(self, name, need=1, title="red cum"):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})
         u = "https://soundcloud.com/u/" + name
         x = self.up[name]
         h = os.path.join(self.tmp, "head_%s.wav" % name)
         E._verify._write_wav(x[:20 * SR], h)
         v = E._verify.verify(self.clip, h, 20, clip_ctx=self.ctx)
-        c = {"url": u, "title": "red cum", "duration": len(x) / float(SR), "source": "soundcloud"}
+        c = {"url": u, "title": title, "duration": len(x) / float(SR), "source": "soundcloud"}
         fut = run.pair_offer(c, v, h, self.clip, self.ctx, self.tmp, 7, None)
         self.assertIsNotNone(fut)
         c["_pair_fut"] = (fut, {"v": v, "path": h}, True)
@@ -182,7 +236,7 @@ class Read(Flags):
             c[k] = v[kk]
         c["path"] = h
         fut.result(timeout=60)
-        n = run.pair_join([c], None)
+        n = run.pair_join([c], None, need)
         run.close()
         return run, c, n, v
 
@@ -192,7 +246,7 @@ class Read(Flags):
         self.assertEqual(n, 1)
         self.assertNotIn("_pair_fut", c)
         self.assertEqual(c["_seek"]["entry"], "pair|" + c["url"])
-        self.assertEqual(c["pair_read"], "adopted")         # CRATE_FLOOR_SECT skips a marked row
+        self.assertEqual(c["pair_read"], "adopted")
         self.assertAlmostEqual(c["_seek"]["sec"]["row"]["seek_at"], 30.0, delta=3.0)
         E._SEEK_TLS.run = run
         try:
@@ -204,10 +258,17 @@ class Read(Flags):
         self.assertEqual([x for x in os.listdir(self.tmp) if x.startswith("pr7") and
                           not x.endswith("_w.wav")], [])     # RETENTION: only the adopted window stays
 
+    def test_dropped_where_the_hunt_has_an_answer(self):
+        run, c, n, v = self.go("right", need=99)
+        self.assertEqual((n, run.pair_moot, "_pair_fut" in c, "_seek" in c), (0, 1, False, False))
+        self.assertEqual(self.go("right", need=2)[2], 0)
+        self.assertEqual(self.go("right", need=2, title="red cum x blow")[2], 1)        # an upload of both still counts
+
     def test_wrong_upload_is_refused_and_leaves_nothing(self):
         run, c, n, v = self.go("wrong")
         self.assertEqual(n, 0)
         self.assertNotIn("_seek", c)
+        self.assertNotIn("pair_read", c)                    # so CRATE_FLOOR_SECT and _floor_align still read it
         self.assertEqual([x for x in os.listdir(self.tmp) if x.startswith("pr7")], [])
 
     def test_reversed_upload_is_refused(self):
@@ -220,31 +281,27 @@ class Read(Flags):
                                          {"core": 1.0, "fp": 0.80}, "/x", self.clip, self.ctx,
                                          self.tmp, 1, None))
 
-    def test_cap_and_close(self):
-        old, E.PAIR_READ_MAX = E.PAIR_READ_MAX, 1
-        try:
-            run = E._SeekRun({"pair": ["Red cum", "Blow"]})
-            v = {"core": 0.1, "fp": 0.5, "speed": 1.0, "speed_conf": 0.0}
-            fs = [run.pair_offer({"url": "https://soundcloud.com/u/wrong", "title": "red cum",
-                                  "duration": 60}, v, "/x", self.clip, self.ctx, self.tmp, i, None)
-                  for i in range(3)]
-            for f in fs:
-                f.result(timeout=60)
-            self.assertEqual(run.pair_n, 1)
-            run.close()
-            self.assertIsNone(run.pair_offer({"url": "https://soundcloud.com/u/wrong", "duration": 60}, v,
-                                             "/x", self.clip, self.ctx, self.tmp, 9, None))
-        finally:
-            E.PAIR_READ_MAX = old
+    def test_youtube_is_not_read_and_close(self):
+        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
+        v = {"core": 0.1, "fp": 0.5, "speed": 1.0, "speed_conf": 0.0}
+        row = {"url": "https://soundcloud.com/u/wrong", "title": "red cum", "duration": 60}
+        go = lambda c: run.pair_offer(c, v, "/x", self.clip, self.ctx, self.tmp, 1, None)
+        self.assertIsNone(go(dict(row, url="https://www.youtube.com/watch?v=abcdefghijk", source="youtube")))
+        go(row).result(timeout=60)
+        self.assertEqual((run.pair_n, run.pair_fetches), (1, 1))
+        run.close()
+        self.assertIsNone(go(row))
 
     def test_fetch_beside_the_head(self):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})
         row = lambda t, u="https://soundcloud.com/u/right": {"url": u, "title": t, "duration": 80}
         self.assertIsNone(run.pair_fetch(row("Naza - Tout Donner"), self.tmp, 1, None))
         self.assertIsNone(run.pair_fetch(row("red cum", "https://youtu.be/x"), self.tmp, 1, None))
-        self.assertIsNone(run.pair_fetch(row("red cum"), self.tmp, 1, None, fast=True))     # held, see below
         fs = [run.pair_fetch(row("red cum"), self.tmp, 20 + i, None) for i in range(E.PAIR_FETCH_MAX + 2)]
         self.assertEqual(sum(1 for f in fs if f is not None), E.PAIR_FETCH_MAX)
+        x = run.pair_fetch(row("red cum"), self.tmp, 29, None, extra=True)      # a pick's is on top
+        self.assertTrue(x.result(timeout=30)[0])
+        run.pair_drop(x)
         path = fs[0].result(timeout=30)[0]
         self.assertTrue(os.path.exists(path))
         for f in fs:
@@ -260,7 +317,7 @@ class Read(Flags):
     def test_join_never_waits_long(self):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})
         from concurrent.futures import Future
-        c = {"url": "https://soundcloud.com/u/x", "_pair_fut": (Future(), {}, True)}
+        c = {"url": "https://soundcloud.com/u/x", "title": "blow", "_pair_fut": (Future(), {}, True)}
         old, E.PAIR_JOIN_WAIT = E.PAIR_JOIN_WAIT, 0.3
         try:
             t = time.time()
@@ -269,38 +326,6 @@ class Read(Flags):
         finally:
             E.PAIR_JOIN_WAIT = old
         self.assertEqual((run.pair_late, "_pair_fut" in c), (1, False))
-        self.assertNotIn("pair_read", c)                    # not read: another check may read it
-
-    def test_fast_lane_rows_wait_for_the_main_search(self):
-        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
-        v = {"core": 0.1, "fp": 0.5, "speed": 1.0, "speed_conf": 0.0}
-        rows = [{"url": "https://soundcloud.com/u/right", "title": t, "duration": 80}
-                for t in ("other song", "red cum", "red cum x blow", "blow", "red cum", "blow", "red cum")]
-        for i, c in enumerate(rows):
-            self.assertIsNone(run.pair_offer(c, v, "/x", self.clip, self.ctx, self.tmp, 40 + i, None, fast=True))
-        self.assertEqual((run.pair_fetches, run.pair_n, len(run.pair_held)), (0, 0, 6))
-        run.pair_release()
-        got = [c for c in rows if c.get("_pair_fut")]
-        self.assertEqual((len(got), run.pair_held), (E.PAIR_FETCH_FAST, []))
-        self.assertIn(rows[2], got)                         # the title naming both songs first
-        for c in got:
-            c["_pair_fut"][0].result(timeout=60)
-        self.assertEqual(run.pair_join(rows, None), E.PAIR_FETCH_FAST)
-        run.close()
-
-    def test_mark_on_a_refused_row(self):
-        run = E._SeekRun({"pair": ["Red cum", "Blow"]})
-        from concurrent.futures import Future
-        rows = [("https://soundcloud.com/u/x", {"adopt": False}, "refused"),
-                ("https://soundcloud.com/u/y", None, None),
-                ("https://www.youtube.com/watch?v=z", {"adopt": False}, None)]    # only a 90 s head
-        for u, got, want in rows:
-            f = Future()
-            f.set_result(got)
-            c = {"url": u, "_pair_fut": (f, {}, True)}
-            self.assertEqual(run.pair_join([c], None), 0)
-            self.assertEqual(c.get("pair_read"), want)
-            self.assertNotIn("_seek", c)
 
 
 if __name__ == "__main__":

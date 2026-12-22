@@ -5982,8 +5982,10 @@ def _floor_sect_takes(cand, mash):
         fp["multi"] too, which one stray Shazam name can set, and its piece-by-piece read refuses a right
         upload of a looped beat: Kodak "Already" (ZSGgKfkVQ), forward 0.752 against reversed 0.784 a
         piece, where this rule's 20 s section beats its reversed copy by 0.139. A row it adopted carries
-        section numbers at fp >= 0.638 and never reaches the floor."""
-    return FLOOR_SECT and not mash and (cand.get("core") or 0) >= E.CORE_EDIT
+        section numbers at fp >= 0.638 and never reaches the floor. A CRATE_PAIR_PICKS row is not read
+        here either: the reads are counted, and it would take one from a row the hunt downloaded."""
+    return (FLOOR_SECT and not mash and (cand.get("core") or 0) >= E.CORE_EDIT
+            and not cand.get("pair_pick"))
 
 
 def _floor_reads(src, rows):
@@ -9355,6 +9357,7 @@ def _phase2(ctx, on_cand=None):
                         _fs_rows.append((_i, _cand, _sv))
                     elif (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS
                             and (_cand.get("core") or 0) >= E.CORE_EDIT
+                            and not _cand.get("pair_pick")      # CRATE_PAIR_PICKS: never takes a row's read
                             and not (mash and _cand.get("pair_read"))):    # CRATE_PAIR_READ read it whole
                         _fa_n[0] += 1                   # graded #41: head fp misaligned?
                         _fa = _floor_align(src.get("audio"), _cand, src.get("tmp"))

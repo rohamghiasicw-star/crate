@@ -15,8 +15,8 @@ def row(t, i, **kw):
                  "duration": 150.0, "plays": 0}, **kw)
 
 
-class Trim(unittest.TestCase):
-    """CRATE_PAIR_PICKS changes the head, CRATE_SONG_SLOTS doesn't (its rows ride their own lane)"""
+class Lanes(unittest.TestCase):
+    """CRATE_PAIR_PICKS' and CRATE_SONG_SLOTS' rows ride a lane each: no row is on two of the three lists"""
     def setUp(self):
         self.f, E.PAIR_PICKS_ON = (E.PAIR_PICKS_ON, E.SONG_SLOTS), True
         self.run_ = E._SeekRun({"pair": ["My House", "Night Drive"]})
@@ -24,38 +24,27 @@ class Trim(unittest.TestCase):
     def tearDown(self):
         E.PAIR_PICKS_ON, E.SONG_SLOTS = self.f
 
-    def test_the_trim_never_looks_at_slot_marks(self):
-        rnd = random.Random(3)
-        for _ in range(500):
-            head = [row(rnd.choice(["My House", "Night Drive", "x", "My House x Night Drive"]), i, _done=rnd.random() < .3,
-                        _slot=rnd.random() < .3, _slot_own=rnd.random() < .1) for i in range(rnd.randint(0, 14))]
-            n = rnd.randint(0, 9)
-            todo = [c for c in reversed(head) if not c["_done"]]
-            drop = {id(c) for c in sorted(todo, key=lambda c: bool(self.run_._pair_hits(c["title"])))[:n]}
-            self.assertEqual(E.pair_trim(head, self.run_, n), [c for c in head if id(c) not in drop])
-
-    def test_the_slot_lane_takes_what_the_head_and_the_picks_left(self):
-        """2,000 random pools: wave 1 is the same with the slots on, and no slot row is one wave 1 downloads"""
-        rnd = random.Random(4)
+    def test_no_row_twice_and_the_slots_first(self):
+        """2,000 random pools: the slot rows are the ones they are without the picks"""
+        rnd, n = random.Random(4), 0
         for _ in range(2000):
             cands = [row(rnd.choice(["My House", "Night Drive", "x", "y", "My House x Night Drive", "Flo - My House"]), i)
                      for i in range(rnd.randint(0, 50))]
             E.song_slot_mark(cands, ["my", "house"], lambda c: "flo" in c["title"].lower())
-            out = []
-            for on in (False, True):
-                E.SONG_SLOTS = on
-                wave1 = E._head_quota(cands, 14)[:14]
-                picks = E.pair_picks(cands, self.run_, wave1)
-                ids = {id(c) for c in picks}
-                keep = [c for c in wave1 if id(c) not in ids]
-                out.append(picks + E.pair_trim(keep, self.run_, max(0, len(picks) + len(keep) - 14)))
-            self.assertEqual([id(c) for c in out[0]], [id(c) for c in out[1]])
-            slot = E.song_slot_rows(cands, out[1])
-            self.assertTrue(len(slot) <= E.SONG_SLOTS_N and not {id(c) for c in slot} & {id(c) for c in out[1]})
+            E.SONG_SLOTS = True
+            wave1 = E._head_quota(cands, 14)[:14]
+            slot = E.song_slot_rows(cands, wave1)
+            picks = E.pair_picks(cands, self.run_, wave1, slot)
+            self.assertEqual([id(c) for c in slot], [id(c) for c in E.song_slot_rows(cands, wave1)])
+            self.assertLessEqual(len(picks), E.PAIR_PICKS)
+            ids = [id(c) for c in wave1 + slot + picks]
+            self.assertEqual(len(ids), len(set(ids)))
+            n += bool(slot and picks)
+        self.assertGreater(n, 100)
 
 
-class OneRead(unittest.TestCase):
-    """CRATE_SLIDE_WEAK leaves a row alone when CRATE_PAIR_READ is fetching the whole upload already"""
+class EveryRead(unittest.TestCase):
+    """CRATE_PAIR_READ is on top of CRATE_SLIDE_WEAK's read of the same row, never in its place"""
     def setUp(self):
         self.f = {k: getattr(E, k) for k in ("PAIR_READ", "SLIDE_WEAK", "SEEK_SLIDE")}
         E.PAIR_READ = E.SLIDE_WEAK = E.SEEK_SLIDE = True
@@ -67,7 +56,7 @@ class OneRead(unittest.TestCase):
         for k, v in self.f.items():
             setattr(E, k, v)
 
-    def test_no_second_read(self):
+    def test_the_weak_read_is_still_made(self):
         plan = {"entries": [], "slide": {"title": "My House", "tkey": E._title_key("My House"), "s": 1.0},
                 "pair": ["My House", "Night Drive"]}
         for fetch in (False, True):
@@ -75,8 +64,16 @@ class OneRead(unittest.TestCase):
             if fetch:
                 self.assertIsNotNone(run.pair_fetch(c, "/tmp", 1, None))
             got = run.slide_rescore(c, {"fp": .53, "core": .2}, "clip.wav", {"fp": [1]}, "/tmp", 1)
-            self.assertEqual(bool(got and got.get("pending")), not fetch)
+            self.assertTrue(got and got.get("pending"))
             run.close()
+
+    def test_a_pick_never_takes_a_floor_read(self):
+        f, S.FLOOR_SECT = S.FLOOR_SECT, True
+        try:
+            self.assertTrue(S._floor_sect_takes({"core": 1.0}, None))
+            self.assertFalse(S._floor_sect_takes({"core": 1.0, "pair_pick": True}, None))
+        finally:
+            S.FLOOR_SECT = f
 
 
 class Crown(unittest.TestCase):
