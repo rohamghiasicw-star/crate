@@ -94,10 +94,19 @@ class Names(Flags):
                      ("red cum", "b"), ("red cum sped up", "b"), ("red cum x blow", "b"),
                      ("red cum (1 hour)", "b")])]
         rows[6]["duration"] = 3600
-        got = [c["title"] for c in E.pair_picks(rows, self.run_, 4)]
-        self.assertEqual(got, ["red cum x blow", "red cum", "blow", "red cum sped up"])
+        picks = lambda wave=(): [c["title"] for c in E.pair_picks(rows, self.run_, wave)]
+        old, E.PAIR_PICKS = E.PAIR_PICKS, 4
+        try:
+            self.assertEqual(picks(), ["red cum x blow", "red cum", "blow", "red cum sped up"])
+            # wave 1 names two already: two single rows are missing, and none it holds is picked twice
+            self.assertEqual(picks([rows[1], rows[3], rows[0]]),
+                             ["red cum x blow", "red cum sped up", "blow kesha remix long name here"])
+            # wave 1 is full of named rows: only the row naming two songs
+            self.assertEqual(picks([rows[1]] * 4), ["red cum x blow"])
+        finally:
+            E.PAIR_PICKS = old
         rows[3]["_done"] = True
-        self.assertNotIn("red cum", [c["title"] for c in E.pair_picks(rows, self.run_, 9)])
+        self.assertNotIn("red cum", picks())
 
     def test_trim_keeps_done_and_named_rows(self):
         run = E._SeekRun({"pair": ["Red cum", "Blow"]})

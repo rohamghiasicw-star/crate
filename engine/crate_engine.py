@@ -12981,9 +12981,11 @@ PAIR_YT_HEAD_S = int(os.environ.get("CRATE_PAIR_YT_HEAD_S", 90))
 # reads the base song's words, so on a two-song clip whose base is a counter-speed ghost none of the
 # 14 downloads need name either song: Dfqr4OvAWUT heard "Red cum" and "Blow", was named "\u0410\u0440\u0430\u0433\u043e\u043d", and
 # downloaded 14 NAZA rows (the section hunt then found the exact upload, fp 0.846, and nothing used
-# it); ZSGW1aUPJ 0 of 14 named "Children", DeKTnZSP1rd 2 of 16. On such a clip the first PAIR_PICKS
-# wave-1 slots go to rows whose title names a heard song, round robin over the songs, in each
-# search's own order; the rest of the wave keeps today's order. Same number of downloads.
+# it); ZSGW1aUPJ 0 of 14 named "Children", DeKTnZSP1rd 2 of 16. On such a clip wave 1 is filled up to
+# PAIR_PICKS rows whose title names a heard song, round robin over the songs, in each search's own
+# order, and rows naming two of them always get in; the rest of the wave keeps today's order. A wave
+# that names them already is left alone (ZSGnWkcNA, 14 of 14: a reshuffle only lost today's upload).
+# Same number of downloads.
 PAIR_PICKS_ON = _speed_flag("CRATE_PAIR_PICKS", False)
 PAIR_PICKS = int(os.environ.get("CRATE_PAIR_PICKS_N", 9))
 
@@ -13075,10 +13077,12 @@ def _fp_line(c, u, minov=0.7):
     return (float(sc[o]), lo + o) if sc[o] > 0 else (0.0, None)
 
 
-def pair_picks(cands, run, cap=None):
-    """CRATE_PAIR_PICKS: the wave-1 rows that name one of the clip's songs (`run`: its _SeekRun).
-    Rows naming two of them first, then round robin over the songs; within a song, the place the
-    row had in its own search plus 3 per title word that is neither the song nor an edit word."""
+def pair_picks(cands, run, wave=()):
+    """CRATE_PAIR_PICKS: up to PAIR_PICKS rows for the head of wave 1 that name the clip's songs
+    (`run`: its _SeekRun). Rows naming two of them always; rows naming one only as far as `wave`
+    (today's wave 1) does not hold PAIR_PICKS named rows already, round robin over the songs. Within
+    a song, the place the row had in its own search plus 3 per title word that is neither the song
+    nor an edit word."""
     if run is None or not getattr(run, "pair", None):
         return []
     pos, per, both = {}, [[] for _ in run.pair], []
@@ -13104,12 +13108,18 @@ def pair_picks(cands, run, cap=None):
     streams = [both] + per
     for x in per:
         x.sort(key=lambda y: y[:2])
-    out, ids = [], set()
-    cap = PAIR_PICKS if cap is None else cap
+    out, ids = [], {id(c) for c in wave}
+    left = PAIR_PICKS - sum(1 for c in wave if run._pair_hits(c.get("title")))
     for r in range(max([len(x) for x in streams] or [0])):
         for x in streams:
-            if r < len(x) and len(out) < cap and id(x[r][2]) not in ids:
-                ids.add(id(x[r][2])); out.append(x[r][2])
+            if r >= len(x) or len(out) >= PAIR_PICKS:
+                continue
+            c = x[r][2]
+            if x is not both:
+                if left <= 0 or id(c) in ids:
+                    continue
+                left -= 1
+            out.append(c)
     return out
 
 
@@ -17363,10 +17373,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                    key=_dl_priority), max_dl, "wave1")[:max_dl]
         if PAIR_PICKS_ON and _seek_run() is not None and _seek_run().pair:
             try:                        # NEVER FATAL: no picks = wave 1 exactly as without the flag
-                _pair_x = pair_picks(cands, _seek_run())
+                _pair_x = pair_picks(cands, _seek_run(), wave1)
                 _pi = {id(c) for c in _pair_x}
                 _was = sum(1 for c in wave1 if _seek_run()._pair_hits(c.get("title")))
-                wave1 = (_pair_x + [c for c in wave1 if id(c) not in _pi])[:max(max_dl, len(_pair_x))]
+                _keep = [c for c in wave1 if id(c) not in _pi]
+                wave1 = _pair_x + pair_trim(_keep, _seek_run(), max(0, len(_pair_x) + len(_keep) - max_dl))
                 tlog("pair_picks", 0.0, n=len(_pair_x), named_before=_was,
                      rows=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], c.get("query")]
                            for c in _pair_x])
