@@ -13267,8 +13267,9 @@ PAIR_ONE_SKEW = 0.0005
 # _dl_priority reads the base song's words, so on a two-song clip whose base is a counter-speed ghost
 # none of the 14 downloads need name either song: Dfqr4OvAWUT heard "Red cum" and "Blow", was named
 # "\u0410\u0440\u0430\u0433\u043e\u043d", and downloaded 14 NAZA rows (the section hunt then found the exact upload, fp 0.846, and
-# nothing used it). On such a clip up to PAIR_PICKS SoundCloud rows are downloaded BESIDE wave 1 on a
-# lane of their own (_SlotLane, "pk"): rows naming two of the songs, then the songs wave 1 holds the
+# nothing used it). On such a clip up to PAIR_PICKS SoundCloud rows are downloaded on a lane of their
+# own (_SlotLane, "pk"), which starts once wave 1's heads are in (beside them it added up to a second to
+# wave 1 on the test box and landed no sooner): rows naming two of the songs, then the songs wave 1 holds the
 # fewest rows of, in each search's own order. The hunt sees none of it before the ranking pass, so every
 # download it makes without the flag it still makes, and pair_need drops them where it has its answer.
 # Until 2026-12-22 they took wave 1's own places, up to 9 of 14 (four bench clips lost 15 to 35 of their
@@ -13861,6 +13862,7 @@ class _SeekRun(object):
         self._pq = []               # queued reads, taken best title first
         self._pfx = None            # the whole-upload fetches' executor
         self._phold = []            # fetches waiting for their batch's heads: (future, rank, batch, arguments)
+        self.pair_go = None         # CRATE_PAIR_PICKS: starts the picks' downloads (pair_release)
         self._pfq = []              # fetches that may start: (-rank, place, future, arguments)
         self.pair_fetches = 0
         self._slot_tl = threading.local()   # CRATE_SONG_SLOTS: set while a slot row is read
@@ -13956,6 +13958,9 @@ class _SeekRun(object):
         """That batch's heads are in: the fetches its rows still want start, the title naming the most
         songs first. One whose head matched was cancelled (pair_drop) and never starts."""
         left = []
+        go, self.pair_go = self.pair_go, None
+        if go is not None:                      # CRATE_PAIR_PICKS: wave 1 is the first batch after it is set
+            go()
         with self.lock:
             mine = [h for h in self._phold if h[2] is hold]
             self._phold = [h for h in self._phold if h[2] is not hold]
@@ -16137,7 +16142,7 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
             if _skb["pending"] <= 0 and _skb["done_at"] is None:
                 _skb["done_at"] = time.time()
                 _last = True
-        if _last and PAIR_READ and _seek is not None and _seek.pair:
+        if _last and _seek is not None and _seek.pair:
             _seek.pair_release(_skb)
 
     def work(i_c):
@@ -18135,7 +18140,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     _pk_lane = _SlotLane(clip_audio, clip_ctx, tmp, _hb, prefix="pk", workers=PAIR_PICKS)
                     if _closers is not None:
                         _closers.append(_pk_lane)
-                    _pk_lane.start(_pk_x, why="pick")
+                    _seek_run().pair_go = lambda _l=_pk_lane, _x=_pk_x: _l.start(_x, why="pick")
             except Exception as e:
                 tlog("pair_picks", 0.0, error=type(e).__name__)
             if _pk_lane is not None:
@@ -18185,6 +18190,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                 max_dl + len(_style_x) + len(_hd_x), clip_ctx=clip_ctx,
                                 on_scored=_w1_hit, wave="dl_wave1")
         tlog("dl_wave1", time.time() - _tw1, n=n)
+        if _pk_lane is not None and _seek_run().pair_go is not None:     # no head came in: nothing to wait for
+            _seek_run().pair_release(None)
         if _early is not None:              # CRATE_EARLY_WAVE1: its rows are wave-1 rows
             _ewj = time.time()
             _ew_ok = _early.join(_hb_left(_hb, EARLY_W1_JOIN))

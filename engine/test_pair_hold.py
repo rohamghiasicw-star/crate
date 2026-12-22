@@ -83,6 +83,13 @@ class Hold(unittest.TestCase):
         self.assertEqual(self.got, [row(n)["url"] for n in (1, 9, 2, 3)])
         self.assertEqual(self.run_.pair_fetches, 3, "a pick's is not counted")
 
+    def test_the_picks_start_with_the_first_batch(self):
+        got = []
+        self.run_.pair_go = lambda: got.append(self.run_.lock.acquire(timeout=1) and not self.run_.lock.release())
+        self.run_.pair_release(object())
+        self.run_.pair_release(object())
+        self.assertEqual(got, [True], "once, and not under the lock")
+
     def test_a_refused_fetch_reads_as_no_audio(self):
         k = object()
         f = self.hold([row(1)], k)[0]
