@@ -126,6 +126,7 @@ class Hunt(T.Hunt):
         put(E, "SEEK_MOFF", True), put(E, "SEEK_SLIDE", True), put(E, "SLIDE_WEAK", slide)
         put(E, "SLIDE_MAX", 99), put(E, "SLIDE_WEAK_MAX", 99)       # first come first read: with room for all, all are read
         if keep is not None:
+            put(E, "PAIR_FETCH_MAX", 99)                            # the same for the whole uploads
             put(E, "KEEP_PROVEN", keep), put(E, "KEEP_PROVEN_HEAD", keep), put(E, "SEEK_OWN_MIX", True)
             put(E._SeekRun, "rescore", rescore), put(E._SeekRun, "_reversed_fp", lambda *a, **k: .5)
             put(E._speed_master, "candidate_speed_lock", lambda *a, **k: None)
