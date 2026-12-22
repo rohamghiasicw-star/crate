@@ -14636,7 +14636,8 @@ class _SeekRun(object):
             # the download batch (kyks: 5 reads took wave 1 from 11.6 s to 20.9 s). The ranking
             # pass joins it (slide_join, SLIDE_JOIN_WAIT at most) before seek_settle.
             if self._sx is None:
-                self._sx = ThreadPoolExecutor(max_workers=max(1, SLIDE_MAX),
+                # CRATE_SLIDE_WEAK: its reads have threads of their own, so none of today's waits behind one
+                self._sx = ThreadPoolExecutor(max_workers=max(1, SLIDE_MAX + SLIDE_WEAK_MAX * SLIDE_WEAK),
                                               thread_name_prefix="slide")
             snap = {k: c.get(k) for k in ("url", "title", "duration")}
             fut = self._sx.submit(self._slide_read, snap, dict(v), clip_audio, clip_ctx, tmp,
