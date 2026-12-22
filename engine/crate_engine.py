@@ -14183,8 +14183,9 @@ class _SeekRun(object):
             tlog("pair_read", time.time() - t0, **info)     # ("wait": seconds spent on the fetch here)
 
     def pair_join(self, rows, hb=None, need=1, most=None):
-        """The ranking pass: wait at most PAIR_JOIN_WAIT (never past a live hunt cap) for the reads
-        of rows that name one of the clip's songs, then hand every adopted one to its row as a
+        """The ranking pass: wait at most PAIR_JOIN_WAIT for the reads of rows that name one of the
+        clip's songs (past the hunt's cap too: that one stops new waves and downloads, and these run already;
+        ZT542Bu92 was adopted 0.6 s after a join that got 0 s, test box, 2026-12-22), then hand every adopted one to its row as a
         section reading of its own group (seek_settle applies it). `need`: pair_need's answer; a row
         naming fewer songs is not waited for and does not count. `most`: seconds, as in a lane's join.
         -> reads adopted."""
@@ -14200,9 +14201,8 @@ class _SeekRun(object):
         if not pend:
             return 0
         wait = PAIR_JOIN_WAIT if most is None else min(PAIR_JOIN_WAIT, most)
-        if hb is not None:
-            rem = hb.remaining()
-            wait = 0.0 if hb.dead else (wait if rem is None else min(wait, rem))
+        if hb is not None and hb.dead:          # the cap fired: the reads stopped with it
+            wait = 0.0
         t0 = time.time()
         while time.time() - t0 < wait:
             if not [c for c in pend if not c["_pair_fut"][0].done() and c["_pair_fut"][2]]:
@@ -19048,7 +19048,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         if _pk_lane is not None:
             try:
                 _pk_t, _pk_took = time.time(), []
-                _pk_got = (_pk_lane.join(_hb, _pair_most()) if any(_skr._pair_rank(c.get("title")) >= _pk_need
+                # no wait once the cap fired (it stopped the lane); before that `most` is the only bound
+                _pk_got = (_pk_lane.join(_hb if _hb is not None and _hb.dead else None, _pair_most()) if any(_skr._pair_rank(c.get("title")) >= _pk_need
                                                                  for c, _f in _pk_lane.jobs) else [])
                 _pk_lane.close()
                 for c, r in _pk_got:

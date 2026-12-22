@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -319,6 +320,17 @@ class Read(Flags):
         finally:
             E.PAIR_JOIN_WAIT = old
         self.assertEqual((run.pair_late, "_pair_fut" in c), (1, False))
+
+    def test_join_waits_past_the_hunts_time_but_not_once_it_was_cut(self):
+        from concurrent.futures import Future
+        for dead, adopted in ((False, 1), (True, 0)):
+            run, f = E._SeekRun({"pair": ["Red cum", "Blow"]}), Future()
+            c = {"url": "https://soundcloud.com/u/x", "title": "blow", "_pair_fut": (f, {}, True)}
+            hb = E._HuntBudget(25, 35, t0=time.time() - 45)          # its 35 s are over
+            hb.dead = dead
+            self.assertEqual(hb.remaining(), 0.0)
+            threading.Timer(0.3, f.set_result, [{"adopt": True}]).start()
+            self.assertEqual(run.pair_join([c], hb), adopted, dead)
 
 
 if __name__ == "__main__":
