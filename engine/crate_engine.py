@@ -2004,28 +2004,6 @@ def dedup_noise(c):
         return False
 
 
-def dedup_shelf(ranked):
-    """find_edit's shelf dedup (moved out of it unchanged so a test can reach it): the first row
-    of each same-speed / same-bass cluster of saturated rows, in rank order."""
-    def _edit_sig(c):
-        v = max(0.25, min(4.0, c.get("vspeed", 1.0) or 1.0))
-        return (round(float(np.log2(v)) * 50),          # ~1.4% speed buckets
-                round((c.get("cand_tilt") or 0.0) / 2.0))   # 2 dB bass buckets
-    seen_sig, deduped = set(), []
-    for c in ranked:
-        if c.get("core", 0) >= CORE_SAME:      # only collapse provably identical audio
-            sig = _edit_sig(c)
-            if DEDUP_FP and dedup_noise(c):
-                sig = ("noise",) + sig         # CRATE_DEDUP_FP: stands for no real match
-            # CORRECTIONS 2026-09-29: never collapse the owner-confirmed upload into another
-            # upload of the same audio; WHICH upload is exactly what the owners corrected
-            if sig in seen_sig and not c.get("correction"):
-                continue
-            seen_sig.add(sig)
-        deduped.append(c)
-    return deduped
-
-
 def pool_log(cands, ranked=(), keep=(), queries=(), where="hunt", since=None):
     if not _TLOG_PATH:
         return
@@ -18488,7 +18466,23 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # same speed, same bass tilt. Keep the strongest representative of each cluster so
     # the shelf offers real alternatives instead of repeats, and so the decisiveness
     # margin below compares against a genuine rival rather than a copy of the winner.
-    ranked = dedup_shelf(ranked)
+    def _edit_sig(c):
+        v = max(0.25, min(4.0, c.get("vspeed", 1.0) or 1.0))
+        return (round(float(np.log2(v)) * 50),          # ~1.4% speed buckets
+                round((c.get("cand_tilt") or 0.0) / 2.0))   # 2 dB bass buckets
+    seen_sig, deduped = set(), []
+    for c in ranked:
+        if c.get("core", 0) >= CORE_SAME:      # only collapse provably identical audio
+            sig = _edit_sig(c)
+            if DEDUP_FP and dedup_noise(c):
+                sig = ("noise",) + sig         # CRATE_DEDUP_FP: stands for no real match
+            # CORRECTIONS 2026-09-29: never collapse the owner-confirmed upload into another
+            # upload of the same audio; WHICH upload is exactly what the owners corrected
+            if sig in seen_sig and not c.get("correction"):
+                continue
+            seen_sig.add(sig)
+        deduped.append(c)
+    ranked = deduped
     # decisive = the audio verdict is clear, not a play-count guess: a real edit on top
     # with a genuine match margin over the next edit rival.
     decisive = False

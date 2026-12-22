@@ -12,8 +12,22 @@ def c(t, fp, core=1.0, v=1.0, tilt=0.0, **kw):
     return dict({"title": t, "fp": fp, "core": core, "vspeed": v, "cand_tilt": tilt}, **kw)
 
 
+def _loop(src):
+    """the shelf's duplicate loop, cut out of _find_edit_body's own source"""
+    i = src.index("    def _edit_sig(c):\n")
+    end = "    ranked = deduped\n"
+    ns = {}
+    exec(compile("def f(ranked):\n" + src[i:src.index(end, i) + len(end)] + "    return ranked\n",
+                 "<dedup>", "exec"), vars(E), ns)
+    return ns["f"]
+
+
+with open(E.__file__.replace(".pyc", ".py"), encoding="utf-8") as _f:
+    SHELF = _loop(_f.read())
+
+
 def d7032c1(ranked):
-    """the loop as it stood inside find_edit at d7032c1"""
+    """the loop as it stood at d7032c1"""
     def _edit_sig(c):
         v = max(0.25, min(4.0, c.get("vspeed", 1.0) or 1.0))
         return (round(float(np.log2(v)) * 50), round((c.get("cand_tilt") or 0.0) / 2.0))
@@ -44,33 +58,33 @@ class Dedup(unittest.TestCase):
     def test_the_two_reels(self):
         p = [c("Cool for the summer // (slowed + reverbed)", 0.545), c("Behemoth", 0.506), c("BEHEMOTH [slowed]", 0.935)]
         E.DEDUP_FP = False
-        self.assertEqual([x["fp"] for x in E.dedup_shelf(p)], [0.545])
+        self.assertEqual([x["fp"] for x in SHELF(p)], [0.545])
         E.DEDUP_FP = True
-        self.assertEqual([x["fp"] for x in E.dedup_shelf(p)], [0.545, 0.935])
+        self.assertEqual([x["fp"] for x in SHELF(p)], [0.545, 0.935])
         q = [c("Unforgettable (feat. Swae Lee)", 0.467), c("Unforgettable (edit audio)", 0.698)]
-        self.assertEqual(len(E.dedup_shelf(q)), 2)
+        self.assertEqual(len(SHELF(q)), 2)
 
     def test_real_duplicates_still_collapse(self):
-        self.assertEqual(len(E.dedup_shelf([c("a", 0.93), c("b", 0.95), c("c", 0.91), c("n", 0.50)])), 2)
-        self.assertEqual(len(E.dedup_shelf([c("n1", 0.50), c("n2", 0.55)])), 1)
+        self.assertEqual(len(SHELF([c("a", 0.93), c("b", 0.95), c("c", 0.91), c("n", 0.50)])), 2)
+        self.assertEqual(len(SHELF([c("n1", 0.50), c("n2", 0.55)])), 1)
 
     def test_no_reading_is_treated_as_before(self):
         for fp in (None, 0.0):
-            self.assertEqual(len(E.dedup_shelf([c("a", fp), c("b", 0.95)])), 1)
+            self.assertEqual(len(SHELF([c("a", fp), c("b", 0.95)])), 1)
 
     def test_off_is_the_old_loop(self):
         E.DEDUP_FP = False
         rnd = random.Random(5)
         for _ in range(3000):
             p = self.pool(rnd)
-            self.assertEqual([id(x) for x in E.dedup_shelf(p)], [id(x) for x in d7032c1(p)])
+            self.assertEqual([id(x) for x in SHELF(p)], [id(x) for x in d7032c1(p)])
 
     def test_on_only_ever_adds_a_row_above_the_floor(self):
         rnd = random.Random(6)
         added = 0
         for _ in range(3000):
             p = self.pool(rnd)
-            old, new = d7032c1(p), E.dedup_shelf(p)
+            old, new = d7032c1(p), SHELF(p)
             ids = {id(x) for x in new}
             self.assertTrue(all(id(x) in ids for x in old if not E.dedup_noise(x)
                                 or not any(not E.dedup_noise(y) for y in p)))
