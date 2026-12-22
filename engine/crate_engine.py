@@ -14653,9 +14653,99 @@ def _yt_cap(head, cands, yt_max):
     return kept + fill + back, cut[len(back):]
 
 
+# CRATE_SONG_SLOTS (onesong-1221, Monday 21 December 2026), default OFF. SEARCH RETURNED THE RIGHT
+# UPLOAD AND NOTHING EVER DOWNLOADED IT. _dl_priority puts every row that carries the artist and ONE
+# word of the title above every row that carries the whole title and no artist, so a re-upload called
+# just "MONTAGEM LOST MEDIA (slowed)" (660k plays, ZSGWjC7wX) sat 102nd behind DJ Zenite's other
+# songs, "My house (Uptempo Remix)" (Dg1zGcxxV6H) 113th, and the kelthraxx gate clip's own upload,
+# "wouldnt believe flipp", 36th behind "I still Believe in your eyes". (_producer_quota was written for
+# that last one, but it is handed a list already cut to `max_dl` rows, so it never adds one.) With the
+# flag on, SONG_SLOTS_N of the head's SoundCloud slots are for rows whose title is the song's name and
+# at most one word more, without the artist: first an upload by a producer the pool names, then the
+# closest title, then today's order. They take the slots of rows that don't name the song, last first,
+# then of the last rows. The head keeps its length and its YouTube rows. A one-word name gets no slots:
+# "FAF" is also a GloRilla song, and those rows would have pushed out Dgs8jQ8ohMU's crown, "Werenoi Faf
+# Speed Up", the only one of 174 crowned scans (14 to 21 December) that lost its place.
+SONG_SLOTS = _speed_flag("CRATE_SONG_SLOTS", False)
+SONG_SLOTS_N = 2
+_SLOT_TAIL = re.compile(r"\b(?:feat|ft|featuring|prod|with)\b.*$")
+
+
+def _slot_words(s, cut=True):
+    """The words of a title, brackets, credits and apostrophes off ("Wouldn\u2019t" = "wouldnt")."""
+    t = re.sub(r"[\u2018\u2019\u00b4'`]", "", s or "")
+    t = fold_name(re.sub(r"[\(\[].*?[\)\]]", " ", t) if cut else t).lower()
+    return re.sub(r"[^a-z0-9]+", " ", _SLOT_TAIL.sub("", t) if cut else t).split()
+
+
+def song_slot_name(title, artist_toks):
+    """The words an upload has to carry to name this song: treatment words and the artist off."""
+    w = [x for x in _slot_words(title) if not EDIT_WORDS.search(x)]
+    a = set(artist_toks or ())
+    return [x for x in w if x not in a and not (a and x == "dj")] or w
+
+
+def song_slot_extra(title, name):
+    """How many words the title carries besides the song's name; None when it doesn't name it."""
+    w, n = _slot_words(title), len(name)
+    if n < 2 or not any(w[i:i + n] == name for i in range(len(w) - n + 1)):
+        return None
+    return sum(1 for x in w if not EDIT_WORDS.search(x)) - sum(1 for x in name if not EDIT_WORDS.search(x))
+
+
+def song_slot_mark(rows, name, artist_hit):
+    """Write what _song_slots reads on each row: `_slot_x` (extra words, None = names another song)
+    and `_slot` (may take a song slot). Zero network."""
+    for c in rows:
+        x = song_slot_extra(c.get("title"), name)
+        c["_slot_x"] = x
+        c["_slot"] = bool(
+            x is not None and x <= 1 + bool(c.get("_slot_own"))
+            and c.get("source") == "soundcloud" and not artist_hit(c) and not _is_compilation(c)
+            and not _seek_is_mix(c) and not OTHER_RENDITION.search(_ascii_fold(c.get("title") or ""))
+            and abs(_dur_s(c) - 30.0) >= 0.01)         # a 30.0 s SoundCloud row is a snippet
+
+
+def _song_slots(head, cands, where=""):
+    """CRATE_SONG_SLOTS: `head` with up to SONG_SLOTS_N of its SoundCloud rows given to rows of
+    `cands` (priority order) that name the song without the artist. Same length, same YouTube rows."""
+    ids = {id(c) for c in head}
+    want = [c for c in cands if c.get("_slot") and id(c) not in ids]
+    own = [c for c in want if c.get("_slot_own")][:1]
+    room = max(0, SONG_SLOTS_N - len(own) - sum(1 for c in head if c.get("_slot")))
+    rest = sorted((c for c in want if not any(c is o for o in own)), key=lambda c: c["_slot_x"])
+    picks = own + rest[:room]
+    out = [i for i in range(len(head) - 1, -1, -1)
+           if head[i].get("source") == "soundcloud" and not head[i].get("_slot")
+           and not head[i].get("_slot_own")]
+    out.sort(key=lambda i: head[i].get("_slot_x") is not None)     # stable: last rows first
+    new = list(head)
+    for i, c in zip(sorted(out[:len(picks)]), picks):
+        new[i] = c
+    if picks and out:
+        tlog("song_slots", 0.0, where=where,
+             added=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], bool(c.get("_slot_own"))]
+                    for c in picks[:len(out)]],
+             cut=[[(head[i].get("title") or "")[:60], (head[i].get("url") or "")[:120]]
+                  for i in out[:len(picks)]])
+    return new
+
+
 def _head_quota(cands, max_dl, where="head"):
-    """The download head every main wave uses: _sc_quota, then CRATE_W1_SRC_QUOTA's YouTube cap
-    when on. Off, this is `_sc_quota(cands, max_dl)` exactly. One tlog row when the cap cut."""
+    """The download head every main wave uses: the source quotas, then CRATE_SONG_SLOTS when on."""
+    head = _src_quota(cands, max_dl, where)
+    if not SONG_SLOTS:
+        return head
+    try:                                # NEVER FATAL: an error = the head as without the flag
+        return _song_slots(head[:max_dl], cands, where)
+    except Exception as e:
+        tlog("song_slots", 0.0, where=where, error=type(e).__name__)
+        return head
+
+
+def _src_quota(cands, max_dl, where="head"):
+    """_sc_quota, then CRATE_W1_SRC_QUOTA's YouTube cap when on. Off, this is
+    `_sc_quota(cands, max_dl)` exactly. One tlog row when the cap cut."""
     head = _sc_quota(cands, max_dl)
     if not W1_SRC_QUOTA:
         return head
@@ -16782,6 +16872,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             c["title_hits"] = sum(1 for t in key_terms if t in low)
             c["song_cov"] = ((sum(1 for t in song_terms if t in low) / float(len(song_terms)))
                              if song_terms else 1.0)
+        if SONG_SLOTS:
+            song_slot_mark(pool, _slot_nm, _artist_hit)
 
     # DOWNLOAD PRIORITY - the crux of "edits have fewer plays than originals". Sorting
     # by plays here downloads the popular ORIGINAL and its popular guitar/cover spins,
@@ -16852,6 +16944,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                   if (shazam_reliable and base_artist) else [])
     if _nn_song and shazam_reliable and base_artist:
         artist_toks += sorted(nn_words(base_artist))
+    # CRATE_SONG_SLOTS: only with a song and an artist Shazam named (no artist = every row counts)
+    _slot_nm = song_slot_name(core_title, artist_toks) if (SONG_SLOTS and artist_toks) else []
 
     def _artist_hit(c):
         if not artist_toks:
@@ -17306,6 +17400,13 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                       final_handles, prod_title, default=[])
             existing_urls = {c["url"] for c in cands}
             cands += [c for c in prod_cands if c["url"] not in existing_urls]
+            if SONG_SLOTS:              # the named producer's own upload, by its uploader name
+                _own = {c["url"] for c in prod_cands if any(
+                    len(_norm_name(h)) >= 4 and _norm_name(h) in _norm_name(c.get("uploader"))
+                    for h in final_handles)}
+                for c in cands:
+                    if c["url"] in _own:
+                        c["_slot_own"] = True
             tlog("producer_search", time.time() - _tp0, handles=final_handles,
                  overlapped=bool(f_prod is not None and final_handles == spec_handles))
 
@@ -17373,6 +17474,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                                   if _posted_exact_row(c, posted_rival)][:3]}
                 if (POSTED_EXACT and posted_rival and posted_rival.get("exact")) else {}))
     _term_hits([c for c in cands if "title_hits" not in c])
+    if SONG_SLOTS:                      # a producer's own upload may carry one word more
+        song_slot_mark([c for c in cands if c.get("_slot_own")], _slot_nm, _artist_hit)
 
     # ---- WAVE 2 + PARITY. The final scored pool must be EXACTLY the pool the serial
     # version would have downloaded: the quota-adjusted head of the fully-merged,
