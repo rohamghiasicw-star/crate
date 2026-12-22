@@ -38,6 +38,7 @@ def tune(seconds, seed):
     return np.concatenate(out)
 
 
+# YouTube serves m4a (fragmented) and webm (opus); a timeout leaves either one cut off mid-file
 SONG = tune(130, 1)
 write(T + "/song.wav", SONG)
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", T + "/song.wav", "-c:a", "aac", "-b:a", "128k",
@@ -203,6 +204,22 @@ class On(Base):
         self.assertEqual(self.stages("yt_ck")[-1]["kind"], "timeout")
         self.assertFalse(glob.glob(self.d + "/c1.*"))
 
+    def test_a_webm_cut_off_partway_still_gives_the_head(self):
+        w = T + "/song.webm"
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", T + "/song.wav", "-c:a", "libopus", "-b:a", "128k", w], check=True)
+        n = os.path.getsize(w)
+        with open(w, "rb") as f:
+            b = f.read()
+        for share, want in ((.60, True), (.20, True), (.05, False)):        # 78 s, 26 s and 6 s landed
+            stem = self.d + "/w"
+            with open(stem + ".whole.webm.part", "wb") as f:
+                f.write(b[:int(n * share)])
+            q = {"why": "placed", "dur": 130.0, "raw": None, "partial": False}
+            self.assertEqual(E._yt_whole_land(q, stem, stem + ".wav", 20, False), want, share)
+            self.assertEqual((bool(q["raw"]), q["partial"]), (want, True))
+            for f in glob.glob(stem + ".*"):
+                os.remove(f)
+
     def test_a_track_over_the_size_cap_is_not_kept(self):
         keep, E.YT_WHOLE_MAX_MB = E.YT_WHOLE_MAX_MB, 1
         try:
@@ -253,6 +270,11 @@ class Measure(Base):
         time.sleep(.3)
         self.assertFalse(glob.glob(self.d + "/*whole*"))
         self.assertTrue(os.path.exists(p))
+
+    def test_only_tracks_up_to_four_minutes(self):
+        for d, want in ((240.0, True), (241.0, False), (None, False)):
+            c = self.row(dur=d)
+            self.assertEqual(c["url"] in self.scan([c])[0].whole, want, d)
 
     def test_a_closed_scan_reads_nothing(self):
         c = self.row()

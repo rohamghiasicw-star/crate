@@ -1249,7 +1249,7 @@ def _ytckf_room(acct, now):
 #   measure  the scan answers exactly as with the flag off. The section read runs after it, on its own
 #            low-priority thread, on copies, and only writes `yt_whole_read` to the tlog.
 #   on       the section reads use the file.
-# HARD CAPS: a row longer than YT_WHOLE_MAX_S, or of unknown length, keeps today's 20 s download, and
+# HARD CAPS: a row longer than YT_WHOLE_MAX_S (YT_WHOLE_MEASURE_S in "measure"), or of unknown length, keeps today's 20 s download, and
 # nothing over YT_WHOLE_MAX_MB is fetched. A fetch that runs out of time still gives the head when 20 s
 # had landed ("partial"). The file goes as soon as its section is read (RETENTION).
 def _yt_whole_mode(v):
@@ -1258,7 +1258,8 @@ def _yt_whole_mode(v):
 
 
 YT_WHOLE = _yt_whole_mode(os.environ.get("CRATE_YT_WHOLE"))
-YT_WHOLE_MAX_S = 600.0          # 1 of the week's 1,013 rows that wanted a section is longer
+YT_WHOLE_MAX_S = 600.0          # "on": 10 of the 1,216 downloads of 14 to 21 December that would ask are longer
+YT_WHOLE_MEASURE_S = 240.0      # "measure": 66% of them; a short track has time to land inside 15 s
 YT_WHOLE_MAX_MB = 15            # 10 minutes of YouTube's best audio is about 12 MB
 YT_WHOLE_TIMEOUT = 18.0         # "on"; "measure" keeps YT_CKF_TIMEOUT, so a scan never waits longer
 YT_WHOLE_NAMED = 3              # whole tracks a scan for a named song Shazam did not place
@@ -13660,7 +13661,8 @@ class _SeekRun(object):
         else:
             return False
         d = _dur_s(c)
-        no = "length unknown" if d <= 0 else "too long" if d > YT_WHOLE_MAX_S else None
+        cap = YT_WHOLE_MAX_S if YT_WHOLE == "on" else YT_WHOLE_MEASURE_S
+        no = "length unknown" if d <= 0 else "too long" if d > cap else None
         tlog("yt_whole", 0.0, url=u[:120], why=why, need=round(min(need, d or need), 1), dur=d, refused=no)
         if no:
             return False
