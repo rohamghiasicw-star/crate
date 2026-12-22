@@ -11150,6 +11150,13 @@ class _RecallLane(object):
                             "slide": bool(_sk.get("slide"))}
             if _sk.get("own_mix"):
                 row["_seek"]["own_mix"] = True
+        if PAIR_READ and self.seek is not None and self.seek.pair and not (_sk or {}).get("adopt"):
+            # CRATE_PAIR_READ: a two-song clip's lane row gets the whole-upload read as well
+            _pfu = self.seek.pair_offer(dict(snap), _hv, _hp, self.clip_audio, self.clip_ctx,
+                                        self.tmp, self.idx0 + i, self.hb)
+            if _pfu is not None:
+                row["_pair_fut"] = (_pfu, {"v": _hv, "path": _hp},
+                                    self.seek._pair_rank(snap.get("title")) > 0)
         eq_reread(row, self.clip_audio)
         inf["eq"] = [row.get("eq_head"), row.get("eq_window")]
         if self.dead:
@@ -13139,6 +13146,50 @@ SECT_LATE_FAST_MAX = int(os.environ.get("CRATE_SECT_LATE_FAST_MAX", 2))
 # to heads at core 0.08 / 0.19 and the right upload (head core 1.000) found the cap spent.
 SECT_LATE_RESERVE = int(os.environ.get("CRATE_SECT_LATE_RESERVE", 2))
 _SC_SNIP_MEMO = {}        # track url -> (t, None | {"policy", "dur", "full"}), 15 min
+# CRATE_PAIR_READ (mashup-1221, 2026-12-21, default OFF): A TWO-SONG CLIP READS THE WHOLE UPLOAD.
+# On a clip where Shazam heard two songs, the section read above has no usable place: the entry is
+# the BASE song's, so a mashup row is "short" or kept aside, a row of the other song names no entry,
+# and a clip Shazam placed at two spots gets none ("cut"). The right upload then keeps its first
+# 20 s. Live, two-song scans since Thu 2026-12-17: DgGqT9WI2CT "Vastatio" head fp 0.585, the clip
+# sits at 20 s of it; ZSGVYM3NY "wildest dreams x could be us" head fp 0.499, it sits at 58 s;
+# DhByLyGIZ57 head fp 0.559, 20 s of talking come first (findings/mashup-2026-12-21.md).
+# So on such a clip a row whose title names one of the songs is fetched whole beside its head
+# download (SoundCloud, PAIR_FETCH_MAX a scan), and when the head does not match it gets ONE read over
+# all of it, off the wave: the WHOLE clip's chromaprint (PAIR_CLIP_S at most) is laid along the upload
+# at one offset (_fp_line), each 10 s segment free to sit PAIR_SLACK off it (_fp_segs). Adopted only
+# when PAIR_COVER of the segments align (PAIR_SEG_FP), their mean beats the time-reversed clip read
+# the same way by PAIR_GAP, and verify() on a window it found clears the section read's own bar
+# (SEEK_FP_OK, CORE_EDIT, SEEK_FP_GAIN, SEEK_REV_GAP). The row is then ranked and gated like any
+# section. The crown gates and the one-song path are untouched.
+PAIR_READ = _speed_flag("CRATE_PAIR_READ", False)
+PAIR_READ_MAX = int(os.environ.get("CRATE_PAIR_READ_MAX", 14))        # reads a scan, best title first
+PAIR_FETCH_MAX = int(os.environ.get("CRATE_PAIR_FETCH_MAX", 12))      # of which SoundCloud whole-upload fetches
+PAIR_FETCH_FAST = 4         # ...and of those, how many fast lane rows get one (pair_release)
+PAIR_READ_WORKERS = int(os.environ.get("CRATE_PAIR_READ_WORKERS", 5))
+PAIR_SPAN = 240.0           # seconds of the upload read
+PAIR_MAX_DUR = 900.0        # a longer upload is a set or a compilation
+PAIR_FETCH_TIMEOUT = 15.0   # it starts with the head download, beside it
+PAIR_JOIN_WAIT = float(os.environ.get("CRATE_PAIR_JOIN_WAIT", 4.0))   # ranking pass, at most
+PAIR_CLIP_S = 60.0          # seconds of the clip laid along the upload
+PAIR_SEG = 80               # chromaprint items per clip segment (9.9 s)
+PAIR_SLACK = 24             # items a segment may sit off the line (3 s: a clip edited with a small cut)
+PAIR_SEG_FP = float(os.environ.get("CRATE_PAIR_SEG_FP", 0.68))      # a segment this aligned is the same audio
+PAIR_GAP = float(os.environ.get("CRATE_PAIR_GAP", 0.08))            # mean segment against the reversed clip's
+PAIR_COVER = float(os.environ.get("CRATE_PAIR_COVER", 0.75))        # share of the clip's segments that must be
+# YouTube has no section route on the server, so on such a clip a YouTube head is downloaded this
+# long and the read uses that file (a 54 s cookie download measured 9.8 s there, a 20 s head's time)
+PAIR_YT_HEAD_S = int(os.environ.get("CRATE_PAIR_YT_HEAD_S", 90))
+# CRATE_PAIR_PICKS (same branch, default OFF): WAVE 1 DOWNLOADS THE SONGS SHAZAM HEARD. _dl_priority
+# reads the base song's words, so on a two-song clip whose base is a counter-speed ghost none of the
+# 14 downloads need name either song: Dfqr4OvAWUT heard "Red cum" and "Blow", was named "\u0410\u0440\u0430\u0433\u043e\u043d", and
+# downloaded 14 NAZA rows (the section hunt then found the exact upload, fp 0.846, and nothing used
+# it); ZSGW1aUPJ 0 of 14 named "Children", DeKTnZSP1rd 2 of 16. On such a clip wave 1 is filled up to
+# PAIR_PICKS rows whose title names a heard song, round robin over the songs, in each search's own
+# order, and rows naming two of them always get in; the rest of the wave keeps today's order. A wave
+# that names them already is left alone (ZSGnWkcNA, 14 of 14: a reshuffle only lost today's upload).
+# Same number of downloads.
+PAIR_PICKS_ON = _speed_flag("CRATE_PAIR_PICKS", False)
+PAIR_PICKS = int(os.environ.get("CRATE_PAIR_PICKS_N", 9))
 
 
 def _late_url_ok(c):
@@ -13192,6 +13243,118 @@ def _fp_slide(a, b):
     if at is None:
         return 0.0, None
     return best, (-at if sw else at)
+
+
+_POP16 = None
+
+
+def _fp_mat(c, u, lo, hi):
+    """Bit agreement of chromaprint `c` laid on `u` at every offset lo..hi, all at once (one numpy
+    pass, so the scan's own threads keep running beside it). -> (agreement [offset, item], on-upload mask)."""
+    global _POP16
+    if _POP16 is None:
+        _POP16 = np.array([bin(i).count("1") for i in range(65536)], dtype=np.uint8)
+    n, m = len(c), len(u)
+    ix = np.arange(lo, hi + 1)[:, None] + np.arange(n)[None, :]
+    on = (ix >= 0) & (ix < m)
+    x = np.asarray(u, dtype=np.uint32)[np.clip(ix, 0, m - 1)] ^ np.asarray(c, dtype=np.uint32)[None, :]
+    return np.where(on, 32 - _POP16[x & 0xffff].astype(np.int32) - _POP16[x >> 16], 0), on
+
+
+def _fp_line(c, u, minov=0.7):
+    """CRATE_PAIR_READ: the ONE offset at which chromaprint `c` (the whole clip) agrees best with
+    `u` (the whole upload). -> (mean agreement, offset of c[0] in u). The clip may hang over either
+    end of the upload by 1 - minov of itself. (0.0, None) when either is missing or too short."""
+    if c is None or u is None or not len(c) or not len(u):
+        return 0.0, None
+    n, m = len(c), len(u)
+    need = int(min(n, max(minov * n, 60)))
+    if m < need:
+        return 0.0, None
+    lo, hi = -(n - need), m - need
+    a, on = _fp_mat(c, u, lo, hi)
+    k = on.sum(1)
+    sc = np.where(k >= need, a.sum(1) / (32.0 * np.maximum(k, 1)), 0.0)
+    o = int(sc.argmax())
+    return (float(sc[o]), lo + o) if sc[o] > 0 else (0.0, None)
+
+
+def pair_picks(cands, run, wave=()):
+    """CRATE_PAIR_PICKS: up to PAIR_PICKS rows for the head of wave 1 that name the clip's songs
+    (`run`: its _SeekRun). Rows naming two of them always; rows naming one only as far as `wave`
+    (today's wave 1) does not hold PAIR_PICKS named rows already, round robin over the songs. Within
+    a song, the place the row had in its own search plus 3 per title word that is neither the song
+    nor an edit word."""
+    if run is None or not getattr(run, "pair", None):
+        return []
+    pos, per, both = {}, [[] for _ in run.pair], []
+    for c in cands:
+        k = (c.get("query"), c.get("source"))
+        p = pos[k] = pos.get(k, -1) + 1
+        d = _dur_s(c)
+        t = c.get("title") or ""
+        if (c.get("fast_carry") or c.get("_done") or _is_compilation(c)
+                or (d and (d < 12 or d > PAIR_MAX_DUR)) or OTHER_RENDITION.search(_ascii_fold(t))):
+            continue
+        hit = run._pair_hits(t)
+        if not hit:
+            continue
+        words = _seek_words(EDIT_WORDS.sub(" ", t), strip_tags=False)
+        extra = len([w for w in words if len(w) >= 3 and not any(w in run.pair[i] for i in hit)])
+        key = (p + 3 * extra, p)
+        if len(hit) >= 2:
+            both.append((key, len(both), c))
+        for i in hit[:1] if len(hit) < 2 else ():
+            per[i].append((key, len(per[i]), c))
+    both.sort(key=lambda x: x[:2])
+    streams = [both] + per
+    for x in per:
+        x.sort(key=lambda y: y[:2])
+    out, ids = [], {id(c) for c in wave}
+    left = PAIR_PICKS - sum(1 for c in wave if run._pair_hits(c.get("title")))
+    for r in range(max([len(x) for x in streams] or [0])):
+        for x in streams:
+            if r >= len(x) or len(out) >= PAIR_PICKS:
+                continue
+            c = x[r][2]
+            if x is not both:
+                if left <= 0 or id(c) in ids:
+                    continue
+                left -= 1
+            out.append(c)
+    return out
+
+
+def pair_trim(head, run, n):
+    """CRATE_PAIR_PICKS: `head` without `n` rows that are not downloaded yet: from the end, the ones
+    that name none of the clip's songs first, and a CRATE_SONG_SLOTS row last of all (its slots sit
+    near the end of the head). PAIR_PICKS (9) and SONG_SLOTS_N (2) fit in the 14 together, so
+    neither ever takes the other's place; in a shorter head the picks win."""
+    todo = [c for c in reversed(head) if not c.get("_done")]
+    out = sorted(todo, key=lambda c: 2 if c.get("_slot") or c.get("_slot_own") else
+                 int(bool(run._pair_hits(c.get("title")))))[:n]
+    drop = {id(c) for c in out}
+    return [c for c in head if id(c) not in drop]
+
+
+def _fp_segs(c, u):
+    """CRATE_PAIR_READ: _fp_line, then every PAIR_SEG items of the clip re-lined within PAIR_SLACK
+    of it. -> {"line", "mean", "off", "segs": [[first item, offset, agreement]...]} or None."""
+    line, off = _fp_line(c, u)
+    if off is None:
+        return None
+    segs = []
+    a, on = _fp_mat(c, u, off - PAIR_SLACK, off + PAIR_SLACK)
+    for j in range(0, max(1, len(c) - PAIR_SEG // 2), PAIR_SEG):
+        aa = a[:, j:j + PAIR_SEG]
+        sc = np.where(on[:, j:j + PAIR_SEG].all(1), aa.sum(1) / (32.0 * aa.shape[1]), 0.0)
+        o = int(sc.argmax())
+        segs.append([j, off - PAIR_SLACK + o if sc[o] > 0 else off, float(sc[o])])
+    return {"line": line, "off": off, "segs": segs,
+            # over the segments that lie on the upload at all; `cover` counts the ones that do not
+            "mean": float(np.mean([x[2] for x in segs if x[2] > 0] or [0.0]))}
+
+
 _SEEK_STOP = {"the", "a", "an", "feat", "ft", "remix", "slowed", "reverb", "sped", "up",
               "speed", "version", "edit", "official", "audio", "video", "lyrics", "x", "and",
               "mix", "tiktok", "bass", "boosted", "instrumental", "super", "ultra"}
@@ -13244,6 +13407,42 @@ SEEK_EARLY_OFF = 24.0   # only windows starting inside the scored head (+ the fp
 
 
 def seek_plan(fp, hits):
+    """_seek_plan, plus CRATE_PAIR_READ's mark: a clip with two songs always has a plan, and it says
+    which songs the whole-upload reads look for first. Flag off: _seek_plan's answer, untouched."""
+    plan = _seek_plan(fp, hits)
+    if not ((PAIR_READ or PAIR_PICKS_ON) and SEEK_MOFF):
+        return plan
+    pair = _pair_titles(fp)
+    if not pair:
+        return plan
+    if plan is None:
+        plan = {"entries": [], "cut": [], "mashup": bool((fp or {}).get("mashup")), "slide": None}
+    return dict(plan, pair=pair)
+
+
+def _pair_glued(title, strip_tags=True):
+    """CRATE_PAIR_READ: a title as one run of letters and digits, brackets dropped on the song side."""
+    t = _ascii_fold(title or "").lower()
+    if strip_tags:
+        t = re.sub(r"[\(\[].*?[\)\]]", " ", t)
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
+def _pair_titles(fp):
+    """CRATE_PAIR_READ: the song titles of a clip Shazam heard two songs on (annotate_mashup's pair,
+    or the phase-1 songs list), or [] for a one-song clip."""
+    fp = fp or {}
+    if not (fp.get("mashup") or fp.get("multi")):
+        return []
+    out = []
+    for t in ([fp.get("title")] + list((fp.get("mashup") or {}).get("pair") or [])
+              + [h.get("title") for h in (fp.get("songs") or []) if isinstance(h, dict)]):
+        if t and _title_key(t) and _title_key(t) not in [_title_key(x) for x in out]:
+            out.append(t[:120])
+    return out[:4]
+
+
+def _seek_plan(fp, hits):
     """Where the clip sits inside each song Shazam placed it in. -> plain dict or None.
 
     {"entries": [{"title", "tkey", "m0", "s", "n"}...], "cut": [titles]}: the named song's
@@ -13531,6 +13730,25 @@ class _SeekRun(object):
         self._clip_dur = None
         self._ex = None
         self.closed = False
+        # CRATE_PAIR_READ: the two songs' word sets (None = off, or a one-song clip)
+        self.pair = None
+        _pt = (plan or {}).get("pair") if (PAIR_READ or PAIR_PICKS_ON) else None
+        if _pt:
+            _pw = [(_seek_words(t), _pair_glued(t)) for t in _pt]
+            self.pair = [w for w, _g in _pw if w] or None
+            self.pair_glued = [g for w, g in _pw if w]
+        self._px = None             # the reads' own executor
+        self._pq = []               # queued reads, taken best title first
+        self._pfx = None            # the whole-upload fetches' executor
+        self.pair_fetches = 0
+        self.pair_urls = set()      # their urls: CRATE_SLIDE_WEAK leaves those rows to this read
+        self.pair_held = []         # fast lane rows whose head did not match, read once wave 1 starts
+        self.pair_n = 0
+        self.pair_adopted = 0
+        self.pair_late = 0
+        self.pair_waited = None
+        self._pclip = None
+        self._pclip_lock = threading.Lock()
 
     def close(self):
         """End of the hunt: no new prefetch, and one still in flight deletes its file on
@@ -13540,12 +13758,319 @@ class _SeekRun(object):
             ex, self._ex = self._ex, None
             sx, self._sx = self._sx, None
             lx, self._lx = self._lx, None
+            px, self._px = self._px, None
+            pfx, self._pfx = self._pfx, None
+            pq, self._pq = self._pq, []
+        for _j in pq:
+            _j["fut"].cancel()
+        for _x in (px, pfx):
+            if _x is not None:
+                _x.shutdown(wait=False, cancel_futures=True)
         if ex is not None:
             ex.shutdown(wait=False)
         if sx is not None:
             sx.shutdown(wait=False, cancel_futures=True)
         if lx is not None:
             lx.shutdown(wait=False, cancel_futures=True)
+
+    # ---- CRATE_PAIR_READ (see PAIR_READ) ----
+    def pair_head_s(self, c):
+        """Seconds of head a YouTube row downloads on a two-song clip, or None (today's 20)."""
+        if not self.pair or not _is_yt_row(c) or not self._pair_rank(c.get("title")):
+            return None
+        d = _dur_s(c)
+        return None if d and (d < 30 or d > PAIR_MAX_DUR) else PAIR_YT_HEAD_S
+
+    def _pair_rank(self, title):
+        """How many of the clip's songs the title names (entry_for's word rule; a word one letter
+        swap away counts: Shazam's "Chunk Up The Duece" is everyone's "Chunk Up The Deuce")."""
+        return len(self._pair_hits(title))
+
+    def _pair_hits(self, title):
+        """Which of the clip's songs (indexes into self.pair) the title names."""
+        words = _seek_words(title or "", strip_tags=False)
+
+        def has(x):
+            return x in words or (len(x) >= 4 and any(
+                len(y) == len(x) and sorted(x) == sorted(y) for y in words))
+        glued = _pair_glued(title, strip_tags=False)        # "RedCum Tiktok Loop" names "Red cum"
+        return [i for i, w in enumerate(self.pair)
+                if sum(1 for x in w if has(x)) >= (len(w) if len(w) <= 2 else len(w) - 1)
+                or (len(self.pair_glued[i]) >= 6 and self.pair_glued[i] in glued)]
+
+    def pair_fetch(self, c, tmp, idx, bud, fast=False):
+        """Start a SoundCloud row's whole-upload fetch beside its head download, when its title names
+        one of the clip's songs and the scan has a fetch left. -> a future of the wav path, or None."""
+        u = c.get("url") or ""
+        dur = _dur_s(c)
+        if (not PAIR_READ or not self.pair or self.closed or fast or "soundcloud.com" not in u
+                or (dur and (dur < 12 or dur > PAIR_MAX_DUR)) or not self._pair_rank(c.get("title"))):
+            return None
+        with self.lock:
+            if self.closed or self.pair_fetches >= PAIR_FETCH_MAX:
+                return None
+            self.pair_fetches += 1
+            self.pair_urls.add(u)
+            if self._pfx is None:
+                self._pfx = ThreadPoolExecutor(max_workers=max(1, PAIR_READ_WORKERS),
+                                               thread_name_prefix="pairfetch")
+            return self._pfx.submit(self._pair_fetch, u, dur, tmp, idx, bud)
+
+    def _pair_fetch(self, u, dur, tmp, idx, bud):
+        dst, got, info = os.path.join(tmp, "pr%d.wav" % idx), None, {}
+        t0 = time.time()
+        _RecallLane._yield_cpu({})
+        try:
+            if not self.closed and not (bud is not None and bud.dead):
+                span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
+                got = _pair_get(u, dst, span, PAIR_FETCH_TIMEOUT, bud, info)
+        except Exception as ex:
+            info["err"] = type(ex).__name__
+        if self.closed or (bud is not None and bud.dead):       # RETENTION: nobody will read it
+            self._pair_rm(dst)
+            got = None
+        return got, round(time.time() - t0, 2), info
+
+    @staticmethod
+    def _pair_rm(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+    def pair_drop(self, pre):
+        """A fetch no read will take (the head matched, or the row went away): its file goes."""
+        def rm(f):
+            if not f.cancelled() and f.exception() is None and f.result()[0]:
+                self._pair_rm(f.result()[0])
+        if pre is not None and not pre.cancel():
+            pre.add_done_callback(rm)
+
+    def pair_release(self):
+        """The main search is in: read the fast lane's best-titled rows now. Fetched inside the lane
+        they slowed that search down (test box, 2026-12-21: it came in 3 to 4 s later)."""
+        held, self.pair_held = self.pair_held, []
+        held.sort(key=lambda a: (-self._pair_rank(a[0].get("title")), -float(a[1].get("fp") or 0)))
+        for a in held[:PAIR_FETCH_FAST]:
+            fut = self.pair_offer(*a)
+            if fut is not None:
+                a[0]["_pair_fut"] = (fut, {"v": a[1], "path": a[2]}, True)
+
+    def pair_offer(self, c, v, path, clip_audio, clip_ctx, tmp, idx, bud, pre=None, fast=False):
+        """Queue the whole-upload read of a row whose head did not match. -> its future, or None.
+        The workers take the row whose title names the most of the clip's songs first, so
+        PAIR_READ_MAX is spent on those."""
+        if (not PAIR_READ or not self.pair or self.closed or clip_ctx is None
+                or clip_ctx.get("fp") is None):
+            return None
+        if float(v.get("core") or 0) >= CORE_EDIT and float(v.get("fp") or 0) >= SEEK_FP_OK:
+            return None                         # a head that matched is its own aligned reading
+        yt = _is_yt_row(c)
+        if yt and not self.pair_head_s(c):
+            return None
+        if fast:
+            if not yt and self._pair_rank(c.get("title")):
+                self.pair_held.append((c, v, path, clip_audio, clip_ctx, tmp, idx, bud))
+            return None
+        if not yt and pre is None:              # a lane row: its fetch starts now
+            pre = self.pair_fetch(c, tmp, idx, bud)
+            if pre is None:
+                return None
+        j = {"fut": concurrent.futures.Future(), "rank": self._pair_rank(c.get("title")),
+             "fp": float(v.get("fp") or 0), "row": {k: c.get(k) for k in ("url", "title", "duration")},
+             "v": dict(v), "path": path if yt else None, "clip": clip_audio, "ctx": clip_ctx,
+             "tmp": tmp, "idx": idx, "bud": bud, "pre": pre}
+        with self.lock:
+            if self.closed:
+                return None
+            if self._px is None:
+                self._px = ThreadPoolExecutor(max_workers=max(1, PAIR_READ_WORKERS),
+                                              thread_name_prefix="pairread")
+            self._pq.append(j)
+            self._px.submit(self._pair_next)
+        return j["fut"]
+
+    def _pair_next(self):
+        """One worker turn: the best queued read, run at the recall lane's low CPU priority."""
+        with self.lock:
+            if self.closed or not self._pq:
+                return
+            # one whose audio is already here first, then the title naming the most songs
+            j = max(self._pq, key=lambda x: (x["pre"] is None or x["pre"].done(), x["rank"], x["fp"]))
+            self._pq.remove(j)
+            full = self.pair_n >= PAIR_READ_MAX
+            if not full:
+                self.pair_n += 1
+        if full:
+            self.pair_drop(j["pre"])
+        if not j["fut"].set_running_or_notify_cancel():
+            return
+        out = None
+        if not full:
+            _RecallLane._yield_cpu({})
+            try:
+                out = self._pair_read(j)
+            except Exception as ex:
+                tlog("pair_read", 0.0, url=(j["row"].get("url") or "")[:120],
+                     error=type(ex).__name__)
+        j["fut"].set_result(out)
+
+    def pair_clip(self, clip_audio, tmp):
+        """The whole clip's chromaprint (PAIR_CLIP_S at most) and the time-reversed clip's, built
+        once per scan. The temp wavs are deleted the moment they are read (RETENTION)."""
+        with self._pclip_lock:
+            if self._pclip is None:
+                got = {}
+                xs = _verify._decode(clip_audio, PAIR_CLIP_S)
+                for k, x in (("fp", xs), ("rev", np.ascontiguousarray(xs[::-1]))):
+                    w = os.path.join(tmp, "pairclip_%s.wav" % k)
+                    try:
+                        _verify._write_wav(x, w)
+                        got[k] = _verify._fp_raw(w, length=int(len(x) / _verify.SR) + 2)
+                    finally:
+                        try:
+                            os.remove(w)
+                        except OSError:
+                            pass
+                self._pclip = got
+            return self._pclip
+
+    def _pair_read(self, j):
+        """The read itself. -> {"adopt", "v", "path", "row", "fp", "core"}; {"adopt": False} when the whole
+        upload was read and does not hold the clip; None when it could not be read (the head stands)."""
+        c, v, tmp, idx, bud = j["row"], j["v"], j["tmp"], j["idx"], j["bud"]
+        clip_audio, clip_ctx = j["clip"], j["ctx"]
+        hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
+        t0, _c0 = time.time(), time.thread_time()
+        info = {"url": (c.get("url") or "")[:120], "names": j["rank"], "head_core": round(hc, 4),
+                "head_fp": round(hf, 4)}
+        paths, keep = [], None
+        dead = lambda: bool(self.closed or (bud is not None and bud.dead) or not os.path.isdir(tmp))
+        try:
+            if dead():
+                info["skip"] = "gone"
+                return None
+            dur = _dur_s(c)
+            if j["path"]:
+                got, span = j["path"], float(PAIR_YT_HEAD_S)
+                info["via"] = "head"
+            else:
+                span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
+                got, fsecs, fi = j["pre"].result()
+                paths.append(os.path.join(tmp, "pr%d.wav" % idx))
+                info.update(fi, fetch=fsecs)
+            info["wait"] = round(time.time() - t0, 3)
+            if not got or dead():
+                info["skip"] = "fetch" if not got else "gone"
+                return None
+            ul = float(duration_of(got) or 0.0)
+            pc = self.pair_clip(clip_audio, tmp)
+            if ul < 12 or pc.get("fp") is None:
+                info["skip"] = "short decode"
+                return None
+            info["got_s"] = round(ul, 1)
+            # at the clip's own speed only: an upload at another speed is not the posted version, and
+            # each speed tried cost a decode, a resample and a chromaprint of up to 240 s
+            fq = _verify._fp_raw(got, length=int(min(ul, span)) + 2)
+            al, _r = _fp_segs(pc["fp"], fq), _fp_segs(pc.get("rev"), fq)
+            if al is None or _r is None:
+                info["skip"] = "no line"
+                return {"adopt": False}
+            rv = _r["mean"]
+            segs = al["segs"]
+            cover = sum(1 for x in segs if x[2] >= PAIR_SEG_FP) / float(len(segs))
+            info.update(line=round(al["line"], 4), mean=round(al["mean"], 4), rev=round(rv, 4),
+                        cover=round(cover, 3), at=round(al["off"] * _FP_DT, 2),
+                        segs=[round(x[2], 3) for x in segs])
+            if al["mean"] < PAIR_SEG_FP or al["mean"] - rv < PAIR_GAP or cover < PAIR_COVER:
+                info["skip"] = "no line"
+                return {"adopt": False}
+            # the clip window to verify: its first 20 s, else the best aligned 20 s (talking over
+            # the start, DhByLyGIZ57)
+            cd = self.clip_dur(clip_audio) or 24.0
+            wins = []
+            for x, y in zip(segs, segs[1:] + segs[-1:]):
+                a = 0.0 if x[0] == 0 else round(x[0] * _FP_DT, 1)
+                if a and a + 20.0 > cd:
+                    continue
+                pull = 0.0 if abs(x[1] - y[1]) <= 2 else 0.1        # a cut inside the window
+                wins.append((0 if a == 0 else 1, -(x[2] + y[2]) / 2.0 + pull, a, x[1]))
+            wins.sort()
+            ok, vv, w = False, None, os.path.join(tmp, "pr%d_w.wav" % idx)
+            paths.append(w)
+            for _f, _s, a, off in wins[:2]:
+                ctx = clip_ctx if a == 0 else self.clip_ctx_at(a, clip_audio, tmp)
+                if ctx is None or dead():
+                    continue
+                tu = off * _FP_DT + a                   # upload second under clip second `a`
+                woff = max(0.0, min(tu + (min(24.0, cd - a) - 20.0) / 2.0, ul - 20.0))
+                cut(got, w, woff, 1.0, span=20)
+                vv = _verify.verify(clip_audio, w, 20, clip_ctx=ctx)
+                bf, bc = float(vv.get("fp") or 0), float(vv.get("core") or 0)
+                rf = None
+                ok = bf >= SEEK_FP_OK and bc >= CORE_EDIT and bf >= hf + SEEK_FP_GAIN
+                if ok:
+                    rf = self._reversed_fp(w, clip_audio, ctx, tmp, 5000000 + idx)
+                    ok = rf is not None and bf - rf >= SEEK_REV_GAP
+                info.setdefault("wins", []).append([a, round(woff, 2), round(bf, 4), round(bc, 4),
+                                                    None if rf is None else round(rf, 4)])
+                if ok:
+                    break
+            info["adopted"] = bool(ok)
+            if not ok or dead():
+                return None if dead() else {"adopt": False}
+            keep = w
+            with self.lock:
+                self.pair_adopted += 1
+            return {"adopt": True, "v": vv, "path": w, "fp": bf, "core": bc,
+                    "row": {"seek_at": round(woff, 2), "seek_clip_at": a or None,
+                            "core_head": round(hc, 4), "fp_head": round(hf, 4)}}
+        finally:
+            if self.closed:
+                keep = None                     # RETENTION: the hunt ended while it read
+            for x in paths:
+                if x != keep:
+                    try:
+                        os.remove(x)
+                    except OSError:
+                        pass
+            info["cpu"] = round(time.thread_time() - _c0, 3)
+            tlog("pair_read", time.time() - t0, **info)     # ("wait": seconds spent on the fetch here)
+
+    def pair_join(self, rows, hb=None):
+        """The ranking pass: wait at most PAIR_JOIN_WAIT (never past a live hunt cap) for the reads
+        of rows that name one of the clip's songs, then hand every adopted one to its row as a
+        section reading of its own group (seek_settle applies it). -> reads adopted."""
+        pend = [c for c in rows if c.get("_pair_fut") is not None]
+        if not pend:
+            return 0
+        wait = PAIR_JOIN_WAIT
+        if hb is not None:
+            rem = hb.remaining()
+            wait = 0.0 if hb.dead else (wait if rem is None else min(wait, rem))
+        t0 = time.time()
+        while time.time() - t0 < wait:
+            if not [c for c in pend if not c["_pair_fut"][0].done() and c["_pair_fut"][2]]:
+                break
+            time.sleep(0.05)
+        self.pair_waited = round(time.time() - t0, 2)
+        n = 0
+        for c in pend:
+            fut, head, _r = c.pop("_pair_fut")
+            if not fut.done() or fut.cancelled():
+                self.pair_late += 1
+                continue
+            got = fut.result()
+            if got and not got.get("adopt") and not _is_yt_row(c):
+                c["pair_read"] = "refused"      # read whole: CRATE_FLOOR_SECT does not read it again
+            if not got or not got.get("adopt") or (c.get("_seek") or {}).get("state") == "section":
+                continue
+            c["pair_read"] = "adopted"
+            c["_seek"] = {"entry": "pair|" + (c.get("url") or ""), "meas": "section",
+                          "head_ok": False, "mix": False, "head": head, "sec": got,
+                          "state": "head", "slide": False}
+            n += 1
+        return n
 
     def section_plan(self, c, e, clip_ctx):
         """Where to fetch, before any download: -> dict or a skip reason (str).
@@ -14031,7 +14556,8 @@ class _SeekRun(object):
         b_hit = SLIDE_CORE_LO <= hc < CORE_KEEP
         named = a_hit
         a_hit = a_hit and (b_hit or hf >= SLIDE_TITLE_FP or (hc >= CORE_EDIT and hf >= SEEK_FP_OK))
-        weak = SLIDE_WEAK and named and not (a_hit or b_hit) and _late_url_ok(c)
+        weak = (SLIDE_WEAK and named and not (a_hit or b_hit) and _late_url_ok(c)
+                and (c.get("url") or "") not in self.pair_urls)     # CRATE_PAIR_READ reads it whole already
         if not (a_hit or b_hit or weak) or _seek_is_mix(c):
             return None
         out = {"entry": sl["tkey"], "meas": "unmeasured", "adopt": False, "mix": False,
@@ -14306,6 +14832,32 @@ class _SeekRun(object):
                 if (c.get("_seek") or {}).get("weak"):
                     c.pop("_seek")
         return n
+
+
+def _pair_get(url, dst, span, timeout, abort, info):
+    """CRATE_PAIR_READ's fetch: the first `span` s of a SoundCloud upload, all its HLS segments at once
+    and one mono decode (test box, 2026-12-21: 165 s of audio in 1.1 s, against 4.8 to 6.6 s through
+    _sc_hls_to_wav, which decodes 44.1 kHz stereo in two passes). Anything else is _slide_fetch."""
+    t0 = time.time()
+    try:
+        _sc_media_url(track_url=url)
+    except _ScNoProgressive as e:
+        try:
+            dur = float((e.j or {}).get("duration") or 0) / 1000.0
+            secs = min(span, dur - 0.5) if dur else span
+            if secs < 12:
+                return None
+            _sc_hls_section(e, dst, 0.0, secs, timeout, t0, mono=True, rate=_verify.SR)
+            info["via"] = "hls_par"
+            return dst
+        except _SectionPastEnd:
+            return None                     # a preview or a snippet: there is no whole upload
+        except Exception as ex:
+            info["hls_err"] = str(ex)[:60]
+    except Exception:
+        pass
+    left = timeout - (time.time() - t0)
+    return _slide_fetch(url, dst, 0.0, span, left, abort, info) if left >= 3 else None
 
 
 def _slide_fetch(url, dst, st, span, timeout, abort, info):
@@ -15318,14 +15870,23 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                 _pre = _seek.prefetch(i_c[1], tmp, start + i_c[0], clip_ctx, _bud)
             except Exception:
                 _pre = None
+        _pp = {"pre": None}
+        if PAIR_READ and _seek.pair and not (_bud is not None and _bud.dead):
+            try:                            # CRATE_PAIR_READ: the whole upload, beside its head
+                _pp["pre"] = _seek.pair_fetch(i_c[1], tmp, start + i_c[0], _bud,
+                                              fast=(start == FAST_FILE_BASE))
+            except Exception:
+                pass
         try:
-            return _work(i_c, _pre, lambda: _head_done(_hf))
+            return _work(i_c, _pre, lambda: _head_done(_hf), _pp)
         finally:
             _head_done(_hf)
+            if _pp["pre"] is not None:
+                _seek.pair_drop(_pp["pre"])     # no read took it
             if _pre is not None and not _pre.get("used"):
                 _seek.drop_pre(_pre)
 
-    def _work(i_c, _pre, _hd=None):
+    def _work(i_c, _pre, _hd=None, _pp=None):
         i, c = i_c
         if _bud is not None and _bud.dead:      # HUNT BUDGET: the cap let it go unstarted
             return
@@ -15333,8 +15894,10 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         _dt0 = time.time()
         _dst = os.path.join(tmp, "c%d.wav" % (start + i))
         _ckw = {"ytck": _ck} if _ck is not None else {}     # no cookie file: today's exact call
-        got = (dl_clip(c["url"], _dst, seconds=(c.get("dl_seconds") or 20), **_ckw) if _bud is None
-               else dl_clip(c["url"], _dst, seconds=(c.get("dl_seconds") or 20), abort=_bud, **_ckw))
+        _hs = c.get("dl_seconds") or (_seek.pair_head_s(c) if PAIR_READ and _seek is not None
+                                      else None) or 20      # CRATE_PAIR_READ: a longer YouTube head
+        got = (dl_clip(c["url"], _dst, seconds=_hs, **_ckw) if _bud is None
+               else dl_clip(c["url"], _dst, seconds=_hs, abort=_bud, **_ckw))
         if _bud is not None and _bud.dead:      # abandoned mid-download: no row, no file
             _bud.drop(_dst)
             tlog("cand_abandoned", time.time() - _dt0, url=c.get("url"), at="download")
@@ -15456,6 +16019,14 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         # were still dropped - so it bought nothing and cost a second full download on a
         # meaningful share of candidates. Removed: it was pure latency.
         _sp = _spec_of(got)                 # kept for any spectrum-based fallback
+        _pf = None
+        if PAIR_READ and _seek is not None and _seek.pair and not (_sk or {}).get("adopt"):
+            # CRATE_PAIR_READ: a two-song clip, and this head (or its section) did not match
+            _pfu = _seek.pair_offer(c, v, got, clip_audio, clip_ctx, tmp, start + i, _bud,
+                                    pre=(_pp or {}).get("pre"), fast=(start == FAST_FILE_BASE))
+            if _pfu is not None:
+                (_pp or {})["pre"] = None       # the read owns the file now
+                _pf = (_pfu, {"v": v, "path": got}, _seek._pair_rank(c.get("title")) > 0)
         # HUNT BUDGET: the row is committed under the budget's lock, so the cap and a
         # commit never interleave: after the cap no row changes under the ranking pass.
         # Without a budget this is a no-op context and the same three statements.
@@ -15493,6 +16064,8 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                                   "slide": bool(_sk.get("slide"))}
                     if _sk.get("own_mix"):
                         c["_seek"]["own_mix"] = True
+                if _pf is not None:
+                    c["_pair_fut"] = _pf
                 if (_seek is not None and _seek.slide is not None and not _seek.settled
                         and recall_settles(c)):
                     _seek.settled = True    # CRATE_SEEK_SLIDE: no more whole-upload reads
@@ -16295,7 +16868,7 @@ async def find_edit(*args, **kwargs):
     _SEEK_TLS.plan = _SEEK_TLS.armed_at = None
     _sk = (_SeekRun(_skp) if (SEEK_MOFF and _skp and _ska is not None
                               and time.time() - _ska < 5.0) else None)
-    _SEEK_TLS.run = _sk if (_sk is not None and (_sk.entries or _sk.slide)) else None
+    _SEEK_TLS.run = _sk if (_sk is not None and (_sk.entries or _sk.slide or _sk.pair)) else None
     closers = []           # CRATE_DIR_ALIGN lanes the body started (RETENTION)
     # CRATE_SETTLE_SHADOW: armed only by server._phase2 (settle_arm), same thread, same 5 s rule
     _stl = _SETTLE.take_arm() if SETTLE_SHADOW else None
@@ -16338,7 +16911,10 @@ async def find_edit(*args, **kwargs):
                  slide=(_SEEK_TLS.run.slide or {}).get("title"), slides=_SEEK_TLS.run.slides,
                  slid_adopted=_SEEK_TLS.run.slid_adopted, settled=_SEEK_TLS.run.settled,
                  late=_SEEK_TLS.run.late_kinds, late_adopted=_SEEK_TLS.run.late_adopted,
-                 late_snip=_SEEK_TLS.run.late_snip)
+                 late_snip=_SEEK_TLS.run.late_snip,
+                 **({"pair_reads": _SEEK_TLS.run.pair_n, "pair_adopted": _SEEK_TLS.run.pair_adopted,
+                     "pair_late": _SEEK_TLS.run.pair_late,
+                     "pair_waited": _SEEK_TLS.run.pair_waited} if _SEEK_TLS.run.pair else {}))
         _SEEK_TLS.run = None
     if _hb is not None and _hb.fired_at is not None and isinstance(res, dict):
         # the rule fired: say so in the result (server copies it to the payload) and the tlog,
@@ -16534,6 +17110,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # FAST_EXIT_TEMPO). Carried into the broad pool with their scores and files, so the
     # evidence is not paid for twice and the family wave can read the family off them.
     _fast_carry, _fast_tmp = [], None
+    _pair_yt, _pfast = [], False        # CRATE_PAIR_PICKS: YouTube rows the fast lane left to wave 1
     # SPEEDMAX (FAST_SC_FIRST): the SoundCloud-first searches start with the fast path's
     # own search and are read after it, bounded by FAST_SC_WAIT. Only on a scan that has
     # a fast path already (change 2): hints, a pair, comment rows or pending handle rows.
@@ -16557,6 +17134,14 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 _scf = [_scx.submit(_run_search, sc_first_spec(_q)) for _q in _sc_first_q]
                 _scx.shutdown(wait=False)
             hc = (search_edits(hq, 6)[:FAST_POOL] if hq else [])
+            _pfast = PAIR_PICKS_ON and _seek_run() is not None and bool(_seek_run().pair)
+            if _pfast:
+                # CRATE_PAIR_PICKS: YouTube rows wait for wave 1. In 15 of the 32 two-song scans of
+                # Thu 17 to Mon 21 Dec 2026 the lane held 4 to 11 of them, and the whole hunt stood
+                # still 18 to 30 s for downloads that matched in one reel, while the lane's last
+                # SoundCloud row was in after 0.2 to 4.3 s in most of them.
+                _pair_yt = [c for c in hc if _is_yt_row(c)]
+                hc = [c for c in hc if not _is_yt_row(c)]
             if comment_urls_more is not None:
                 _nm = _join_more()      # HANDLES_OVERLAP: resolved while the search ran
                 tlog("handles_join", time.time() - _ft0, n=_nm)
@@ -16674,8 +17259,12 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                          v=round(float(good[0].get("vspeed") or 1.0), 4))
                     _fast_carry, _fast_tmp = hc, ftmp
                     hc = []                     # fall through to the broad hunt
+                elif _pfast and not good:
+                    # CRATE_PAIR_PICKS: the "A x B" rows keep their scores and their running reads
+                    _fast_carry, _fast_tmp = hc, ftmp
                 if good and on_tempo:
                     for c in good:
+                        c.pop("_pair_fut", None)    # CRATE_PAIR_READ: the scan ends on this row
                         c["editmatch"] = True; c["strong_core"] = True
                         c["final"] = c.get("core")
                         c["score"] = c.get("core")
@@ -17045,6 +17634,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         raise
     # the declined fast-path rows join the pool: scores and files travel with them, a URL
     # the broad search also found inherits them instead of being fetched again.
+    if _fast_carry and PAIR_READ and _seek_run() is not None and _seek_run().pair:
+        try:
+            _seek_run().pair_release()          # CRATE_PAIR_READ: the carried rows' whole uploads
+        except Exception as e:
+            tlog("pair_read", 0.0, error="release " + type(e).__name__)
     if _fast_carry:
         _by_fast = {c["url"]: c for c in cands}
         _carry_keys = ("_spec", "path", "spectral", "fp", "arr", "core", "vscore", "score",
@@ -17052,7 +17646,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                        "slope_delta", "clip_slope", "cand_slope", "_done",
                        # CRATE_SEEK_MOFF v2 (only ever present with the flag on)
                        "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide",
-                       "_slide_fut", "_slide_head")
+                       "_slide_fut", "_slide_head", "_pair_fut")
         for fc in _fast_carry:
             hit = _by_fast.get(fc["url"])
             if hit is None:
@@ -17063,6 +17657,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     if k in fc:
                         hit[k] = fc[k]
                 hit["fast_carry"] = True
+    if _pair_yt:                            # CRATE_PAIR_PICKS: what the fast lane left to wave 1
+        _have = {c["url"] for c in cands}
+        cands += [c for c in _pair_yt if c.get("url") not in _have]
 
     # ---- WAVE 1: download the main-search head WHILE the web search and producer
     # chase are still running. The web deadline used to be dead air - measured 4.2-5.2s
@@ -17135,6 +17732,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
 
     _wave1_done = []
     _style_x = []
+    _pair_x = []                    # CRATE_PAIR_PICKS: rows at the head of wave 1
     _rc_lane = None                 # FIX 3: the recall lane, when it starts (with wave 1)
     _tg_lane = None                 # CRATE_TARGET_LANE's own downloads (with wave 1)
     _tg_launch = None               # ...and the thread that picks and starts them
@@ -17146,6 +17744,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # one every clip without hints is scored on.
         wave1 = _head_quota(sorted([c for c in cands if not c.get("fast_carry")],
                                    key=_dl_priority), max_dl, "wave1")[:max_dl]
+        if PAIR_PICKS_ON and _seek_run() is not None and _seek_run().pair:
+            try:                        # NEVER FATAL: no picks = wave 1 exactly as without the flag
+                _pair_x = pair_picks(cands, _seek_run(), wave1)
+                _pi = {id(c) for c in _pair_x}
+                _was = sum(1 for c in wave1 if _seek_run()._pair_hits(c.get("title")))
+                _keep = [c for c in wave1 if id(c) not in _pi]
+                wave1 = _pair_x + pair_trim(_keep, _seek_run(), max(0, len(_pair_x) + len(_keep) - max_dl))
+                tlog("pair_picks", 0.0, n=len(_pair_x), named_before=_was,
+                     rows=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], c.get("query")]
+                           for c in _pair_x])
+            except Exception as e:
+                tlog("pair_picks", 0.0, error=type(e).__name__)
+                _pair_x = []
         # style rows ride wave 1 so they cost no extra wall time; they are re-listed in
         # the WAVE 2 appended block so the parity strip keeps their scores. Only when the
         # genre is unknown (when it is known, genre_hit already puts them in the head) and
@@ -17575,6 +18186,16 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # below keeps their scores; they take no main-wave slot (already _done, and not counted)
     _hd_app = [c for c in _hd_x if id(c) not in _seen_head]
     _seen_head.update(id(c) for c in _hd_app)
+    # CRATE_PAIR_PICKS: the same for the rows it put at the head of wave 1. They took other rows'
+    # places there, so as many rows leave the end of this head (ones naming a heard song last): the
+    # scan downloads what it did without the flag, and does not pay for the picks twice.
+    _pair_app = [c for c in _pair_x if c.get("_done") and id(c) not in _seen_head]
+    if _pair_app:
+        _hd_app += _pair_app
+        _seen_head.update(id(c) for c in _pair_app)
+        # never a CRATE_SONG_SLOTS row: when one is all that is left to download, it stays
+        head = pair_trim(head, _seek_run(), min(len(_pair_app), sum(
+            1 for c in head if not (c.get("_done") or c.get("_slot") or c.get("_slot_own")))))
     head = head + _appended + _hd_app
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),
@@ -17592,7 +18213,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                       "clip_slope", "cand_slope", "slope_delta",
                       # CRATE_SEEK_MOFF v2: a stripped row must not come back via seek_settle
                       "_seek", "seek_at", "seek_clip_at", "core_head", "fp_head", "seek_slide",
-                       "_slide_fut", "_slide_head"):
+                       "_slide_fut", "_slide_head", "_pair_fut"):
                 c.pop(k, None)
             stripped += 1
     n += n2
@@ -18047,6 +18668,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                      late=_skr.slide_late)
             except Exception as e:
                 tlog("slide_join", 0.0, error=type(e).__name__)
+        if PAIR_READ and _skr is not None and _skr.pair:
+            try:
+                _skr.pair_join(cands, _hb)              # CRATE_PAIR_READ: a two-song clip's reads
+            except Exception as e:
+                tlog("pair_read", 0.0, error="join " + type(e).__name__)
         seek_settle(cands, "rank")          # CRATE_SEEK_MOFF v2: aligned against aligned
     # ---- CRATE_DIR_ALIGN (similar edits only, see DIR_ALIGN): the readings the lane finished go
     # to result["similar_edits"], a separate list nothing below reads; the lane is closed here

@@ -9507,8 +9507,9 @@ def _phase2(ctx, on_cand=None):
                        tried=len(_fig_info.get("tried") or []))
             except Exception as _fex:
                 E.tlog("crown_by_figure", 0.0, error=type(_fex).__name__)
-            if CLOSER_SPEED and top is not None:
-                # CRATE_CLOSER_SPEED: an upload at the clip's own speed over one 1% to 2% off
+            if CLOSER_SPEED and top is not None and not mash:
+                # CRATE_CLOSER_SPEED: an upload at the clip's own speed over one 1% to 2% off. Not on
+                # a clip the audio confirmed holds two songs: the rival may be one song of the pair.
                 for _r in _closer_speed(top, _source_v, [r for r in _clean_all if r[0] not in _rejects]):
                     _why = _time_reversed_null(src.get("audio"), _r[1].get("url"), _r[1].get("core"),
                                                floor=0.0, seek=_seek_of(_r[1]))
