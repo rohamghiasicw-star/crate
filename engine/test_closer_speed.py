@@ -20,10 +20,13 @@ class Rule(unittest.TestCase):
         return [r[1]["url"][-1] for r in S._closer_speed(top, sv, [(i, c, None) for i, c in enumerate(rows)])]
 
     def test_the_reels(self):
-        for frm, to in (((0.955, 1.0193), (0.966, 1.0)), ((0.878, 1.0193), (0.818, 1.0)),
+        for frm, to in (((0.955, 1.0193), (0.966, 1.0)), ((0.91, 1.0096), (0.899, 1.0)),
                         ((0.77, 0.9905), (0.797, 0.998)), ((0.929, 1.0096), (0.967, 1.0))):
             top, c = row("a", fp=frm[0], v=frm[1], i=1), row("b", fp=to[0], v=to[1], i=2)
             self.assertEqual(self.pick(top, [top, c]), ["2"])
+
+    def test_a_rival_well_under_the_crown_stays_out(self):       # Dgdb9D1A5r_, nothing proves the rival
+        self.assertEqual(self.pick(row("a", fp=0.878, v=1.0193, i=1), [row("b", fp=0.818, i=2)]), [])
 
     def test_the_bar(self):
         top = row("a", fp=0.90, v=1.0193, i=1)
@@ -74,7 +77,7 @@ class Hunt(T.Hunt):
                 continue
             x = next(r for r in pool if r["url"] == a["exact"]["url"])
             y = next(r for r in pool if r["url"] == b["exact"]["url"])
-            self.assertTrue(x["vspeed"] != 1.0 and y["vspeed"] == 1.0 and y["fp"] >= x["fp"] - 0.08
+            self.assertTrue(x["vspeed"] != 1.0 and y["vspeed"] == 1.0 and y["fp"] >= x["fp"] - 0.02
                             and y["url"] not in self.null and y["speed_conf"] >= 0.3, (x, y))
             moved += 1
         self.assertGreater(moved, 8)

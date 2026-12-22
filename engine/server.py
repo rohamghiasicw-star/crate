@@ -6709,12 +6709,14 @@ def _fig_fp_hold(top, cand):
 # verify()'s speed grid (0.95%) off gives way to a gate-clean row that reads the clip's own speed
 # with a real speed reading, a saturated core, a fingerprint no unrelated song reaches (the wrong
 # pairs top out at 0.690) and at most CLOSER_FP_DROP under the crown's. The row still has to beat
-# its own time-reversed copy.
+# its own time-reversed copy. The drop is 0.02 because of Dgdb9D1A5r_: "montagem guerreiro (slowed)
+# - edit audio" at 1.000 sat 0.060 under the crown, and read whole it is only 0.046 over its reversed
+# copy, so nothing proves it. The other six rivals of the week sit from 0.011 under to 0.085 over.
 CLOSER_SPEED = os.environ.get("CRATE_CLOSER_SPEED", "0").strip().lower() in ("1", "true", "yes", "on")
 CLOSER_OFF = 0.0125         # |log2 speed| of a crown that is a grid step or more off
 CLOSER_ON = 0.006           # |log2 speed| of the row that may take its place
 CLOSER_FP = 0.75
-CLOSER_FP_DROP = 0.08
+CLOSER_FP_DROP = 0.02
 CLOSER_CONF = 0.30          # verify() writes 1.0 under 0.10 confidence, so 1.0 alone proves nothing
 
 
