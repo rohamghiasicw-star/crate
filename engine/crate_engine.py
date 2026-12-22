@@ -8898,20 +8898,29 @@ _LANE_TL = threading.local()        # .nice = the niceness this thread's child p
 #                                     .dl_kind = the count this thread's downloads go to (CRATE_SONG_SLOTS)
 
 
-def _lane_nice_install():
-    """CRATE_LANE_NICE_CHILD: subprocess.Popen prefixes `nice -n N` on a lane thread (list args only)."""
-    if not (LANE_NICE_CHILD and sys.platform.startswith("linux")):
+_IDLE_CHILDREN = ("ffmpeg", "ffprobe", "fpcalc")
+
+
+def _lane_nice_install(on=LANE_NICE_CHILD):
+    """CRATE_LANE_NICE_CHILD: subprocess.Popen prefixes `nice -n N` on a lane thread (list args only).
+    CRATE_PAIR_IDLE: `.idle` threads start ffmpeg, ffprobe and fpcalc under SCHED_IDLE instead. Nothing else: a
+    yt-dlp worker outlives the job that started it."""
+    if not (on and sys.platform.startswith("linux")):
         return
     if getattr(subprocess.Popen, "_lane_nice", False):
         return
-    _Base = subprocess.Popen
+    import shutil
+    _Base, _chrt = subprocess.Popen, shutil.which("chrt")
 
     class _LaneNicePopen(_Base):
         _lane_nice = True
 
         def __init__(self, args, *a, **kw):
             n = getattr(_LANE_TL, "nice", 0)
-            if n and isinstance(args, (list, tuple)) and args and str(args[0]) != "nice":
+            if getattr(_LANE_TL, "idle", False):
+                if isinstance(args, (list, tuple)) and args and os.path.basename(str(args[0])) in _IDLE_CHILDREN:
+                    args = ([_chrt, "-i", "0"] if _chrt else ["nice", "-n", "19"]) + list(args)
+            elif n and isinstance(args, (list, tuple)) and args and str(args[0]) != "nice":
                 args = ["nice", "-n", str(int(n))] + list(args)
             super().__init__(args, *a, **kw)
     subprocess.Popen = _LaneNicePopen
@@ -11059,12 +11068,9 @@ class _RecallLane(object):
         if not sys.platform.startswith("linux") or RECALL_NICE <= 0:
             return
         if idle and PAIR_IDLE:               # CRATE_PAIR_PICKS, CRATE_PAIR_READ: behind the other lanes too
-            try:
-                os.sched_setscheduler(threading.get_native_id(), os.SCHED_IDLE, os.sched_param(0))
-                inf["nice"] = "idle"
-                return
-            except Exception:
-                pass                        # the lanes' own priority, then
+            _LANE_TL.nice, _LANE_TL.idle = RECALL_NICE, True        # their processes, never the thread
+            inf["nice"] = "child idle"
+            return
         if LANE_NICE_CHILD:                  # CRATE_LANE_NICE_CHILD: children only, the thread stays
             _LANE_TL.nice = RECALL_NICE
             inf["nice"] = "child+%d" % RECALL_NICE
@@ -11094,7 +11100,7 @@ class _RecallLane(object):
             inf["err"] = type(e).__name__
             return None
         finally:
-            _LANE_TL.nice, _LANE_TL.dl_kind = 0, None
+            _LANE_TL.nice, _LANE_TL.dl_kind, _LANE_TL.idle = 0, None, False
             inf["secs"] = round(time.time() - t0, 2)
             self.info[snap.get("url")] = inf
             if self.settle is not None:     # CRATE_SETTLE_SHADOW: when this lane row could join
@@ -11105,18 +11111,6 @@ class _RecallLane(object):
                      core=inf.get("core"), fp=inf.get("fp"))
 
     def _one(self, snap, i, inf, t0):
-        if self.prefix != "pk" or not PAIR_READ or self.seek is None:
-            return self._one_row(snap, i, inf, t0)
-        # CRATE_PAIR_READ: a pick's whole upload is fetched beside its head, as a wave row's is
-        pre = {"fut": None if self.dead else
-               self.seek.pair_fetch(snap, self.tmp, self.idx0 + i, self.hb, extra=True)}
-        try:
-            return self._one_row(snap, i, inf, t0, pre)
-        finally:
-            if pre["fut"] is not None:
-                self.seek.pair_drop(pre["fut"])         # no read took it
-
-    def _one_row(self, snap, i, inf, t0, pre=None):
         if self.dead:
             return None
         dst = os.path.join(self.tmp, "%s%d.wav" % (self.prefix, i))
@@ -11186,10 +11180,8 @@ class _RecallLane(object):
                 and not (_sk or {}).get("adopt"):
             # CRATE_PAIR_READ: a two-song clip's lane row gets the whole-upload read as well
             _pfu = self.seek.pair_offer(dict(snap), _hv, _hp, self.clip_audio, self.clip_ctx,
-                                        self.tmp, self.idx0 + i, self.hb, pre=(pre or {}).get("fut"))
+                                        self.tmp, self.idx0 + i, self.hb, extra=self.prefix == "pk")
             if _pfu is not None:
-                if pre is not None:
-                    pre["fut"] = None           # the read owns the file now
                 row["_pair_fut"] = (_pfu, {"v": _hv, "path": _hp},
                                     self.seek._pair_rank(snap.get("title")) > 0)
         eq_reread(row, self.clip_audio)
@@ -13238,9 +13230,9 @@ _SC_SNIP_MEMO = {}        # track url -> (t, None | {"policy", "dur", "full"}), 
 # 20 s. Live, two-song scans since Thu 2026-12-17: DgGqT9WI2CT "Vastatio" head fp 0.585, the clip
 # sits at 20 s of it; ZSGVYM3NY "wildest dreams x could be us" head fp 0.499, it sits at 58 s;
 # DhByLyGIZ57 head fp 0.559, 20 s of talking come first (findings/mashup-2026-12-21.md).
-# So on such a clip a SoundCloud row whose title names one of the songs is fetched whole beside its
-# head download (PAIR_FETCH_MAX a scan, and the CRATE_PAIR_PICKS rows on top), and when the head does not match it gets ONE read over
-# all of it, off the wave: the WHOLE clip's chromaprint (PAIR_CLIP_S at most) is laid along the upload
+# So on such a clip a SoundCloud row whose title names one of the songs and whose head does not match is
+# fetched whole once its wave's heads are in (PAIR_FETCH_MAX a scan, two at once, the CRATE_PAIR_PICKS rows on
+# top and first), and gets ONE read over all of it, off the wave: the WHOLE clip's chromaprint (PAIR_CLIP_S at most) is laid along the upload
 # at one offset (_fp_line), each 10 s segment free to sit PAIR_SLACK off it (_fp_segs). Adopted only
 # when PAIR_COVER of the segments align (PAIR_SEG_FP), their mean beats the time-reversed clip read
 # the same way by PAIR_GAP, and verify() on a window it found clears the section read's own bar
@@ -13252,6 +13244,7 @@ _SC_SNIP_MEMO = {}        # track url -> (t, None | {"policy", "dur", "full"}), 
 PAIR_READ = _speed_flag("CRATE_PAIR_READ", False)
 PAIR_FETCH_MAX = int(os.environ.get("CRATE_PAIR_FETCH_MAX", 12))      # whole uploads a scan, the picks' not counted
 PAIR_READ_WORKERS = int(os.environ.get("CRATE_PAIR_READ_WORKERS", 5))
+PAIR_FETCH_WORKERS = int(os.environ.get("CRATE_PAIR_FETCH_WORKERS", 2))      # whole uploads fetched at once
 PAIR_SPAN = 240.0           # seconds of the upload read
 PAIR_MAX_DUR = 900.0        # a longer upload is a set or a compilation
 PAIR_FETCH_TIMEOUT = 15.0   # it starts with the head download, beside it
@@ -13284,10 +13277,13 @@ PAIR_PICKS_ON = _speed_flag("CRATE_PAIR_PICKS", False)
 # The winning rows sat first or second of these in both test box rounds; one place for a search that
 # answers in another order.
 PAIR_PICKS = int(os.environ.get("CRATE_PAIR_PICKS_N", 3))
-# The picks and CRATE_PAIR_READ's threads run at SCHED_IDLE (Linux): they get the CPU that wave 1 AND the hunt's
-# niced lanes leave. CRATE_SONG_SLOTS' rows ran beside the recall lane at full priority and it landed 43 of
-# 116 downloads, against 62 of 112 without them (test box, 2026-12-22). A download must land, not only start.
+# The ffmpeg and fpcalc processes of the picks and of CRATE_PAIR_READ run at SCHED_IDLE (Linux): they get the CPU that
+# wave 1 AND the hunt's own lanes leave. The threads stay as they are. With the thread itself at SCHED_IDLE (090fc8f)
+# it could be parked while it held the GIL, and wave 1's first download on the test box started 4 s late. 0: the
+# recall lane's nice 15, thread and all. CRATE_SONG_SLOTS' rows ran beside the recall lane at full priority and it
+# landed 43 of 116 downloads, against 62 of 112 without them (test box, 2026-12-22): a download must land, not only start.
 PAIR_IDLE = _speed_flag("CRATE_PAIR_IDLE", True)
+_lane_nice_install(PAIR_IDLE and (PAIR_READ or PAIR_PICKS_ON))
 
 
 def _late_url_ok(c):
@@ -13864,6 +13860,8 @@ class _SeekRun(object):
         self._px = None             # the reads' own executor
         self._pq = []               # queued reads, taken best title first
         self._pfx = None            # the whole-upload fetches' executor
+        self._phold = []            # fetches waiting for their batch's heads: (future, rank, batch, arguments)
+        self._pfq = []              # fetches that may start: (-rank, place, future, arguments)
         self.pair_fetches = 0
         self._slot_tl = threading.local()   # CRATE_SONG_SLOTS: set while a slot row is read
         self.slot_weak = 0          # ...and how many of those reads were CRATE_SLIDE_WEAK's
@@ -13886,8 +13884,12 @@ class _SeekRun(object):
             px, self._px = self._px, None
             pfx, self._pfx = self._pfx, None
             pq, self._pq = self._pq, []
+            ph, self._phold = [h[0] for h in self._phold] + [x[2] for x in self._pfq], []
+            self._pfq = []
         for _j in pq:
             _j["fut"].cancel()
+        for _f in ph:
+            _f.cancel()
         for _x in (px, pfx):
             if _x is not None:
                 _x.shutdown(wait=False, cancel_futures=True)
@@ -13912,23 +13914,59 @@ class _SeekRun(object):
                 if sum(1 for x in w if _pair_has(x, words)) >= (len(w) if len(w) <= 2 else len(w) - 1)
                 or (len(self.pair_glued[i]) >= 6 and self.pair_glued[i] in glued)]
 
-    def pair_fetch(self, c, tmp, idx, bud, extra=False):
-        """Start a SoundCloud row's whole-upload fetch beside its head download, when its title names
-        one of the clip's songs and the scan has a fetch left (`extra`: a CRATE_PAIR_PICKS row, whose
-        lane has PAIR_PICKS of them at most: not counted). -> a future of the wav path, or None."""
+    def pair_fetch(self, c, tmp, idx, bud, extra=False, hold=None):
+        """A SoundCloud row's whole-upload fetch, when its title names one of the clip's songs and the scan
+        has a fetch left (`extra`: a CRATE_PAIR_PICKS row, whose lane has PAIR_PICKS of them at most: not
+        counted). It starts now, or with `hold` (a batch's key) when pair_release says that batch's heads
+        are in: ten whole uploads beside wave 1 held it up by 3 to 5 s on the test box. -> a future, or None."""
         u = c.get("url") or ""
         dur = _dur_s(c)
+        rank = self._pair_rank(c.get("title")) if PAIR_READ and self.pair else 0
         if (not PAIR_READ or not self.pair or self.closed or "soundcloud.com" not in u
-                or (dur and (dur < 12 or dur > PAIR_MAX_DUR)) or not self._pair_rank(c.get("title"))):
+                or (dur and (dur < 12 or dur > PAIR_MAX_DUR)) or not rank):
             return None
         with self.lock:
             if self.closed or (not extra and self.pair_fetches >= PAIR_FETCH_MAX):
                 return None
-            self.pair_fetches += 0 if extra else 1
-            if self._pfx is None:
-                self._pfx = ThreadPoolExecutor(max_workers=max(1, PAIR_READ_WORKERS),
-                                               thread_name_prefix="pairfetch")
-            return self._pfx.submit(self._pair_fetch, u, dur, tmp, idx, bud)
+            f = concurrent.futures.Future()
+            if hold is not None:
+                self._phold.append((f, rank, hold, (u, dur, tmp, idx, bud)))
+            else:
+                self.pair_fetches += 0 if extra else 1
+                self._pair_queue(f, (u, dur, tmp, idx, bud), rank + (10 if extra else 0))
+            return f
+
+    def _pair_queue(self, f, a, rank):
+        """Under self.lock. A pick's upload goes before the wave's, then the title naming the most songs."""
+        if self._pfx is None:
+            self._pfx = ThreadPoolExecutor(max_workers=max(1, PAIR_FETCH_WORKERS), thread_name_prefix="pairfetch")
+        self._pfq.append((-rank, time.monotonic(), f, a))
+        self._pfx.submit(self._pair_fetch_next)
+
+    def _pair_fetch_next(self):
+        with self.lock:
+            if not self._pfq:
+                return
+            x = min(self._pfq, key=lambda y: y[:2])
+            self._pfq.remove(x)
+        if x[2].set_running_or_notify_cancel():
+            x[2].set_result(self._pair_fetch(*x[3]))
+
+    def pair_release(self, hold):
+        """That batch's heads are in: the fetches its rows still want start, the title naming the most
+        songs first. One whose head matched was cancelled (pair_drop) and never starts."""
+        left = []
+        with self.lock:
+            mine = [h for h in self._phold if h[2] is hold]
+            self._phold = [h for h in self._phold if h[2] is not hold]
+            for f, _r, _h, a in sorted(mine, key=lambda h: -h[1]):
+                if self.closed or self.pair_fetches >= PAIR_FETCH_MAX:
+                    left.append(f)
+                elif not f.cancelled():
+                    self.pair_fetches += 1
+                    self._pair_queue(f, a, _r)
+        for f in left:                          # not under the lock: a cancel runs _pair_turn
+            f.cancel()
 
     def _pair_fetch(self, u, dur, tmp, idx, bud):
         dst, got, info = os.path.join(tmp, "pr%d.wav" % idx), None, {}
@@ -13960,7 +13998,7 @@ class _SeekRun(object):
         if pre is not None and not pre.cancel():
             pre.add_done_callback(rm)
 
-    def pair_offer(self, c, v, path, clip_audio, clip_ctx, tmp, idx, bud, pre=None):
+    def pair_offer(self, c, v, path, clip_audio, clip_ctx, tmp, idx, bud, pre=None, extra=False):
         """Queue the whole-upload read of a SoundCloud row whose head did not match. -> its future, or
         None. The workers take the row whose title names the most of the clip's songs first."""
         if (not PAIR_READ or not self.pair or self.closed or clip_ctx is None
@@ -13969,7 +14007,7 @@ class _SeekRun(object):
         if float(v.get("core") or 0) >= CORE_EDIT and float(v.get("fp") or 0) >= SEEK_FP_OK:
             return None                         # a head that matched is its own aligned reading
         if pre is None:                         # a lane row: its fetch starts now
-            pre = self.pair_fetch(c, tmp, idx, bud)
+            pre = self.pair_fetch(c, tmp, idx, bud, extra=extra)
             if pre is None:
                 return None
         j = {"fut": concurrent.futures.Future(), "rank": self._pair_rank(c.get("title")),
@@ -13983,8 +14021,13 @@ class _SeekRun(object):
                 self._px = ThreadPoolExecutor(max_workers=max(1, PAIR_READ_WORKERS),
                                               thread_name_prefix="pairread")
             self._pq.append(j)
-            self._px.submit(self._pair_next)
+        pre.add_done_callback(self._pair_turn)      # no reader waits on a fetch
         return j["fut"]
+
+    def _pair_turn(self, _f=None):
+        with self.lock:
+            if not self.closed and self._px is not None:
+                self._px.submit(self._pair_next)
 
     def _pair_next(self):
         """One worker turn: the best queued read, run at the recall lane's low CPU priority."""
@@ -14042,7 +14085,7 @@ class _SeekRun(object):
                 return None
             dur = _dur_s(c)
             span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
-            got, fsecs, fi = j["pre"].result()
+            got, fsecs, fi = j["pre"].result() if not j["pre"].cancelled() else (None, 0.0, {"err": "none left"})
             paths.append(os.path.join(tmp, "pr%d.wav" % idx))
             info.update(fi, fetch=fsecs)
             info["wait"] = round(time.time() - t0, 3)
@@ -16088,10 +16131,14 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         if flag["done"]:
             return
         flag["done"] = True
+        _last = False
         with _skb["lock"]:
             _skb["pending"] -= 1
             if _skb["pending"] <= 0 and _skb["done_at"] is None:
                 _skb["done_at"] = time.time()
+                _last = True
+        if _last and PAIR_READ and _seek is not None and _seek.pair:
+            _seek.pair_release(_skb)
 
     def work(i_c):
         # CRATE_SEEK_MOFF: the section fetch starts with the head download (prefetch); one the
@@ -16107,8 +16154,8 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                 _pre = None
         _pp = {"pre": None}
         if PAIR_READ and _seek.pair and start != FAST_FILE_BASE and not (_bud is not None and _bud.dead):
-            try:                            # CRATE_PAIR_READ: the whole upload, beside its head
-                _pp["pre"] = _seek.pair_fetch(i_c[1], tmp, start + i_c[0], _bud)
+            try:                            # CRATE_PAIR_READ: the whole upload, once the batch's heads are in
+                _pp["pre"] = _seek.pair_fetch(i_c[1], tmp, start + i_c[0], _bud, hold=_skb)
             except Exception:
                 pass
         try:
