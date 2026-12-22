@@ -14,6 +14,7 @@ import unittest
 import zlib
 
 os.environ.setdefault("CRATE_YTDLP_WORKER", "0")
+os.environ.setdefault("CRATE_KILL_PGROUP", "1")        # live: a scan's tally follows its threads
 N = int(sys.argv.pop(1)) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 16
 import numpy as np  # noqa: E402
 import crate_engine as E  # noqa: E402
@@ -33,11 +34,11 @@ def pool(rnd):
 
 
 class Hunt(T.Hunt):
-    test_every_download_is_still_made = None            # onesong's own test, run by its own file
+    test_every_download_is_still_made = None            # onesong's own tests, run by their own file
 
-    def pair_hunt(self, rows, on, slots, pair, good, slow, slide, fast):
+    def pair_hunt(self, rows, on, slots, pair, good, slow, slide, fast=False, max_dl=14, tally=None):
         """-> (downloads [(file prefix, url)], pair fetches, slide reads, log, result)"""
-        saved, got, log, whole, reads = [], [], [], [], []
+        saved, got, log, whole, reads, tried = [], [], [], [], [], []
 
         def put(o, k, v):
             saved.append((o, k, getattr(o, k)))
@@ -51,7 +52,7 @@ class Hunt(T.Hunt):
         def dl(url, dst, seconds=20, timeout=15, abort=None, **kw):
             p = os.path.basename(dst)[:2]
             got.append((p, url, seconds))
-            self.assertEqual(p == "pk", bool(getattr(E._LANE_TL, "pick", False)), dst)      # counted apart (dl_clip)
+            self.assertEqual({"pk": "pick_download", "so": "slot_download"}.get(p), getattr(E._LANE_TL, "dl_kind", None), dst)      # counted apart (dl_clip)
             if slow:
                 time.sleep(slow * (zlib.crc32(url.encode()) % 7) / 7.0)
             with open(dst, "w") as f:
@@ -88,7 +89,17 @@ class Hunt(T.Hunt):
         put(E, "SONG_SLOTS", slots), put(E, "PAIR_READ", on), put(E, "PAIR_PICKS_ON", on), put(E, "W1_SRC_QUOTA", True)
         put(E, "SEEK_MOFF", True), put(E, "SEEK_SLIDE", True), put(E, "SLIDE_WEAK", slide)
         put(E, "SLIDE_MAX", 99), put(E, "SLIDE_WEAK_MAX", 99)       # first come first read: with room for all, all are read
-        put(E, "_run_search", search), put(E, "dl_clip", dl), put(E, "web_search_edits", lambda *a, **k: [])
+        put(E, "_run_search", search), put(E, "web_search_edits", lambda *a, **k: [])
+        if tally is None:
+            put(E, "dl_clip", dl)
+        else:                                       # the real dl_clip, so the scan's own ceiling is asked
+            real = E.dl_clip
+
+            def counted(url, dst, *a, **k):
+                r = real(url, dst, *a, **k)
+                tried.append((os.path.basename(dst)[:2], url, bool(r)))
+                return r
+            put(E, "dl_clip", counted), put(E, "_dl_direct", lambda url, dst, *a, **k: dl(url, dst))
         put(E, "_producer_search", lambda *a, **k: [dict(rows[0], url="https://soundcloud.com/kryd/own", source="soundcloud",
                                                          uploader="kryd", title="wouldnt believe flipp (prod.kryd)",
                                                          duration=150.0, query="producer")])
@@ -100,13 +111,16 @@ class Hunt(T.Hunt):
         put(socket.socket, "connect", no_net)
         plan = {"entries": [], "cut": [], "mashup": True, "pair": pair,
                 "slide": {"title": T.SONG, "tkey": E._title_key(T.SONG), "s": 1.0} if slide else None}
+        tok = E.SCAN_TALLY.set(tally)
         try:
             E.seek_plan_arm(plan)
-            r = asyncio.run(E.find_edit(self.clip, "", "", T.SONG, T.ART, "", max_dl=14,
+            r = asyncio.run(E.find_edit(self.clip, "", "", T.SONG, T.ART, "", max_dl=max_dl,
                                         **({"hints": ["%s x %s" % tuple(pair)], "pair": list(pair)} if fast else {})))
         finally:
+            E.SCAN_TALLY.reset(tok)
             for o, k, v in reversed(saved):
                 setattr(o, k, v)
+        self.tried = tried
         return got, whole, reads, log, r
 
     def test_every_download_is_still_made(self):
@@ -133,6 +147,7 @@ class Hunt(T.Hunt):
             va = [(c["url"], c.get("core"), c.get("fp")) for c in A["ranked"]]
             vb = [(c["url"], c.get("core"), c.get("fp")) for c in B["ranked"]]
             new = {c["url"] for c in B["ranked"] if c.get("pair_pick") or c.get("pair_read") == "adopted"}
+            self.assertTrue(all(c.get("slot_lane") for c in B["ranked"] if c.get("pair_pick")), why)     # see onesong's test
             if not new:
                 self.assertEqual(va, vb, why)
             end = next((kw for st, kw in lb if st == "pair_picks_end"), {})
@@ -150,6 +165,27 @@ class Hunt(T.Hunt):
             n["slot rows too"] += any(p == "so" for p, _u, _s in b)
         print(dict(n))
         self.assertGreater(n["with picks"], N // 4)
+
+    def test_a_hunt_at_the_download_ceiling_keeps_all_of_its_own(self):
+        """the 64 downloads a scan may make are all the hunt's, with the picks and the reads on"""
+        rnd, full, picks = random.Random(9), 0, 0
+        for n in range(max(4, N // 3)):
+            rows, made, md = T.pool(rnd, 150, 260), [], [62, 64, 70][n % 3]
+            for c in rows:
+                if rnd.random() < .1:
+                    c["title"] = rnd.choice(MORE)
+            for on in (False, True):
+                t = E.ScanTally()
+                _a, whole, _r, lb, _res = self.pair_hunt(rows, on, n % 2 == 0, PAIRS[n % 3], 0.0, 0.0, False, max_dl=md, tally=t)
+                mine = [x for x in self.tried if x[0] not in ("so", "pk")]
+                made.append((sorted(u for _p, u, _ok in mine), sum(ok for _p, _u, ok in mine), t.calls.get("download", 0),
+                             t.over.get("download", 0)))
+            full += made[0][3] > 0
+            picks += sum(1 for x in self.tried if x[0] == "pk")
+            self.assertEqual(made[0], made[1], n)           # asked for, made, counted, refused: all as without them
+        print("hunts at the ceiling: %d of %d refused some of their own already, picks made %d" % (full, max(4, N // 3), picks))
+        self.assertGreater(full, 0)
+        self.assertGreater(picks, 0)
 
 
 if __name__ == "__main__":

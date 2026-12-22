@@ -147,7 +147,9 @@ class Names(Flags):
         """pair_need: how many songs a row must name to join, from what the hunt's own rows read"""
         row = lambda core, fp, v=1.0, **k: dict({"core": core, "fp": fp, "vspeed": v, "path": "/x"}, **k)
         self.assertEqual(E.pair_need([]), 1)
-        self.assertEqual(E.pair_need([row(0.4, 0.55), row(1.0, 0.60), row(1.0, 0.8, 1.2)]), 1)    # nothing that could be crowned
+        self.assertEqual(E.pair_need([row(0.4, 0.55), row(0.45, 0.7), row(1.0, 0.60, title="x (sped up)")]), 1)     # none could be crowned
+        self.assertEqual(E.pair_need([row(1.0, 0.60, title="x")]), 2)       # the plain upload a clip was re-pitched from has no fp floor
+        self.assertEqual(E.pair_need([row(0.9, 0.8, 1.2)]), 2)              # off speed: the ranking may still correct it
         self.assertEqual(E.pair_need([row(0.4, 0.55), row(0.628, 0.657)]), 2)                      # ZSGVYM3NY
         self.assertEqual(E.pair_need([row(1.0, 0.85)]), 99)
         weak = {"weak": True, "head": {"v": {"core": .1, "fp": .5}}, "sec": {"v": {"core": .9, "fp": .7, "speed": 1.0}}}
@@ -161,13 +163,13 @@ class Names(Flags):
         try:
             E.DM_ON, E._is_dm, E._dl_dm = True, lambda u: True, lambda u, dst, *a: dst
             get = lambda: E.dl_clip("https://soundcloud.com/u/x", "/tmp/none.wav")
-            E._LANE_TL.pick = True
+            E._LANE_TL.dl_kind = "pick_download"
             self.assertEqual([get() for _ in range(3)], ["/tmp/none.wav"] * 3)
-            E._LANE_TL.pick = False
+            E._LANE_TL.dl_kind = None
             self.assertEqual([get() for _ in range(3)], ["/tmp/none.wav"] * 2 + [None])
-            self.assertEqual(E.SCAN_TALLY.get().snapshot()["calls"], {"pick": 3, "download": 2})
+            self.assertEqual(E.SCAN_TALLY.get().snapshot()["calls"], {"pick_download": 3, "download": 2})
         finally:
-            E._LANE_TL.pick = False
+            E._LANE_TL.dl_kind = None
             E.SCAN_TALLY.reset(tok)
             E.BUDGET_CAPS["download"] = cap
             for k, v in old.items():

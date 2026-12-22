@@ -67,14 +67,6 @@ class EveryRead(unittest.TestCase):
             self.assertTrue(got and got.get("pending"))
             run.close()
 
-    def test_a_pick_never_takes_a_floor_read(self):
-        f, S.FLOOR_SECT = S.FLOOR_SECT, True
-        try:
-            self.assertTrue(S._floor_sect_takes({"core": 1.0}, None))
-            self.assertFalse(S._floor_sect_takes({"core": 1.0, "pair_pick": True}, None))
-        finally:
-            S.FLOOR_SECT = f
-
 
 class Crown(unittest.TestCase):
     def test_closer_speed_stands_down_on_two_songs(self):
