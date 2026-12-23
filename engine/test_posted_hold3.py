@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""CRATE_POSTED_HOLD3, offline: no network, no port, no Shazam, no audio.
+Three exact as-posted windows keep the name from a song heard only on counter-speed probes, on the
+shapes read from the live probe rows of 12-16..12-23 (titles made up here). Part 1 tests the rule,
+part 2 runs the real _fingerprint_core on a stubbed probe, switch off and on.
+Run from this folder: /usr/bin/python3 test_posted_hold3.py"""
+import asyncio
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+for _k in ("CRATE_POSTED_HOLD", "CRATE_POSTED_HOLD_N", "CRATE_POSTED_HOLD3"):
+    os.environ.pop(_k, None)
+import crate_engine as E
+
+PASS = FAIL = 0
+
+
+def check(name, got, want):
+    global PASS, FAIL
+    ok = got == want
+    PASS += ok
+    FAIL += (not ok)
+    print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  got %r want %r" % (got, want)))
+
+
+def H(song, off, rate, moff, ts):
+    return {"title": song[0], "artist": song[1], "key": song[2], "offset": off, "rate": rate,
+            "offset_in_master": moff, "timeskew": ts}
+
+
+REAL = ("Paper Lantern", "The Band", "real1")
+RIVAL = ("Copper Kettle", "Someone Else", "rival1")
+posted = [H(REAL, o, 1.0, 24.15 + o, ts) for o, ts in ((0.0, 0.0002), (6.0, -0.0001), (12.0, 0.0002))]
+rival = [H(RIVAL, 0.0, 1.12, 20.1, -0.0345), H(RIVAL, 0.0, 1.2, 20.1, 0.0345)]
+
+
+def hold(on, p, r, hw=None, scan=None):
+    was, E.POSTED_HOLD3 = E.POSTED_HOLD3, on
+    try:
+        return E._posted_hold(p[0], p, r, hw, scan or p)
+    finally:
+        E.POSTED_HOLD3 = was
+
+
+# ------------------------------------------------------------------ 1. the rule
+check("switch off by default", E.POSTED_HOLD3, False)
+check("off: 3 windows, the vote decides", hold(False, posted, rival), None)
+r = hold(True, posted, rival) or {}
+check("on: 3 exact windows hold the name", (r.get("n"), r.get("short")), (3, True))
+check("on: 2 exact windows, the vote decides", hold(True, posted[:2], rival), None)
+check("on: skew 0.03 is not exact", hold(True, [dict(h, timeskew=0.03) for h in posted], rival), None)
+check("on: no place in the track, the vote decides",
+      hold(True, [dict(h, offset_in_master=None) for h in posted], rival), None)
+check("on: two places (2+1), the vote decides",
+      hold(True, posted[:2] + [dict(posted[2], offset_in_master=99.0)], rival), None)
+check("on: three different tracks of one title, the vote decides",
+      hold(True, [dict(h, key="k%d" % i) for i, h in enumerate(posted)], rival), None)
+# the edit itself, sold in several speeds: the plain title is the first hit, the tempo word is on the
+# second, which POSTED_HOLD's own test does not read
+edit = [rival[0], dict(rival[1], title="Copper Kettle (SPEED UP)", key="rival2")]
+check("on: a later rival hit says SPEED UP, the vote decides", hold(True, posted, edit), None)
+check("on: the first rival hit says Slowed, the vote decides",
+      hold(True, posted, [dict(rival[0], title="Copper Kettle (Slowed)"), rival[1]]), None)
+hw = E._hint_words(["copper kettle someone else"])
+check("on: a comment names the rival, the vote decides", hold(True, posted, rival, hw), None)
+wide = posted + [H(RIVAL, o, 1.0, 20.1 + o, 0.0) for o in (18.0, 24.0)]
+check("on: the rival holds as many windows, the vote decides",
+      hold(True, posted, rival, None, wide), None)
+check("on: a cover-mill title never holds",
+      hold(True, [dict(h, title="Paper Lantern (Karaoke)") for h in posted], rival), None)
+# five windows and more: the older rule, untouched by the new switch
+long5 = [H(REAL, o, 1.0, 24.15 + o, 0.0001) for o in (0.0, 6.0, 12.0, 18.0, 24.0)]
+check("5 windows: same answer off and on", hold(False, long5, rival), hold(True, long5, rival))
+check("5 windows: held, not marked short", "short" in (hold(True, long5, rival) or {"short": 1}), False)
+check("5 windows + a later SPEED UP hit: held as today, off and on",
+      (bool(hold(False, long5, edit)), bool(hold(True, long5, edit))), (True, True))
+
+
+# ------------------------------------------------------------------ 2. the real vote, probes stubbed
+def scan(on, answers, offs, hints=None):
+    """-> (title, rate, number of probes asked, posted_hold rows)"""
+    asked, rows = [], []
+
+    async def probe(wav, timeout, meta=None):
+        off, rate = meta
+        asked.append((off, rate))
+        h = answers.get((round(float(rate), 3), round(float(off), 1)))
+        return dict(h) if h else None
+    keep = {k: getattr(E, k) for k in ("_shazam_probe", "cut", "duration_of", "_scan_windows",
+                                       "_probe_conc", "tlog", "POSTED_HOLD3", "confirmed_hints")}
+    E._shazam_probe, E.cut = probe, (lambda *a, **k: None)
+    E.duration_of, E._scan_windows = (lambda a: offs[-1] + 14.0), (lambda dur, **k: list(offs))
+    E._probe_conc, E.POSTED_HOLD3 = (lambda *a, **k: 1), on
+    E.confirmed_hints = lambda h, wall=1.0: h
+    E.tlog = lambda stage, secs=0.0, **k: rows.append(stage) if stage == "posted_hold" else None
+    try:
+        out = asyncio.new_event_loop().run_until_complete(E._fingerprint_core("clip", hints=hints or []))
+    finally:
+        for k, v in keep.items():
+            setattr(E, k, v)
+    out = out or {}
+    return out.get("title"), out.get("rate"), len(asked), len(rows)
+
+
+OFFS = [0.0, 6.0, 12.0]
+as_posted = {(1.0, h["offset"]): h for h in posted}
+# a tie: one rate each, then the counter-speed sweep repeats the rival at 0.8 and 0.85
+tie = dict(as_posted)
+tie.update({(rt, 0.0): H(RIVAL, 0.0, rt, 5.0, 0.0) for rt in (0.85, 0.8, 0.77)})
+off, on = scan(False, tie, OFFS), scan(True, tie, OFFS)
+check("tie, off: the sweep hands the name to the rival (today)", off[0], RIVAL[0])
+check("tie, on: the as-posted song keeps it, as posted", on[:2], (REAL[0], 1.0))
+check("tie, on: logged once, and the sweep never runs", (on[3], on[2]), (1, 6))
+check("tie, off: more probes than on", off[2] > on[2], True)
+# outvoted: the rival at two counter-speeds
+two = dict(as_posted)
+two.update({(1.12, 0.0): rival[0], (1.2, 0.0): rival[1]})
+check("outvoted, off: rival (today)", scan(False, two, OFFS)[0], RIVAL[0])
+check("outvoted, on: as posted", scan(True, two, OFFS)[0], REAL[0])
+check("outvoted, on, a comment names the rival: rival",
+      scan(True, two, OFFS, ["copper kettle someone else"])[0], RIVAL[0])
+# the edit sold in several speeds keeps the vote
+ed = dict(as_posted)
+ed.update({(1.12, 0.0): edit[0], (1.2, 0.0): edit[1]})
+check("rival also sold as SPEED UP: same answer off and on",
+      (scan(False, ed, OFFS)[0], scan(True, ed, OFFS)[0]), (RIVAL[0], RIVAL[0]))
+# nothing to hold: one song only, or silence at 1.0x
+check("one song only: same off and on", scan(False, as_posted, OFFS), scan(True, as_posted, OFFS))
+quiet = {(rt, 0.0): H(RIVAL, 0.0, rt, 5.0, 0.0) for rt in (1.12, 1.15, 1.2)}
+E_w = E.windows_for
+E.windows_for = lambda dur: [0.0]
+check("silent as posted: same off and on", scan(False, quiet, OFFS), scan(True, quiet, OFFS))
+E.windows_for = E_w
+
+print("%d passed, %d failed" % (PASS, FAIL))
+sys.exit(1 if FAIL else 0)

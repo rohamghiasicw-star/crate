@@ -649,6 +649,18 @@ try:
     POSTED_HOLD_N = max(3, int(os.environ.get("CRATE_POSTED_HOLD_N") or 5))
 except ValueError:
     POSTED_HOLD_N = 5
+# CRATE_POSTED_HOLD3 (probename 2026-12-23), default OFF. An 18 s clip has 3 as-posted windows, so
+# POSTED_HOLD's 5 can never be met there and the vote decides. The vote counts RATES: every as-posted
+# window of a song together is one rate, so a single counter-speed answer ties it, the tie runs the
+# FINE_SWEEP (counter-speeds only, all on the same 20 s of audio), and any song that sweep repeats at
+# two or three rates takes the name from three separate as-posted windows. ON: 3 exact as-posted
+# windows at one place (_posted_agree) hold the name too, with one more condition below
+# POSTED_HOLD_N: NO hit of the rival carries a tempo word (POSTED_HOLD reads its first hit only). A
+# rival the catalogue sells in several speeds ("X" and "X (SPEED UP)") is the edit itself, and the
+# vote names it. Every other POSTED_HOLD test is unchanged. Replayed offline on the live probe rows
+# of 12-16..12-23: references/findings/probename-2026-12-23.md in the addify-engine skill.
+POSTED_HOLD3 = _speed_flag("CRATE_POSTED_HOLD3", False)
+POSTED_HOLD3_N = 3
 # CRATE_POSTED_REUP (acc-1217, reel DhBDMZoyB9R). The as-posted read named TXKUMOON "Moonlight
 # #jerseyclub" on all 6 windows (0-54 s, |timeskew| <= 0.0008) but Shazam gave no track offset for
 # that entry, so POSTED_HOLD's exactness test (_posted_agree) had nothing to count, and the rival,
@@ -5547,8 +5559,11 @@ def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
     if not (POSTED_HOLD and posted_hit and rival_hits) or _junk_id(posted_hit):
         return None
     ag = _posted_agree(posted_hit, raw)
-    if not ag or ag["n"] < POSTED_HOLD_N:
+    if not ag or ag["n"] < (min(POSTED_HOLD3_N, POSTED_HOLD_N) if POSTED_HOLD3 else POSTED_HOLD_N):
         return None
+    short = ag["n"] < POSTED_HOLD_N       # only CRATE_POSTED_HOLD3 gets here with fewer windows
+    if short and any(_TEMPO_WORDS.search(_ascii_fold(h.get("title") or "")) for h in rival_hits):
+        return None                       # the rival is sold in several speeds: the vote decides
     pk = _vk(posted_hit.get("title"))
     rk = _vk(rival_hits[0].get("title"))
     if not pk or not rk or pk == rk:
@@ -5571,7 +5586,8 @@ def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
     if len(offs) >= ag["n"]:
         return None                       # the rival holds as many windows: the vote decides
     return {"n": ag["n"], "m0": ag["m0"], "rival_windows": len(offs),
-            "rival_rates": len({round(float(h.get("rate", 1.0)), 3) for h in rival_hits})}
+            "rival_rates": len({round(float(h.get("rate", 1.0)), 3) for h in rival_hits}),
+            **({"short": True} if short else {})}
 
 
 def _posted_reup(posted_hit, raw, rival_hits):
