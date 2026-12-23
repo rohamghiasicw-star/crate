@@ -10833,7 +10833,7 @@ def _cleanup(d):
         speed_from_master._DEC_CACHE.clear()
     except Exception:
         pass
-    if not d or not os.path.isdir(d):
+    if not d or not os.path.isdir(d) or E.dir_held(d):      # CRATE_READ_DIR_HOLD: its last read deletes it
         return
     for root, _, files in os.walk(d, topdown=False):
         for f in files:

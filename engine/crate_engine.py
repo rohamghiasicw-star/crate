@@ -12436,7 +12436,52 @@ def _enrich_top(cands, n=6):
         pass
 
 
+# CRATE_READ_DIR_HOLD (slidefast-1223, Wednesday 23 December 2026), default OFF. THE FOLDER WENT WHILE A READ WAS
+# STILL WRITING INTO IT. A fast lane that ends without an answer deleted its folder at once, and a whole-upload
+# read it had started was still fetching: ffmpeg found no folder, the fallbacks failed the same way one after
+# the other, and the read ended with nothing 5 to 20 s later. Live, Thursday 17 to Tuesday 22 December: up to 15
+# of the 66 failed SoundCloud reads (a fast lane ended while they ran). With the flag on every read says which
+# folder it works in, and a folder that is to go waits for the last of its reads, which then deletes it. RETENTION:
+# a read ends within its own time limit, and after the hunt (close()) at its next step, so the folder never stays.
+# With CRATE_KEEP_PROVEN the rows such a read belongs to are set aside with the fast lane's proven ones, so what
+# it finds can still be used. A read of the two-song kind (CRATE_PAIR_READ) not begun yet is dropped as before.
+READ_DIR_HOLD = _speed_flag("CRATE_READ_DIR_HOLD", False)
+_DIR_READS, _DIR_LOCK = {}, threading.Lock()        # folder -> the futures of the reads working in it
+
+
+def _dir_read(d, fut):
+    """`fut` is a read that works in the folder `d`."""
+    if READ_DIR_HOLD:
+        with _DIR_LOCK:
+            _DIR_READS.setdefault(d, []).append(fut)
+    return fut
+
+
+def dir_held(d):
+    """`d` is about to be deleted. -> True when a read still works in it: the last of them deletes it then."""
+    if not READ_DIR_HOLD or not d:
+        return False
+    with _DIR_LOCK:
+        left = [f for f in _DIR_READS.get(d, ()) if not f.done()]
+        if not left:
+            _DIR_READS.pop(d, None)
+            return False
+        n = [len(left)]
+
+    def _one_less(_f):
+        with _DIR_LOCK:
+            n[0] -= 1
+            last = not n[0]
+        if last:
+            _cleanup_dir(d)                         # asks again: a read may have joined since
+    for f in left:
+        f.add_done_callback(_one_less)
+    return True
+
+
 def _cleanup_dir(d):
+    if dir_held(d):
+        return
     try:
         import shutil; shutil.rmtree(d, ignore_errors=True)
     except Exception:
@@ -13887,6 +13932,7 @@ class _SeekRun(object):
         self._pfx = None            # the whole-upload fetches' executor
         self.pair_go = None         # CRATE_PAIR_PICKS: starts the picks' downloads (pair_start)
         self._pfq = []              # fetches to start: (-rank, place, future, arguments)
+        self.left = set()           # CRATE_READ_DIR_HOLD: folders whose rows are gone, no pair read starts there
         self.pair_fetches = 0
         self._slot_tl = threading.local()   # CRATE_SONG_SLOTS: set while a slot row is read
         self.slot_weak = 0          # ...and how many of those reads were CRATE_SLIDE_WEAK's
@@ -13970,7 +14016,7 @@ class _SeekRun(object):
         """Under self.lock. The title naming the most songs goes first."""
         if self._pfx is None:
             self._pfx = ThreadPoolExecutor(max_workers=max(1, PAIR_FETCH_WORKERS), thread_name_prefix="pairfetch")
-        self._pfq.append((-rank, time.monotonic(), f, a))
+        self._pfq.append((-rank, time.monotonic(), _dir_read(a[2], f), a))
         self._pfx.submit(self._pair_fetch_next)
 
     def _pair_fetch_next(self):
@@ -13994,7 +14040,7 @@ class _SeekRun(object):
         t0 = time.time()
         _RecallLane._yield_cpu({}, idle=True)
         try:
-            if not self.closed and not (bud is not None and bud.dead):
+            if not self.closed and not (bud is not None and bud.dead) and tmp not in self.left:
                 span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
                 got = _pair_get(u, dst, span, PAIR_FETCH_TIMEOUT, bud, info)
         except Exception as ex:
@@ -14037,6 +14083,7 @@ class _SeekRun(object):
                 self._px = ThreadPoolExecutor(max_workers=max(1, PAIR_READ_WORKERS),
                                               thread_name_prefix="pairread")
             self._pq.append(j)
+            _dir_read(tmp, j["fut"])
         pre.add_done_callback(self._pair_turn)      # no reader waits on a fetch
         return j["fut"]
 
@@ -14094,7 +14141,7 @@ class _SeekRun(object):
         info = {"url": (c.get("url") or "")[:120], "names": j["rank"], "head_core": round(hc, 4),
                 "head_fp": round(hf, 4)}
         paths, keep = [], None
-        dead = lambda: bool(self.closed or (bud is not None and bud.dead) or not os.path.isdir(tmp))
+        dead = lambda: bool(self.closed or (bud is not None and bud.dead) or not os.path.isdir(tmp) or tmp in self.left)
         try:
             if dead():
                 info["skip"] = "gone"
@@ -14458,8 +14505,8 @@ class _SeekRun(object):
                 # its own threads: they lower their own CPU priority (Linux), the slide's do not
                 self._lx = ThreadPoolExecutor(max_workers=max(1, SECT_LATE_MAX),
                                               thread_name_prefix="sectlate")
-            fut = self._lx.submit(self._late_job, snap, dict(v), clip_audio, clip_ctx, tmp,
-                                  idx, bud, out, late)
+            fut = _dir_read(tmp, self._lx.submit(self._late_job, snap, dict(v), clip_audio, clip_ctx, tmp,
+                                                 idx, bud, out, late))
         fut._sect_meta = {"entry": e["tkey"], "head_ok": head_ok, "slide": kind == "short"}
         if pre is not None:
             def _never_ran(f, _p=pre):
@@ -14763,8 +14810,8 @@ class _SeekRun(object):
                 self._sx = ThreadPoolExecutor(max_workers=max(1, SLIDE_MAX + SLIDE_WEAK_MAX * SLIDE_WEAK),
                                               thread_name_prefix="slide")
             snap = {k: c.get(k) for k in ("url", "title", "duration")}
-            fut = self._sx.submit(self._slide_read, snap, dict(v), clip_audio, clip_ctx, tmp,
-                                  idx, bud, b_hit, dict(out))
+            fut = _dir_read(tmp, self._sx.submit(self._slide_read, snap, dict(v), clip_audio, clip_ctx, tmp,
+                                                 idx, bud, b_hit, dict(out)))
             if weak:
                 fut._weak = True
         return {"pending": fut, "entry": sl["tkey"], "slide": True}
@@ -15329,11 +15376,14 @@ def _kept_use(c, rows, run):
 
 def _kept_from_fast(rows):
     """The fast lane's rows are about to go with their folder: copies of the ones a section proved, with that
-    window's audio in memory (kept_proven writes it out again)."""
+    window's audio in memory (kept_proven writes it out again). CRATE_READ_DIR_HOLD: and the ones whose read is
+    not joined yet. The folder stays for them."""
     out = []
     for c in rows:
         sec = _kept_sec(c)
         if sec is None:
+            if READ_DIR_HOLD and c.get("_slide_fut") is not None:
+                out.append(dict(c, _kept_from="fast"))
             continue
         with open(sec["path"], "rb") as f:
             out.append(dict(c, _kept_wav=f.read(), _kept_from="fast"))
@@ -15347,7 +15397,8 @@ def kept_proven(kept, rows, run, clip_audio, clip_ctx, tmp, hb=None, wait=0.0):
     moot, late = _weak_moot(rows), []
     for c in kept:
         if c.get("_slide_fut") is not None:
-            if moot and getattr(c["_slide_fut"], "_weak", False):
+            if moot and (not c["_slide_fut"].done() if READ_DIR_HOLD and c.get("_kept_from") == "fast"
+                         else getattr(c["_slide_fut"], "_weak", False)):
                 c.pop("_slide_fut")
             else:
                 late.append(c)
@@ -15366,6 +15417,13 @@ def kept_proven(kept, rows, run, clip_audio, clip_ctx, tmp, hb=None, wait=0.0):
                 path = os.path.join(tmp, "kept%d.wav" % i)
                 with open(path, "wb") as f:
                     f.write(c.pop("_kept_wav"))
+            elif READ_DIR_HOLD and c.get("_kept_from") == "fast":       # out of the fast lane's folder, which goes
+                path = os.path.join(tmp, "kept%d.wav" % i)
+                try:
+                    with open(sec["path"], "rb") as f, open(path, "wb") as g:
+                        g.write(f.read())
+                except OSError:
+                    continue
             _seek_apply(c, sec["v"], path)
             c.update(sec["row"])
             c["_seek"] = dict(c["_seek"], state="section")
@@ -17586,7 +17644,15 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                             _kp += _kept_from_fast(hc)
                         except Exception as e:
                             tlog("kept_proven", 0.0, where="fast", error=type(e).__name__)
-                    _cleanup_dir(ftmp)
+                    _hold = [c for c in _kp if c.get("_slide_fut") is not None] if READ_DIR_HOLD else []
+                    if READ_DIR_HOLD and _seek_run() is not None:
+                        _seek_run().left.add(ftmp)
+                        with _DIR_LOCK:
+                            _rn = sum(1 for f in _DIR_READS.get(ftmp, ()) if not f.done())
+                        if _rn or _hold:
+                            tlog("read_dir_hold", 0.0, running=_rn, rows=len(_hold))
+                    if not _hold or _tmps is None:
+                        _cleanup_dir(ftmp)      # else find_edit's own end deletes it: a set-aside row's window is there
 
     # SC/YT search + open-web search run concurrently. The web (DuckDuckGo - Google
     # itself can't be scraped, it hard-gates non-JS clients in an infinite redirect

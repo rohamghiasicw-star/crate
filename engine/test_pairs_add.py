@@ -37,9 +37,10 @@ class Hunt(T.Hunt):
     test_every_download_is_still_made = None            # onesong's own tests, run by their own file
 
     def pair_hunt(self, rows, on, slots, pair, good, slow, slide, fast=False, max_dl=14, tally=None,
-                  keep=None, proven=0.0):
+                  keep=None, proven=0.0, read=None):
         """-> (downloads [(file prefix, url)], pair fetches, slide reads, log, result). `keep`: CRATE_KEEP_PROVEN and
-        its head switch; `proven`: the share of uploads whose section read proves them (test_keep_proven.py)"""
+        its head switch; `proven`: the share of uploads whose section read proves them (test_keep_proven.py);
+        `read`: stands in for the whole-upload read (test_read_dir_hold.py)"""
         saved, got, log, whole, reads, tried = [], [], [], [], [], []
 
         def put(o, k, v):
@@ -150,7 +151,7 @@ class Hunt(T.Hunt):
         put(E._verify, "verify", verify), put(E._verify, "prepare_clip", lambda *a, **k: {"fp": np.arange(99), "s": None})
         put(E, "_spec_of", lambda *a, **k: None), put(E, "eq_reread", lambda *a, **k: None)
         put(E, "_load", lambda p, *a, _f=E._load: _f(p, *a) if p == self.clip else no_net())
-        put(E, "cut", cut_head), put(E, "_pair_get", pair_get), put(E._SeekRun, "_pair_read", pair_read), put(E._SeekRun, "_slide_read", slide_read)
+        put(E, "cut", cut_head), put(E, "_pair_get", pair_get), put(E._SeekRun, "_pair_read", pair_read), put(E._SeekRun, "_slide_read", read or slide_read)
         put(E, "whisper_segs", lambda *a, **k: None)            # not the real speech model: up to 30 s a hunt on a busy Mac
         put(E, "tlog", lambda stage, secs, **kw: log.append((stage, kw)))
         put(socket.socket, "connect", no_net)
