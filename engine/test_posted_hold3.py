@@ -99,9 +99,12 @@ def scan(on, answers, offs, hints=None):
         for k, v in keep.items():
             setattr(E, k, v)
     out = out or {}
+    LAST.clear()
+    LAST.update(out)
     return out.get("title"), out.get("rate"), len(asked), len(rows)
 
 
+LAST = {}
 OFFS = [0.0, 6.0, 12.0]
 as_posted = {(1.0, h["offset"]): h for h in posted}
 # a tie: one rate each, then the counter-speed sweep repeats the rival at 0.8 and 0.85
@@ -111,6 +114,12 @@ off, on = scan(False, tie, OFFS), scan(True, tie, OFFS)
 check("tie, off: the sweep hands the name to the rival (today)", off[0], RIVAL[0])
 check("tie, on: the as-posted song keeps it, as posted", on[:2], (REAL[0], 1.0))
 check("tie, on: logged once, and the sweep never runs", (on[3], on[2]), (1, 6))
+check("tie, on: the name says it was held", LAST.get("held_short"), True)
+check("tie, on: the as-posted song keeps its own search lane",
+      ((LAST.get("posted_rival") or {}).get("title"), ((LAST.get("posted_rival") or {}).get("exact") or {}).get("n")),
+      (REAL[0], 3) if E.POSTED_EXACT else (REAL[0], None))
+check("tie, on: that lane asks for the song and its artist",
+      "%s %s" % REAL[:2] in E._extra_lane_queries(None, REAL[0], LAST.get("posted_rival"), main=[REAL[0]])[0], True)
 check("tie, off: more probes than on", off[2] > on[2], True)
 # outvoted: the rival at two counter-speeds
 two = dict(as_posted)
@@ -126,11 +135,18 @@ check("rival also sold as SPEED UP: same answer off and on",
       (scan(False, ed, OFFS)[0], scan(True, ed, OFFS)[0]), (RIVAL[0], RIVAL[0]))
 # nothing to hold: one song only, or silence at 1.0x
 check("one song only: same off and on", scan(False, as_posted, OFFS), scan(True, as_posted, OFFS))
+check("one song only: nothing was held", "held_short" in LAST, False)
 quiet = {(rt, 0.0): H(RIVAL, 0.0, rt, 5.0, 0.0) for rt in (1.12, 1.15, 1.2)}
 E_w = E.windows_for
 E.windows_for = lambda dur: [0.0]
 check("silent as posted: same off and on", scan(False, quiet, OFFS), scan(True, quiet, OFFS))
 E.windows_for = E_w
+
+# ------------------------------------------------------------------ 3. a held name still hunts
+import server as S
+plain = {"platform": "instagram", "is_original": False, "credit_title": "Paper Lantern", "credit_author": "The Band"}
+check("licensed Instagram sound, as posted: no hunt (today)", S._edit_worthy(plain, {"rate": 1.0}), False)
+check("same, name held against a rival: hunt", S._edit_worthy(plain, {"rate": 1.0, "held_short": True}), True)
 
 print("%d passed, %d failed" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

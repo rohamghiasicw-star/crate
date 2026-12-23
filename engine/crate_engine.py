@@ -657,7 +657,8 @@ except ValueError:
 # windows at one place (_posted_agree) hold the name too, with one more condition below
 # POSTED_HOLD_N: NO hit of the rival carries a tempo word (POSTED_HOLD reads its first hit only). A
 # rival the catalogue sells in several speeds ("X" and "X (SPEED UP)") is the edit itself, and the
-# vote names it. Every other POSTED_HOLD test is unchanged. Replayed offline on the live probe rows
+# vote names it. Every other POSTED_HOLD test is unchanged. The hunt itself still runs, with the
+# as-posted title's own lane (held_short, posted_rival). Replayed offline on the live probe rows
 # of 12-16..12-23: references/findings/probename-2026-12-23.md in the addify-engine skill.
 POSTED_HOLD3 = _speed_flag("CRATE_POSTED_HOLD3", False)
 POSTED_HOLD3_N = 3
@@ -6841,6 +6842,15 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 if _hold:
                     tlog("posted_hold", 0.0, posted=(hits[0].get("title") or "")[:80],
                          rival=((groups.get(best) or [{}])[0].get("title") or "")[:80], **_hold)
+                    if _hold.get("short"):
+                        # the hunt keeps what the overruled title had before the hold: a hunt at all
+                        # on a licensed Instagram sound (server._edit_worthy) and its own search lane,
+                        # whose artist-upload rows are downloaded first (box, 2026-12-23: three reels
+                        # got the right name and lost their exact upload without the two)
+                        hits[0]["held_short"] = True
+                        _pr = _posted_rival(hits[0], groups[best][0], raw=_posted_raw)
+                        if _pr:
+                            hits[0]["posted_rival"] = _pr
                     best = posted
                 elif _reup_block(groups.get(best)):
                     best = posted

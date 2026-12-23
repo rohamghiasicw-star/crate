@@ -2456,6 +2456,11 @@ def _edit_worthy(src, fp):
         return True
     if fp and fp.get("rate", 1.0) != 1.0:
         return True
+    # CRATE_POSTED_HOLD3 kept the as-posted name against a counter-speed rival. The rival's rate is
+    # what started the hunt on a licensed Instagram sound; without this, two reels on the box came
+    # back named right in 6 s with no upload, where the wrong name had led to an exact one.
+    if fp and fp.get("held_short"):
+        return True
     # A credit that NAMES AN EDIT ("... (slowed + reverb)", "hoodtrap remix") is worth
     # hunting. A credit that merely names a real licensed track is NOT: Shazam already
     # gave the exact answer, and hunting it anyway is how a plain "Crave You - Flight
