@@ -10839,7 +10839,7 @@ def _cleanup(d):
         speed_from_master._DEC_CACHE.clear()
     except Exception:
         pass
-    if not d or not os.path.isdir(d):
+    if not d or not os.path.isdir(d) or E.dir_held(d):      # CRATE_READ_DIR_HOLD: its last read deletes it
         return
     for root, _, files in os.walk(d, topdown=False):
         for f in files:
@@ -14026,6 +14026,7 @@ def _unstore(key, res, sid=None):
 def _sweep_tmp():
     """After a drain: the parked hunts' audio, then (ADDIFY_TMP_SWEEP) everything left in
     this engine's own TMPDIR. systemd's ExecStopPost sweeps again once the children are gone."""
+    E.READ_DIR_HOLD = False         # the process ends right after this, so no read would come back for its folder
     for k, ctx in list(SESSIONS.items()):
         SESSIONS.pop(k, None)
         _cleanup((ctx.get("src") or {}).get("tmp"))
