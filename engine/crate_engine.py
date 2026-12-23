@@ -670,6 +670,31 @@ POSTED_HOLD3_N = 3
 # 3 of 3, and with 8 s added it was still 1 to 2 s short twice. 12 s puts the cap back where 096863a's
 # falls when two scans run. It counts only while nothing is proven.
 POSTED_HOLD3_HUNT_S = 12.0
+# TWO SCANS AT ONCE. The seconds the hold saves are the seconds that keep two hunts apart: hunting 11 to
+# 15 s sooner put both first waves on the same 4 cores (16 to 24 uploads being checked at once, 13 to 20
+# on 096863a), a section read that takes 10 s alone took 13 to 19 s, and Buy It lost its exact upload in
+# 9 pairs of 19 started 0 or 5 s apart (5 section reads timed out, 4 ended after the hunt's cap) where
+# 096863a lost none of 9. So the held name is kept and 096863a's clock with it:
+#   another scan is running when the name is decided -> the tie's sweep runs, as it does without the
+#   hold, and the hold is asked again with the sweep's hits; no extra hunt budget
+#   another scan starts within POSTED_HOLD3_NEAR_S of the hunt -> the first download wave waits until
+#   POSTED_HOLD3_WAVE_S into the hunt, which is when 096863a's starts (held_wave_wait)
+# A scan that starts later than that finds this one's upload already proven, and nothing waits.
+POSTED_HOLD3_NEAR_S = 5.0
+POSTED_HOLD3_WAVE_S = 24.0
+# server._phase1: a callable -> the start times of the OTHER scans running now (server._ScanGate.others)
+SCANS_NEAR = _contextvars.ContextVar("addify_scans_near", default=None)
+
+
+def scans_near(fn=None):
+    """-> the other running scans' start times (epoch s); [] when nobody can say."""
+    fn = fn or SCANS_NEAR.get()
+    try:
+        return list(fn()) if fn is not None else []
+    except Exception:
+        return []
+
+
 # CRATE_POSTED_REUP (acc-1217, reel DhBDMZoyB9R). The as-posted read named TXKUMOON "Moonlight
 # #jerseyclub" on all 6 windows (0-54 s, |timeskew| <= 0.0008) but Shazam gave no track offset for
 # that entry, so POSTED_HOLD's exactness test (_posted_agree) had nothing to count, and the rival,
@@ -6857,6 +6882,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             # this code appearing to handle that exact case. Compare rivals explicitly.
             rivals = [k for k in groups if k != posted]
             best = max(rivals, key=_key) if rivals else posted
+            _swept = None                    # CRATE_POSTED_HOLD3: the tie's sweep, when it ran already
             if best != posted and _key(best) >= key_posted:
                 # CRATE_POSTED_HOLD: an exact multi-window as-posted read keeps the name
                 try:
@@ -6868,6 +6894,22 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                     tlog("posted_hold", 0.0, posted=(hits[0].get("title") or "")[:80],
                          rival=((groups.get(best) or [{}])[0].get("title") or "")[:80], **_hold)
                     if _hold.get("short"):
+                        # without the hold a tie runs the sweep; with another scan on the box it
+                        # still does (see TWO SCANS AT ONCE)
+                        _tie = _key(best) == key_posted
+                        if _tie and scans_near():
+                            _tie = False
+                            _swept = await sweep_rates(off0, FINE_SWEEP, need=3)
+                            _bk = [h for h in _swept if _vk(h.get("title"), [best]) == best]
+                            try:
+                                _hold = _posted_hold(
+                                    hits[0], _posted_raw, groups[best] + _bk, hw, res,
+                                    [h for k, g in groups.items() if k != posted for h in g]
+                                    + [h for h in _swept if _vk(h.get("title"), [posted]) != posted])
+                            except Exception:
+                                _hold = None
+                            tlog("posted_hold_swept", 0.0, kept=bool(_hold), hits=len(_swept))
+                    if _hold and _hold.get("short"):
                         # the hunt keeps what the overruled title had before the hold: a hunt at all
                         # on a licensed Instagram sound (server._edit_worthy) and its own search lane,
                         # whose artist-upload rows are downloaded first (box, 2026-12-23: three reels
@@ -6876,8 +6918,10 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                         _pr = _posted_rival(hits[0], groups[best][0], raw=_posted_raw)
                         if _pr:
                             _pr["held"] = True     # find_edit: plain uploads of it download early
+                            _pr["held_s"] = POSTED_HOLD3_HUNT_S if _tie else 0.0
                             hits[0]["posted_rival"] = _pr
-                    best = posted
+                    if _hold or _reup_block(groups.get(best)):
+                        best = posted
                 elif _reup_block(groups.get(best)):
                     best = posted
             if best != posted and _key(best) > key_posted:
@@ -6933,7 +6977,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 # written about. Only a positive catalogue answer above short-circuits it.
                 # a genuine 2-way tie needs real coverage to break, so demand 3 agreeing
                 # rates here rather than the usual 2 before calling it
-                full = await sweep_rates(off0, FINE_SWEEP, need=3)
+                full = (_swept if _swept is not None
+                        else await sweep_rates(off0, FINE_SWEEP, need=3))
                 pool = full + [h for g in groups.values() for h in g]
                 clean = [h for h in pool if not _junk_id(h)]
                 # offset=False: this pool holds the as-posted 1.0x read, which offset
@@ -15839,12 +15884,13 @@ HUNT_EVID_FP = 0.62        # raw fp strictly above: all 504 false matcher pairs 
 _HB_TLS = threading.local()
 
 
-def hunt_budget_arm(t0=None, deadline=None):
+def hunt_budget_arm(t0=None, deadline=None, near=None):
     """server._phase2, right before its find_edit call: that call is the scan's hunt, its
     clock started at t0 (the `_t` the find_edit tlog row is measured from). No-op when off.
     Honoured only by a find_edit entered within 5 s on this thread, then cleared.
-    `deadline` (epoch s): HUNT_EXTEND never moves the cap past it."""
+    `deadline` (epoch s): HUNT_EXTEND never moves the cap past it. `near`: see SCANS_NEAR."""
     if HUNT_BUDGET > 0:
+        _HB_TLS.near = near
         _HB_TLS.t0 = time.time() if t0 is None else float(t0)
         _HB_TLS.armed_at = time.time()
         _HB_TLS.deadline = None if deadline is None else float(deadline)
@@ -15852,13 +15898,28 @@ def hunt_budget_arm(t0=None, deadline=None):
 
 def held_hunt_s(posted_rival, t0, deadline=None):
     """CRATE_POSTED_HOLD3: the seconds a held name's hunt gets on top of T and C (see
-    POSTED_HOLD3_HUNT_S), never past the scan's own deadline. 0.0 unless the name was held."""
-    if not (posted_rival and posted_rival.get("held")):
+    POSTED_HOLD3_HUNT_S), never past the scan's own deadline. 0.0 unless the hold skipped a sweep."""
+    x = float((posted_rival or {}).get("held_s") or 0.0)
+    if not x:
         return 0.0
-    x = POSTED_HOLD3_HUNT_S
     if deadline is not None:
         x = min(x, float(deadline) - float(t0) - HUNT_CAP)
     return max(0.0, x)
+
+
+def held_wave_wait(posted_rival, t0, near, clock=time.time, sleep=time.sleep):
+    """CRATE_POSTED_HOLD3: a held scan skipped its sweep and another scan started right after (see TWO
+    SCANS AT ONCE): wait, before the first download wave, until 096863a's would start, or until no
+    other scan is left. -> seconds waited."""
+    if near is None or not t0 or not (posted_rival or {}).get("held_s"):
+        return 0.0
+    if not any(t0 - 1.0 <= s <= t0 + POSTED_HOLD3_NEAR_S for s in scans_near(near)):
+        return 0.0
+    w0 = clock()
+    while clock() < t0 + POSTED_HOLD3_WAVE_S and scans_near(near):
+        sleep(0.25)
+    tlog("held_wave_wait", clock() - w0)
+    return clock() - w0
 
 
 def _hunt_budget():
@@ -17227,11 +17288,13 @@ async def find_edit(*args, **kwargs):
     _hb = None
     _hbd = getattr(_HB_TLS, "deadline", None)
     _HB_TLS.deadline = None
+    _hbn, _HB_TLS.near = getattr(_HB_TLS, "near", None), None
     if (HUNT_BUDGET > 0 and _t0 is not None and _armed is not None
             and time.time() - _armed < 5.0):
         _hbx = held_hunt_s(kwargs.get("posted_rival"), _t0, _hbd)
         _hb = _HuntBudget(HUNT_BUDGET + _hbx, HUNT_CAP + _hbx, t0=_t0, hook=_hunt_hook(),
                           deadline=_hbd)
+        _hb.near = _hbn
     _HB_TLS.hb = _hb
     # YOUTUBE COOKIE FILE: a fresh per-scan budget, read by _download_and_score (None = off)
     _YTCKF_TLS.scan = _ytckf_arm()
@@ -18275,6 +18338,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 if _hd_lane is not None:
                     _hd_lane.close()
                 _hd_lane = None
+        if POSTED_HOLD3 and _hb is not None:
+            held_wave_wait(posted_rival, _hb.t0, getattr(_hb, "near", None))
         _tw1 = time.time()
         n = _download_and_score(wave1 + _style_x, clip_audio, tmp, 0,
                                 max_dl + len(_style_x) + len(_hd_x), clip_ctx=clip_ctx,

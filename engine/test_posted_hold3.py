@@ -128,7 +128,26 @@ check("tie, on: the as-posted song keeps its own search lane",
 check("tie, on: that lane asks for the song and its artist",
       "%s %s" % REAL[:2] in E._extra_lane_queries(None, REAL[0], LAST.get("posted_rival"), main=[REAL[0]])[0], True)
 check("tie, on: that lane is marked held", (LAST.get("posted_rival") or {}).get("held"), True)
-PR, TERMS = {"title": REAL[0], "held": True}, {"paper", "lantern"}
+check("tie, on: the hold skipped a sweep, so the hunt gets its seconds",
+      (LAST.get("posted_rival") or {}).get("held_s"), E.POSTED_HOLD3_HUNT_S)
+# another scan is running when the name is decided: 096863a's sweep runs, then the hold is asked again
+E.SCANS_NEAR.set(lambda: [1.0])
+busy = scan(True, tie, OFFS)
+check("tie, on, second scan running: as many probes as off, and the name is kept",
+      (busy[0], busy[1], busy[2]), (REAL[0], 1.0, off[2]))
+check("tie, on, second scan running: held, own lane, no extra hunt seconds",
+      (LAST.get("held_short"), (LAST.get("posted_rival") or {}).get("held"), (LAST.get("posted_rival") or {}).get("held_s")),
+      (True, True, 0.0))
+speedup = dict(tie)
+speedup[(0.8, 0.0)] = H((RIVAL[0] + " (Sped Up)", RIVAL[1], "rival2"), 0.0, 0.8, 5.0, 0.0)
+check("same, and the sweep shows the rival sold as SPED UP: today's answer, sweep not run twice",
+      scan(True, speedup, OFFS)[:3], scan(False, speedup, OFFS)[:3])
+E.SCANS_NEAR.set(lambda: [])
+check("no second scan: the sweep is skipped", scan(True, tie, OFFS), on)
+E.SCANS_NEAR.set(lambda: 1 / 0)
+check("the server can't say: as if alone", scan(True, tie, OFFS), on)
+E.SCANS_NEAR.set(None)
+PR, TERMS = {"title": REAL[0], "held": True, "held_s": E.POSTED_HOLD3_HUNT_S}, {"paper", "lantern"}
 up = {"title": "Paper Lantern  [Produced By Z] $$", "source": "soundcloud", "sc_top": 1}
 check("held: the song's plain upload, first for a SoundCloud search, downloads early", E.held_plain_row(up, PR, TERMS), True)
 check("held: not an edit, a mashup, a longer title, a YouTube row or a row no search put first",
@@ -139,7 +158,30 @@ check("not held: never", (E.held_plain_row(up, None, TERMS), E.held_plain_row(up
 check("held: the hunt gets the skipped sweep's seconds, never past the scan's deadline, never less than today",
       (E.held_hunt_s(PR, 100.0), E.held_hunt_s(PR, 100.0, 200.0), E.held_hunt_s(PR, 100.0, 100.0 + E.HUNT_CAP + 3.0),
        E.held_hunt_s(PR, 100.0, 110.0)), (E.POSTED_HOLD3_HUNT_S, E.POSTED_HOLD3_HUNT_S, 3.0, 0.0))
-check("not held: today's budget", (E.held_hunt_s(None, 100.0), E.held_hunt_s({"title": REAL[0]}, 100.0)), (0.0, 0.0))
+check("not held, or held after the sweep: today's budget",
+      (E.held_hunt_s(None, 100.0), E.held_hunt_s({"title": REAL[0]}, 100.0), E.held_hunt_s(dict(PR, held_s=0.0), 100.0)),
+      (0.0, 0.0, 0.0))
+
+
+# another scan starts while the name is held: the first download wave waits for 096863a's moment
+def wave(pr, starts, now, ends=9e9):
+    """The hunt began at 100 s and wave 1 is ready at `now`; the others started at `starts`, end at `ends`."""
+    t = [now]
+    w = E.held_wave_wait(pr, 100.0, lambda: [x for x in starts if t[0] < ends],
+                         clock=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s))
+    return round(w, 1)
+
+
+was, E.tlog = E.tlog, (lambda *a, **k: None)
+check("mid-hold start: wave 1 waits until 24 s into the hunt", wave(PR, [102.0], 112.0), E.POSTED_HOLD3_WAVE_S - 12.0)
+check("same, the second scan ends first: the wait ends with it", wave(PR, [102.0], 112.0, ends=115.0), 3.0)
+check("no second scan, or one that started later than 5 s in: no wait",
+      (wave(PR, [], 112.0), wave(PR, [107.0], 112.0)), (0.0, 0.0))
+check("wave 1 ready after that moment: no wait", wave(PR, [102.0], 125.0), 0.0)
+check("not held, held after the sweep, or no gate: no wait",
+      (wave({"title": REAL[0]}, [102.0], 112.0), wave(dict(PR, held_s=0.0), [102.0], 112.0),
+       E.held_wave_wait(PR, 100.0, None)), (0.0, 0.0, 0.0))
+E.tlog = was
 check("tie, off: more probes than on", off[2] > on[2], True)
 # outvoted: the rival at two counter-speeds
 two = dict(as_posted)
@@ -171,6 +213,29 @@ import server as S
 plain = {"platform": "instagram", "is_original": False, "credit_title": "Paper Lantern", "credit_author": "The Band"}
 check("licensed Instagram sound, as posted: no hunt (today)", S._edit_worthy(plain, {"rate": 1.0}), False)
 check("same, name held against a rival: hunt", S._edit_worthy(plain, {"rate": 1.0, "held_short": True}), True)
+
+# the gate names the other scans, never this one
+G = S._ScanGate(3)
+G._new("/base", "clip-a")
+G._new("/edits/stream", "clip-b")
+G.reserve(G._new("/base", "clip-c"), "clip-c")
+check("gate: a scan sees the two others, a new clip sees three", (len(G.others("clip-a")), len(G.others("clip-z"))), (2, 3))
+G.began["clip-c"] -= 30.0
+was = sorted(G.others("clip-a"))[0]
+tok = G.claim("clip-c", "/edits/stream")
+check("gate: a scan's hunt keeps the scan's start", (sorted(G.others("clip-a"))[0], G.busy()), (was, 3))
+G.release(tok)
+G._new("/base", "clip-c")
+check("gate: the same clip scanned again is a new scan", sorted(G.others("clip-a"))[0] > was + 20, True)
+check("gate: a finished scan is gone", (len(G.others("clip-z")), G.claim("clip-c")), (3, None))
+was = E.POSTED_HOLD3, S.GATE
+E.POSTED_HOLD3, S.GATE = False, G
+check("switch off: nobody asks", S._scans_near("clip-a"), None)
+E.POSTED_HOLD3 = True
+check("switch on: the server's answer", len(S._scans_near("clip-a")()), 2)
+S.GATE = None
+check("switch on, no gate: nobody asks", S._scans_near("clip-a"), None)
+E.POSTED_HOLD3, S.GATE = was
 
 print("%d passed, %d failed" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)
