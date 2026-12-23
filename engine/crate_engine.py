@@ -657,7 +657,9 @@ except ValueError:
 # windows at one place (_posted_agree) hold the name too, with one more condition below
 # POSTED_HOLD_N: NO hit of the rival carries a tempo word (POSTED_HOLD reads its first hit only). A
 # rival the catalogue sells in several speeds ("X" and "X (SPEED UP)") is the edit itself, and the
-# vote names it. Every other POSTED_HOLD test is unchanged. The hunt itself still runs, with the
+# vote names it. And the rival must be ONE Shazam track: two different recordings of a song answering
+# at two rates are two reads ("We are Gonna Die Young" at 1.12, "Die Young (Remix)" at 1.2 on a voted
+# mashup whose as-posted entry is a mislabelled re-upload). Every other POSTED_HOLD test is unchanged. The hunt itself still runs, with the
 # as-posted title's own lane (held_short, posted_rival). Replayed offline on the live probe rows
 # of 12-16..12-23: references/findings/probename-2026-12-23.md in the addify-engine skill.
 POSTED_HOLD3 = _speed_flag("CRATE_POSTED_HOLD3", False)
@@ -5552,7 +5554,21 @@ def _posted_agree(posted_hit, raw):
         return None
 
 
-def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
+def _two_recordings(rival_hits, heard=None):
+    """CRATE_POSTED_HOLD3: did a second Shazam track of the rival's song answer? Same title group, or
+    a counter-speed hit in `heard` whose title words hold the rival's, or the other way round."""
+    def words(h):
+        return {w for w in (_title_key(h.get("title") or "") or "").split() if len(w) >= 3}
+    keys = {h.get("key") for h in rival_hits if h.get("key")}
+    rw = words(rival_hits[0])
+    for h in heard or []:
+        w = words(h) if h and float(h.get("rate") or 1.0) != 1.0 else None
+        if w and rw and h.get("key") and (w <= rw or rw <= w):
+            keys.add(h["key"])
+    return len(keys) > 1
+
+
+def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None, heard=None):
     """CRATE_POSTED_HOLD (see the flag). `raw` = every as-posted window's hit carrying the posted
     key, `rival_hits` = the hits the vote keyed to the rival, `scan_raw` = every window's 1.0x
     hit (a rival heard as posted on other windows counts those too). -> a dict for the tlog
@@ -5565,6 +5581,8 @@ def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
     short = ag["n"] < POSTED_HOLD_N       # only CRATE_POSTED_HOLD3 gets here with fewer windows
     if short and any(_TEMPO_WORDS.search(_ascii_fold(h.get("title") or "")) for h in rival_hits):
         return None                       # the rival is sold in several speeds: the vote decides
+    if short and _two_recordings(rival_hits, heard):
+        return None                       # two different recordings of the rival answered: real evidence
     pk = _vk(posted_hit.get("title"))
     rk = _vk(rival_hits[0].get("title"))
     if not pk or not rk or pk == rk:
@@ -6836,7 +6854,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             if best != posted and _key(best) >= key_posted:
                 # CRATE_POSTED_HOLD: an exact multi-window as-posted read keeps the name
                 try:
-                    _hold = _posted_hold(hits[0], _posted_raw, groups.get(best), hw, res)
+                    _hold = _posted_hold(hits[0], _posted_raw, groups.get(best), hw, res,
+                                         [h for k, g in groups.items() if k != posted for h in g])
                 except Exception:
                     _hold = None             # never fatal: the vote runs as before
                 if _hold:

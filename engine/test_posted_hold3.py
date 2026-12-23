@@ -61,6 +61,13 @@ edit = [rival[0], dict(rival[1], title="Copper Kettle (SPEED UP)", key="rival2")
 check("on: a later rival hit says SPEED UP, the vote decides", hold(True, posted, edit), None)
 check("on: the first rival hit says Slowed, the vote decides",
       hold(True, posted, [dict(rival[0], title="Copper Kettle (Slowed)"), rival[1]]), None)
+check("on: two different recordings of the rival, the vote decides",
+      hold(True, posted, [rival[0], dict(rival[1], title="We Love Copper Kettle", artist="A Third", key="rival3")]), None)
+stray = H(("We Love Copper Kettle", "A Third", "rival3"), 0.0, 1.2, 9.0, 0.0)
+check("one rival track, a second recording outside its title group: two recordings",
+      (E._two_recordings(rival[:1]), E._two_recordings(rival[:1], [stray]),
+       E._two_recordings(rival[:1], [dict(stray, title="Blue Door")]), E._two_recordings(rival[:1], [dict(stray, rate=1.0)])),
+      (False, True, False, False))
 hw = E._hint_words(["copper kettle someone else"])
 check("on: a comment names the rival, the vote decides", hold(True, posted, rival, hw), None)
 wide = posted + [H(RIVAL, o, 1.0, 20.1 + o, 0.0) for o in (18.0, 24.0)]
@@ -133,6 +140,10 @@ ed = dict(as_posted)
 ed.update({(1.12, 0.0): edit[0], (1.2, 0.0): edit[1]})
 check("rival also sold as SPEED UP: same answer off and on",
       (scan(False, ed, OFFS)[0], scan(True, ed, OFFS)[0]), (RIVAL[0], RIVAL[0]))
+fam = dict(as_posted)
+fam.update({(1.12, 0.0): dict(stray, rate=1.12), (1.2, 0.0): rival[1]})
+check("two recordings of the rival at two rates: same answer off and on",
+      scan(False, fam, OFFS)[:2], scan(True, fam, OFFS)[:2])
 # nothing to hold: one song only, or silence at 1.0x
 check("one song only: same off and on", scan(False, as_posted, OFFS), scan(True, as_posted, OFFS))
 check("one song only: nothing was held", "held_short" in LAST, False)
