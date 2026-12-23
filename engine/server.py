@@ -9593,6 +9593,12 @@ def _phase2(ctx, on_cand=None):
             if _corr is not None:
                 def _cgate(c):
                     _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
+                    if not _w and _corr.get("ear"):
+                        # OWNER PICK 1223: an owner heard this upload next to the clip. The measured checks stand
+                        # (verify, the keep bar, the speed above, the null control below); the gates that read
+                        # titles do not. The case behind it: "(Slowed + Reverb)" at the clip's own speed, core 1.000,
+                        # fp 0.92, refused for the word "slowed" because the clip itself measured as posted.
+                        return None, _s
                     if not _w:
                         _w = _crown_contradicts(c, _gate_label, mdir, measured=measured,
                                                 tilt_readable=(_s is None), named=base_title)
@@ -11061,6 +11067,15 @@ def record_feedback(obj, owner=None):
         _check_lock(obj, owner)          # and an owner's check mark locks the answer that user saw
     except Exception:
         pass
+    try:
+        if owner and _owner_on():        # OWNER PICK 1223: an owner's pick is the answer from now on
+            _u = obj.get("url") if isinstance(obj.get("url"), str) else ""
+            _op = CX.owner_pick(obj, owner, _vkey_for(_u, network=False) if _u else None, CORR.path)
+            if _op:
+                E.tlog("owner_pick", 0.0, url=_u.split("?")[0], did=_op, owner=owner,
+                       pick=(obj.get("pick_url") or "")[:120])
+    except Exception as _oe:
+        E.tlog("owner_pick", 0.0, error=type(_oe).__name__)
     try:
         _fx = CX.fix_row(obj, row["id"], row["ts"])
         if _fx is not None:

@@ -15,7 +15,7 @@ of that upload for that clip (last_check ok, RF2 2026-09-30). A new entry is sil
 scan verifies it: the next real scan of the clip on the engine, or `verify` in a lab now.
 
   corrections.py add <url> <right_url> [--title T] [--song S] [--artist A] [--sound-id ID]
-                     [--by NAME] [--evidence TEXT]
+                     [--by NAME] [--evidence TEXT] [--ear]
   corrections.py list                 every correction, with its last verify result
   corrections.py remove <url>         drop the correction for that clip
   corrections.py queue [--all]        X'd clips with no correction yet, oldest first
@@ -751,10 +751,68 @@ def _opt(argv, name, default=None):
     return default
 
 
+def put_entry(e, path=None):
+    """Write one entry, in place of any entry for the same clip. -> the entries it replaced."""
+    keys = entry_keys(e)
+    replaced = []
+
+    def fn(cur):
+        kept = []
+        for x in cur:
+            if isinstance(x, dict) and entry_keys(x) & keys:
+                replaced.append(x)
+            else:
+                kept.append(x)
+        return kept + [e]
+    modify(fn, path)
+    return replaced
+
+
+def owner_pick(obj, owner, vkey=None, path=None):
+    """OWNER PICK 1223 (Roham, Wed 23 Dec 2026: only he and Konnor decide what the server saves). An owner's X and
+    the upload they then picked ("Which one was it?") file the correction themselves, marked `ear`: an owner heard
+    that upload next to the clip. It still has to verify against the clip's audio; the gates that read titles do not
+    overrule the owner (server._cgate). An owner's X on the very upload an ear entry named takes that entry away.
+    -> "pinned", "unpinned" or None. Never called for anyone else's vote."""
+    o = obj if isinstance(obj, dict) else {}
+    g = lambda k: (o.get(k) or "").strip() if isinstance(o.get(k), str) else ""
+    url, crown = g("url"), g("crown_url")
+    if not owner or not url or not clip_keys(url):
+        return None
+    if o.get("kind") == "result" and o.get("verdict") == "wrong" and crown:
+        keys, gone = clip_keys(url), []
+
+        def drop(cur):
+            keep = []
+            for x in cur:
+                hit = (isinstance(x, dict) and x.get("ear") and entry_keys(x) & keys
+                       and norm_audio_url(x.get("right_url") or "") == norm_audio_url(crown))
+                (gone if hit else keep).append(x)
+            return keep
+        if any(isinstance(x, dict) and x.get("ear") and entry_keys(x) & keys for x in read_entries(path or PATH)):
+            modify(drop, path)
+        return "unpinned" if gone else None
+    if o.get("kind") != "correction" or o.get("verdict") != "pick":
+        return None
+    right = norm_audio_url(g("pick_url"))
+    if not audio_url_ok(right) or (crown and norm_audio_url(crown) == right):
+        return None
+    e = {"url": url, "right_url": right, "right_title": g("pick_title")[:_STR_MAX], "right_title_from": "user pick",
+         "added_by": str(owner), "added_at": int(time.time()), "ear": True, "evidence": "picked in the app by " + str(owner)}
+    m = re.match(r"^tt:(\d{6,25})$", str(vkey or ""))
+    if m and not any(k == "tt:" + m.group(1) for k in clip_keys(url)):
+        e["aliases"] = ["https://www.tiktok.com/@_/video/" + m.group(1)]     # a short link: the video itself too
+    put_entry(e, path)
+    return "pinned"
+
+
 def cmd_add(argv):
     title, song, artist = _opt(argv, "--title"), _opt(argv, "--song"), _opt(argv, "--artist")
     sid, by = _opt(argv, "--sound-id"), _opt(argv, "--by", os.environ.get("ADDIFY_FIXER", "session"))
     evidence = _opt(argv, "--evidence", "")
+    ear = "--ear" in argv          # OWNER PICK 1223: an owner heard this upload next to the clip
+    if ear:
+        argv.remove("--ear")
     # SECTION (2026-12-05): where in the upload the clip sits, in seconds. The hunt scores an upload on its first
     # 20 s, so a long upload whose matching part is later reads as a miss (Roham's STRUCT reel: the exact
     # "Super Slowed + Reverb" matches at 1:30, core 0.481 on its head). With --at the corrected row is read there.
@@ -806,18 +864,9 @@ def cmd_add(argv):
         e["at"] = at
     if aliases:
         e["aliases"] = aliases
-    keys = entry_keys(e)
-    replaced = []
-
-    def fn(cur):
-        kept = []
-        for x in cur:
-            if isinstance(x, dict) and entry_keys(x) & keys:
-                replaced.append(x)
-            else:
-                kept.append(x)
-        return kept + [e]
-    modify(fn)
+    if ear:
+        e["ear"] = True
+    replaced = put_entry(e)
     print("%s: %s -> %s <%s>" % ("replaced" if replaced else "added", url, title or "(no title)", right))
     print("the engine picks it up on its next request; the upload must still verify against the clip")
     return 0
