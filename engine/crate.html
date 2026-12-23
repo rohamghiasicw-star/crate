@@ -7502,9 +7502,9 @@ function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.
   pill.hidden=!PAYWALL_ON; if(!PAYWALL_ON){pill.textContent=''; return;}
   // ROUND 5C (IAP-R5-1): blank until the first entitlement answer (ROUND 6: a real one), so a subscriber never sees "0 scans left"
   pill.style.visibility=PRO_KNOWN?'':'hidden'; if(PRO_KNOWN) pill.removeAttribute('aria-hidden'); else pill.setAttribute('aria-hidden','true');
-  // HOME SPEC 2026-12-08 (Konnor): 5 bars + "N left", coloured by what is left (green 5-4, yellow 3, orange 2, red 1, solid red 0)
+  // Bars + "N left", coloured by what is left: green 3 and up, yellow 2, red 1, solid red 0 (Roham, Wed 23 Dec 2026; was Konnor's 5-scan scale)
   if(PRO){pill.textContent='Unlimited'; pill.removeAttribute('data-lvl');}
-  else {var lv=left>=4?'g':left===3?'y':left===2?'o':left===1?'r':'z', bars='';
+  else {var lv=left>=3?'g':left===2?'y':left===1?'r':'z', bars='';
     for(var bi=0;bi<FREE_SCANS&&bi<5;bi++) bars+='<i'+(bi<left?' class="on"':'')+'></i>';
     pill.setAttribute('data-lvl',lv); pill.setAttribute('aria-label',left===0?'No free scans left':left+' free scan'+(left===1?'':'s')+' left');
     pill.innerHTML='<span class="sbars" aria-hidden="true">'+bars+'</span><span aria-hidden="true">'+(left===0?'None left':left+' left')+'</span>';}
