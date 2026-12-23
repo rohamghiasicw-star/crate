@@ -4984,6 +4984,16 @@ def get_source(url, defer_crosscheck=False, phone=None):
         raise
 
 
+def _has_sound(path):
+    """Does this video file carry a sound track? True when ffprobe cannot say, so ffmpeg decides as before."""
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                            "-of", "csv=p=0", path], capture_output=True, timeout=15)
+        return p.returncode != 0 or bool((p.stdout or b"").strip())
+    except Exception:
+        return True
+
+
 def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
     if "instagram.com" in url:
         # fetch_reel + reel cache, cooldown, patience (ig.py GET_REEL); the phone's read first
@@ -5003,9 +5013,23 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
                 tlog("ig_phone", time.time() - _pt, code=r.get("code"), ok=False,
                      why="download:%s" % type(_e).__name__)
                 r = ig.get_reel(url)
-        if r.get("video_url"):
-            if not r.get("phone"):
-                open(mp4, "wb").write(fetch(r["video_url"], binary=True, timeout=90))
+        if r.get("phone") and not _has_sound(mp4):
+            # NO SOUND 1223: logged out, Instagram can hand over a reel's video with its licensed track taken
+            # out ("Output file does not contain any stream", 5 failed scans of one reel on Wed 23 Dec).
+            # The server reads the reel itself, exactly as when the phone's link will not download.
+            tlog("ig_phone", 0.0, code=r.get("code"), ok=False, why="no_sound")
+            r = ig.get_reel(url)
+        _video = bool(r.get("video_url"))
+        if _video and not r.get("phone"):
+            open(mp4, "wb").write(fetch(r["video_url"], binary=True, timeout=90))
+            if not _has_sound(mp4):
+                _had = bool(r.get("audio_url"))
+                r = r if _had else (ig.sound_read(r.get("code")) or {})
+                tlog("ig_no_sound", 0.0, code=r.get("code"), had=_had, asset=bool(r.get("audio_url")))
+                if not r.get("audio_url"):
+                    raise ig.Unreadable("instagram gave this reel without its sound", "private")
+                _video = False                  # the attached track has its own file: scan that
+        if _video:
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4,
                             "-ac", "1", "-ar", "44100", audio], check=True)
         elif r.get("audio_url"):
@@ -5027,7 +5051,7 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
                 "credit_withheld": bool(mus.get("withheld")),
                 # the audio IS the credited music asset (no video): server.py lets the credit
                 # name the song over a disagreeing Shazam row (credit_asset)
-                "credit_is_audio": not r.get("video_url") and bool(r.get("audio_url")),
+                "credit_is_audio": not _video and bool(r.get("audio_url")),
                 "desc": r.get("caption") or "", "handle": r.get("owner"),
                 "thumb": r.get("art") or r.get("thumbnail"), "tmp": tmp,
                 # PHONE FETCH: the audio came from the scanning phone's read (client input),

@@ -400,6 +400,60 @@ class Engine(On):
         rows = [x for x in self.rows.rows if x["stage"] == "ig_phone"]
         self.assertEqual(rows[0]["why"], "download:OSError")
 
+    # NO SOUND 1223: Instagram's logged-out copy can come without the reel's licensed track
+    def test_phone_copy_without_sound_reads_the_reel_itself(self):
+        PF.download = lambda link, path, timeout=90, ua=None: 10
+        said = []
+        self.E._has_sound, was = (lambda p: said.append(1) or len(said) > 1), self.E._has_sound
+        try:
+            slot = PF.bind("p" + "6" * 32); slot.put(ans())
+            src = self._src(PF.phone_for(slot))
+        finally:
+            self.E._has_sound = was
+        self.assertEqual([c for c in self.calls if c[0] == "get_reel"], [("get_reel", True), ("get_reel", False)])
+        self.assertEqual(src["handle"], "srv")
+        self.assertNotIn("phone_fetched", src)
+        self.assertFalse(src["credit_is_audio"])
+        self.assertEqual([x["why"] for x in self.rows.rows if x["stage"] == "ig_phone"], ["download", "no_sound"])
+
+    def test_server_copy_without_sound_asks_the_paid_read_for_the_track(self):
+        ig = self.E.ig
+        was = (self.E._has_sound, ig._paid_reel, ig.IG_CACHE_H)
+        self.E._has_sound, asked = (lambda p: False), []
+        song = {"code": CODE, "video_url": "https://scontent.cdninstagram.com/mute.mp4", "owner": "o", "caption": "c",
+                "audio_url": "https://scontent.cdninstagram.com/a.m4a?oe=7FFFFFFF",
+                "music": {"title": "Lose It", "artist": "Em", "is_original": False}}
+        blank = dict(song, audio_url=None, music={"title": "", "artist": None, "is_original": False})
+        try:
+            ig.IG_CACHE_H = 1
+            ig._paid_reel = lambda code, kind: asked.append(kind) or (blank if len(asked) == 1 else dict(song))
+            src = self._src(None)
+            self.assertEqual(asked, ["nosound", "nosound"])
+            self.assertIn(("fetch", song["audio_url"]), self.calls)
+            self.assertEqual((src["credit_title"], src["credit_author"], src["is_original"]), ("Lose It", "Em", False))
+            self.assertTrue(src["credit_is_audio"])
+            self.assertTrue(ig._cache_get(ig._REEL_CACHE, CODE, 0)["audio_url"])
+            ig._paid_reel = lambda code, kind: None
+            with self.assertRaises(ig.Unreadable) as e:
+                self._src(None)
+            self.assertEqual(e.exception.kind, "private")
+        finally:
+            self.E._has_sound, ig._paid_reel, ig.IG_CACHE_H = was
+            ig._REEL_CACHE.pop(CODE, None)
+
+    def test_has_sound_on_real_files(self):
+        import shutil, subprocess
+        if not shutil.which("ffmpeg"):
+            self.skipTest("no ffmpeg")
+        run = self.saved_e[2]; self.E.subprocess.run = run
+        v, a = os.path.join(TMP, "mute.mp4"), os.path.join(TMP, "loud.mp4")
+        pic = ["-f", "lavfi", "-i", "color=c=red:s=64x64:d=1"]
+        run(["ffmpeg", "-y", "-loglevel", "error"] + pic + [v], check=True)
+        run(["ffmpeg", "-y", "-loglevel", "error"] + pic + ["-f", "lavfi", "-i", "sine=d=1", "-shortest", a], check=True)
+        self.assertFalse(self.E._has_sound(v))
+        self.assertTrue(self.E._has_sound(a))
+        self.assertTrue(self.E._has_sound(os.path.join(TMP, "missing.mp4")))
+
     def test_no_phone_is_the_old_path(self):
         src = self._src(None)
         self.assertEqual(self.calls[0], ("get_reel", False))
