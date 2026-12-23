@@ -5,6 +5,7 @@ import collections
 import concurrent.futures as cf
 import os
 import random
+import shutil
 import sys
 import tempfile
 import threading
@@ -170,6 +171,31 @@ class Folder(Switch):
             self.assertEqual(len(calls), 1)
         finally:
             E._pair_get = was
+
+
+class Shutdown(Switch):
+    def test_nothing_is_left_when_the_server_stops(self):
+        """a stopping server ends right after its sweep: no read comes back to delete the folder it was in"""
+        mine, was = tempfile.mkdtemp(prefix="hold_all_"), (tempfile.tempdir, S.TMP_SWEEP, dict(S.SESSIONS))
+        tempfile.tempdir, S.TMP_SWEEP = mine, True
+        S.SESSIONS.clear()
+        try:
+            parked, held, asked, plain = [tempfile.mkdtemp() for _ in range(4)]
+            for d in (parked, held, asked):
+                E._dir_read(d, cf.Future())                 # a read that never ends
+            for d in (parked, held, asked, plain):
+                with open(os.path.join(d, "clip.wav"), "w") as f:
+                    f.write("x")
+            S._cleanup(asked)                               # already on its way out, held by its read
+            self.assertTrue(os.path.isdir(asked))
+            S.SESSIONS["a parked scan"] = {"src": {"tmp": parked}}
+            S._sweep_tmp()
+            self.assertEqual(os.listdir(mine), [])          # fails while the hold stays on
+        finally:
+            tempfile.tempdir, S.TMP_SWEEP = was[:2]
+            S.SESSIONS.clear(), S.SESSIONS.update(was[2])
+            E._DIR_READS.clear()
+            shutil.rmtree(mine, ignore_errors=True)
 
 
 class Off(Switch):

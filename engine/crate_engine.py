@@ -13215,9 +13215,33 @@ SLIDE_WEAK_FP = 0.73
 # passes over up to 208 s of audio. With the flag on a weak read decodes the same rendition once, from
 # where the read starts, straight to the mono 22 kHz everything after it works in (_sc_hls_section).
 # A fetch that fails goes on to today's with the seconds left; a preview is not read. The other whole-
-# upload reads (near, title, late) are today's answers, so they only get it with CRATE_SLIDE_FAST_ALL.
+# upload reads (near, title, late) are today's answers, so they only get it with CRATE_SLIDE_FAST_ALL,
+# AND ONLY WHILE THIS IS THE ONE HUNT RUNNING (Wednesday 23 December 2026). A read that gets its audio
+# then works on it: 0.65 s of CPU and 9 to 14 s on a busy box, where the failed fetch it replaces sat
+# idle. With two scans at once that work fell on the other scan's first wave: its hunt passed the 25 s
+# limit in 5 of 7 runs (1 of 7 without) and never downloaded the right upload ("Mini Mini", 2 of 7
+# against 6 of 7). So each of these reads looks once, as its fetch starts, at how many hunts are running.
+# Alone: the fast fetch. Beside another: today's. A read already under way when a second hunt starts
+# finishes as it began (what it fetched is paid for), the ones after it take today's.
 SLIDE_FAST = _speed_flag("CRATE_SLIDE_FAST", False)
 SLIDE_FAST_ALL = _speed_flag("CRATE_SLIDE_FAST_ALL", False)
+_HUNTS, _HUNTS_LOCK = [0], threading.Lock()         # how many hunts (find_edit) run in this process now
+
+
+def _hunt_count(n=0):
+    """`n` = 1 as a hunt starts, -1 as it ends, 0 to ask. -> how many are running"""
+    with _HUNTS_LOCK:
+        _HUNTS[0] += n
+        return _HUNTS[0]
+
+
+def _slide_how(weak):
+    """How a whole-upload read fetches: "weak", "all" (the fast fetch, see CRATE_SLIDE_FAST) or None, today's"""
+    if weak:
+        return "weak" if SLIDE_FAST or SLIDE_FAST_ALL else None
+    return "all" if SLIDE_FAST_ALL and _hunt_count() <= 1 else None
+
+
 _CROWN_SPEED_WORD = re.compile(r"\b(slowed|slow ?(and|\+|&) ?reverb|sped ?up|speed ?up|nightcore|daycore|"
                                r"fast(er)?|quick|chopped|screwed|pitch(ed)?|tekk)\b", re.I)
 
@@ -14882,9 +14906,10 @@ class _SeekRun(object):
                 _to = SLIDE_FETCH_TIMEOUT if late is None else \
                     SECT_LATE_TIMEOUT - (time.time() - _tf)
                 if _to >= 3.0:
-                    got = _slide_fetch(c["url"], sec, st, span, _to, bud, info,
-                                       **({"fast": "weak" if out.get("weak") else "all"} if SLIDE_FAST_ALL
-                                          or (SLIDE_FAST and out.get("weak")) else {}))
+                    _how = _slide_how(out.get("weak"))
+                    if SLIDE_FAST_ALL and not out.get("weak"):
+                        info["hunts"] = _hunt_count()
+                    got = _slide_fetch(c["url"], sec, st, span, _to, bud, info, **({"fast": _how} if _how else {}))
             info["fetch"] = round(time.time() - _tf, 3)
             if not got or (bud is not None and bud.dead) or self.closed:
                 info["skip"] = "fetch"
@@ -17231,6 +17256,7 @@ async def find_edit(*args, **kwargs):
     if SETTLE_SHADOW:
         _SETTLE.set_current(_stl)
         _SETTLE.set_last(None)
+    _hunt_count(1)                      # CRATE_SLIDE_FAST_ALL looks at it; every way out passes the finally
     try:
         res = await _find_edit_body(*args, _tmps=tmps, _closers=closers, **kwargs)
     except BaseException:
@@ -17247,6 +17273,7 @@ async def find_edit(*args, **kwargs):
             _cleanup_dir(d)
         raise
     finally:
+        _hunt_count(-1)
         _HB_TLS.hb = None
         _YTCKF_TLS.scan = None
         if SETTLE_SHADOW:

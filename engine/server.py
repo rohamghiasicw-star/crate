@@ -14011,6 +14011,7 @@ def _unstore(key, res, sid=None):
 def _sweep_tmp():
     """After a drain: the parked hunts' audio, then (ADDIFY_TMP_SWEEP) everything left in
     this engine's own TMPDIR. systemd's ExecStopPost sweeps again once the children are gone."""
+    E.READ_DIR_HOLD = False         # the process ends right after this, so no read would come back for its folder
     for k, ctx in list(SESSIONS.items()):
         SESSIONS.pop(k, None)
         _cleanup((ctx.get("src") or {}).get("tmp"))
