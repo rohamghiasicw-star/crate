@@ -5921,7 +5921,7 @@ function vfWire(d){
      The other one changes the vote, on this visit or a later one, and the last tap counts. X again opens the list
      again ("Which one was it?"), so a pick can be changed too. A check closes the list and takes the clip off the
      fix list. The free scan an X gave back is not taken again. */
-  var vote=function(v){
+  var vote=function(v){ try{trialVote(v);}catch(e){}   // TRIAL OFFER 1223
     if(vfState(url).v===v){
       if(v==='wrong'&&!document.getElementById('vfpick')){var ra=vfRows(d); if(ra.length) vfAsk(row,d,url,ra,true);}
       return;}
@@ -7742,19 +7742,19 @@ function openPaywall(force,ctx){ctx=ctx||{};
     // ROUND 6 (IAP-R6-02): before a real entitlement answer it waits for one, and opens only if that answer is no Plus
     if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall(undefined,ctx);});} return;}}
   PW_PREVIEW=(force===true);
-  var ov=document.getElementById('paywall'), L=ctx.lock?lockProof(ctx.lock):null;
+  var ov=document.getElementById('paywall'), L=ctx.lock?lockProof(ctx.lock):null, TR=ctx.trial||null, CP=TR?PW_COPY.onb:PW_COPY.full;
   if(!ov){ov=document.createElement('div'); ov.id='paywall'; document.body.appendChild(ov);}
   ov.className='pwe';
   // PAYWALL LIVE 1219 (E2): full screen, the close button, the proof, Roham's question and line, then the plan tiles,
   // the button, Apple's terms and the links. The dialog is still "Addify Plus" to a screen reader.
   ov.innerHTML='<div class="pwes" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
-    '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof(L)+pwMsgHTML('')+
-    '<div class="pwecopy"><h2 id="pwh">'+PW_COPY.full[0]+'</h2><p class="pwesub">'+PW_COPY.full[1]+'</p></div>'+
+    '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof(TR?trialProof(TR):L)+pwMsgHTML('')+
+    '<div class="pwecopy"><h2 id="pwh">'+CP[0]+'</h2><p class="pwesub">'+CP[1]+'</p></div>'+
     '<div class="pwebuy">'+pwBuyHTML('')+'</div></div>';
-  ov.hidden=false; onbEv('pw_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
+  ov.hidden=false; onbEv('pw_open'); if(TR) onbEv('trial_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
   var S=ov.querySelector('.pwes');
   try{S.focus({preventScroll:true});}catch(e){}
-  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); closePaywall();};
+  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); if(TR) onbEv('trial_close'); closePaywall();};
   // drag the screen down to close it, from the top of its scroll, as the sheet did
   var y0=null, dy=0;
   S.addEventListener('touchstart',function(e){if(S.scrollTop>0||e.touches.length!==1){y0=null; return;}
@@ -7763,7 +7763,55 @@ function openPaywall(force,ctx){ctx=ctx||{};
     S.style.transform=dy?'translateY('+dy+'px)':'';},{passive:true});
   S.addEventListener('touchend',function(){if(y0===null) return; y0=null; S.style.transition='transform .2s ease';
     S.style.transform=''; if(dy>90) closePaywall();});
-  pwCore({p:'', S:S, alive:S, onb:false, tag:L?'lock_':''});}
+  pwCore({p:'', S:S, alive:S, onb:false, tag:L?'lock_':TR?'trial_':''});}
+/* TRIAL OFFER 1223 (Roham, Wed 23 Dec 2026: "ok implement 1"). ONCE PER PHONE, AFTER ITS FIRST FINISHED ANSWER, the full-screen
+   paywall opens with its X, with the words he already approved (PW_COPY.onb) and, when that answer crowned an exact upload,
+   the person's own find on the proof card. Off unless the server says so (/onb/flags trial_offer, CRATE_TRIAL_OFFER in
+   onbflags.py): true = everyone, "owner" = an owner's phone only, as an uncounted preview.
+   - Which answer: a real, finished one with a song. Never the onboarding's practice reel, a find reopened on this phone, a miss, a locked card, the
+     last free scan (its own paywall comes anyway), or one marked X (the next answer gets the offer instead).
+   - Who: no Plus, a real answer from the store, and a plan the App Store gives this Apple ID a free trial on.
+   - When, whichever comes first: a check tapped on the answer (1.4 s later); back from the song or the reel they opened from
+     it; back on Home (before the pin card, which waits for the next time Home is reached); or 8 s of looking at the
+     answer with 3 s since the last touch and no preview playing.
+   - Stats: trial_open, trial_close, trial_buy, trial_paid beside the paywall's own pw_*. */
+var TRIAL_ON=false, TRIAL_KEY='addify-trial-offer', TRIAL=null, TRIAL_SEE=8000, TRIAL_STILL=3000, TRIAL_VOTED=1400;
+function trialSet(f){TRIAL_ON=PLAY||!f?false:(f.trial_offer===true?'all':f.trial_offer==='owner'?'owner':false);}
+function trialWho(){return !!STORE&&(TRIAL_ON==='owner'?OWN:TRIAL_ON==='all'&&STATUS_IN&&!PRO)&&!onbFlag(TRIAL_KEY);}
+function trialArm(d){
+  if(!d||!d.base_song||d.demo||d.cached||d.dev_hit||d.unverified_base||d.base_uncertain||d.edits_pending) return;
+  if(d.result==='no_match'||d.result==='uncertain'||!trialWho()||(TRIAL&&TRIAL.d===d)) return;
+  if(TRIAL_ON==='all'&&(outOfScans()||lockOn(d))) return;
+  trialOff(); var t=TRIAL={d:d,ok:false,seen:0,touch:0,at:0,away:false,timer:null};
+  storeCall('products').then(function(ps){
+    if(TRIAL!==t) return;
+    if(!Array.isArray(ps)||!ps.some(function(q){return q&&q.price&&pwTrial(q);})){trialOff(); return;}
+    t.ok=true;},function(){if(TRIAL===t) trialOff();});
+  t.timer=setInterval(trialTick,250);}
+function trialOff(){if(TRIAL) clearInterval(TRIAL.timer); TRIAL=null;}
+// nothing else on the screen: no paywall, onboarding or pin card, player or playlist, and nothing playing
+function trialFree(){
+  if(document.hidden||busy||HUNT_ON||onbOpen()||PW_BUYING) return false;
+  if(['paywall','player','ipl','exview'].some(function(i){var e=document.getElementById(i); return !!e&&!e.hidden;})) return false;
+  return ![].some.call(document.querySelectorAll('audio,video'),function(a){return !a.paused&&!a.ended&&!a.muted;});}
+function trialTick(){var t=TRIAL; if(!t) return;
+  if(!trialWho()||(TRIAL_ON==='all'&&outOfScans())){trialOff(); return;}
+  var now=Date.now(), st=document.getElementById('app').getAttribute('data-state'), dt=t.last?now-t.last:0; t.last=now;
+  if(document.hidden||dt>3000){t.away=true; return;}      // they opened the song or went back to the reel
+  if(st!=='locked'&&st!=='idle'){if(busy) trialOff(); return;}   // a new scan: its own answer gets the offer
+  if(st==='locked') t.seen+=dt;
+  if(!t.ok||!trialFree()) return;
+  if(t.away){t.away=false; t.at=Math.max(t.at,now+700);}   // the app has just come back: let it settle first
+  if(t.at?now>=t.at:(st==='locked'&&t.seen>=TRIAL_SEE&&now-t.touch>=TRIAL_STILL)) trialShow();}
+function trialShow(){var t=TRIAL; if(!t||!t.ok) return false; trialOff(); onbSet(TRIAL_KEY,'1');
+  openPaywall(TRIAL_ON==='owner'?true:undefined,{trial:t.d}); return true;}
+// Home: true when the offer takes this visit (the pin card waits for the next one)
+function trialHome(){var t=TRIAL; if(!t||!t.ok||!trialWho()) return false; t.at=Date.now()+450; return true;}
+function trialVote(v){if(!TRIAL) return; if(v==='right') TRIAL.at=Date.now()+TRIAL_VOTED; else trialOff();}
+document.addEventListener('touchstart',function(){if(TRIAL) TRIAL.touch=Date.now();},{passive:true,capture:true});
+// the proof card: this answer's own upload, only when the card itself calls it the exact one; else the usual example
+function trialProof(d){var x=d&&d.exact; if(!x||!x.url||crownHead(d)!=='exact'||(d.closest&&d.closest.kind&&d.closest.kind!=='crown')) return null;
+  var p=lockProof(d); p.lock=false; return p.edit&&p.edit.length<=90?p:null;}
 /* EDIT LOCK 1219 (Roham, Sat 19 Dec 2026, "yes" to idea 2; mockups ?pwmock=B3a / ?pwmock=B3b on paywall-mock-1218, 3a8acfb).
    THE SCAN THAT USES THE LAST FREE SCAN shows its card as usual (song, artist, the "Matched, exact version" chip, the
    cover, the Open in tiles) but holds back what Plus is for: the exact upload row (its edit chip, the closest-version
@@ -9091,7 +9139,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
           if(!(fd&&fd.base_song)) fd=d;
           try{ logTs=logScan(fd); }catch(e){}
           try{ scanAlias(scanURL,fd); }catch(e){}   // REVIEWER RUNS 2 (LA-1)
-          postBridge(fd);};
+          postBridge(fd); try{trialArm(fd);}catch(e){}};   // TRIAL OFFER 1223
         /* THE LATE CROWN, EVERYWHERE THE SCAN SHOWS. The card (while the user is on this
            scan), Finds (updated even after the user moved on), the scan log and the bridge.
            After the 90 s cap the post already went out, so a crown that lands later corrects
@@ -9347,7 +9395,7 @@ function finish(d,held){stopClock(); busy=false; clearTimeout(phaseT);
   // takes the screen (wlMorph's onLock), at once when the card is already up, the user left this scan or the page is
   // hidden (a share from TikTok), and at the latest 2.5 s after the dial lands, so a finish that is called off still posts
   var _bp=!!held, bridge=function(){ if(_bp) return; _bp=true; postBridge(d); };
-  if(!held){ logScan(d); devPut(curURL,d); if(document.hidden) bridge(); }   // SPEED FIX 1: the phone's copy
+  if(!held){ logScan(d); devPut(curURL,d); if(document.hidden) bridge(); try{trialArm(d);}catch(e){} }   // SPEED FIX 1: the phone's copy
   // Land on a full ring before handing over. The jump to the result is the payoff, and
   // arriving there straight off a spinning 94% reads as interrupted rather than finished.
   // APPLYALL 2026-09-29 (DIAL): the dial turns mint when the run ARRIVES at 100 (below)
@@ -9793,7 +9841,7 @@ document.getElementById('playerx').onclick=closePlayer;
 document.getElementById('player').onclick=function(e){if(e.target.id==='player') closePlayer();};
 
 /* ---------- nav ---------- */
-function goHome(){nav('idle'); try{if(PW_DUE&&outOfScans()){PW_DUE=false; setTimeout(openPaywall,450);} else pinShow();}catch(e){} endHunt();   // navigate FIRST: a throw in any teardown below must never leave the chevron looking dead
+function goHome(){nav('idle'); try{if(PW_DUE&&outOfScans()){PW_DUE=false; setTimeout(openPaywall,450);} else if(!trialHome()) pinShow();}catch(e){} endHunt();   // navigate FIRST: a throw in any teardown below must never leave the chevron looking dead
   leftScan=true;                 // a still-running hunt must not finish() us back onto the result
   pendDone();                    // ROUND 7 (NATIVE-R7-04): a scan the user left is never resumed
   // APPLYALL 2026-09-29 (review finding 15): Back while the clip is still being read cancels
@@ -10220,7 +10268,7 @@ function homeTryPaint(){var el=document.getElementById('hometry'), due=homeTryDu
   ['ig','tt'].forEach(function(t){document.getElementById('home-'+t).onclick=function(){onbEv('home_open_'+t); setTimeout(function(){location.href=TRY_URL[t];},60);};});}
 var APP_ICON='data:image/jpeg;base64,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';   // the App Store icon itself (AppIcon-1024.png at 186 px)
 function exSet(f){ONB_EX=f&&Array.isArray(f.examples)&&f.examples.length===3?f.examples:null;
-  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{homeTryPaint();}catch(e){}
+  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{trialSet(f);}catch(e){} try{homeTryPaint();}catch(e){}
   if(ONB_EX&&!onbSeen()) ONB_EX.forEach(function(x){[x.res.art,x.res.exact&&x.res.exact.art].forEach(function(u){if(u){var i=new Image(); i.src=u; EX_IMG.push(i);}});});}   // covers ready before the tap
 /* The reel opens and plays first, with its sound (Roham, Tue 22 Dec 2026: "they need to be able to open it up or something"),
    so a first-timer hears the song before Addify names it. Back returns to slide 1. No clip (or it won't load) = straight to the scan. */
@@ -10310,7 +10358,7 @@ function onbShareRows(list,hl){return list.map(function(r,i){
   var ic=r[1]==='ad'?onbLogo():OBI[r[1]], c=r[1]==='ad'?' ad':(r[1]==='iplus'||r[1]==='icheck')?' ios':'';
   return '<div class="obstep'+(hl&&i===0?' hl':'')+'"><span class="sn">'+(i+1)+'</span><span class="sx">'+r[0]+'</span>'+
     '<span class="si2'+c+'">'+ic+'</span></div>';}).join('');}
-function onbEv(e){if(PW_PREVIEW&&/^(pw_|onb_pw_|lock_)/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the paywall is not a paywall stat (PAYWALL LIVE 1219: the onboarding card's onb_pw_* too)
+function onbEv(e){if(PW_PREVIEW&&/^(pw_|onb_pw_|lock_|trial_)/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the paywall is not a paywall stat (PAYWALL LIVE 1219: the onboarding card's onb_pw_* too)
   try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
 /* WAVE 3 2026-12-13 (Roham): which platform people open a result in. The result card's Open in tiles and the hero's
    Apple Music line carry data-ev="open_<sc|yt|spotify|apple|other>"; a tap sends that step name to /ev, the same
