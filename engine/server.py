@@ -3453,20 +3453,14 @@ def _tt_unreadable_res(e, key, t0):
             "secs": round(time.time() - t0, 1)}
 
 
-def _scans_near(key):
-    """CRATE_POSTED_HOLD3: -> a callable giving the other running scans' start times, or None."""
-    if not getattr(E, "POSTED_HOLD3", False) or GATE is None:
-        return None
-    return lambda: GATE.others(key)
-
-
 def _phase1(url, key, t0):
     """NAME THE SONG - the fast half. Fetch the clip, Shazam it, read the comments.
     Deliberately stops before the SoundCloud/YouTube hunt, which is what actually costs
     30-60s: the user shouldn't wait on the edit search to learn what the song is.
     Returns (res, ctx); ctx is None when there's no edit hunt worth running."""
     E.tlog("request_start", 0.0, url=key)
-    E.SCANS_NEAR.set(_scans_near(key))        # set on every scan: request threads are reused
+    # CRATE_POSTED_HOLD3: set on every scan, request threads are reused
+    E.SCANS_NEAR.set((lambda: GATE.others(key)) if E.POSTED_HOLD3 and GATE is not None else None)
     # server-kit: every Shazam probe of this scan counts into this record (find_song.SCAN).
     _scan = _FS.scan_begin() if _FS.PACE else None
     _qtry = (_REQ_QR.get() or 0) >= 1                  # FIX 4: the page's quiet retry
@@ -8978,8 +8972,7 @@ def _phase2(ctx, on_cand=None):
             if hasattr(E, "hunt_budget_arm"):
                 # CRATE_HUNT_EXTEND: an extended cap still ends inside the scan's deadline
                 E.hunt_budget_arm(_t, deadline=(t0 + SCAN_DEADLINE_S
-                                                - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)),
-                                  near=_scans_near(key))
+                                                - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)))
             if getattr(E, "SEEK_MOFF", False):
                 E.seek_plan_arm(ctx.get("seek_plan"))      # CRATE_SEEK_MOFF (flag-gated)
             if getattr(E, "SETTLE_SHADOW", False):
@@ -13582,7 +13575,6 @@ class _ScanGate(object):
         self.cv = threading.Condition()
         self.holders = {}           # token -> [thread doing the work, path, clip key, since]
         self.reserved = {}          # clip key -> time the reservation lapses
-        self.began = {}             # clip key -> when its scan took its first slot (others())
         self.q = []                 # waiting tickets, (class, seq): hunts (0) before scans (1)
         self.seq = 0
         self.tok = 0
@@ -13629,15 +13621,10 @@ class _ScanGate(object):
         return len(self.holders) + len(self.reserved)
 
     def others(self, key):
-        """CRATE_POSTED_HOLD3: when each OTHER clip's scan began (epoch s). A scan's hunt takes a new
-        token, so the token's own time would call it a new scan halfway through."""
+        """CRATE_POSTED_HOLD3: how many other clips have a scan running or a hunt parked."""
         with self.cv:
             self._reap()
-            now = time.time()
-            return [self.began.get(k, now) for k in self._keys() if k != key]
-
-    def _keys(self):
-        return {h[2] for h in self.holders.values()} | set(self.reserved)
+            return len(({h[2] for h in self.holders.values()} | set(self.reserved)) - {key})
 
     def _reap(self):
         now = time.time()
@@ -13686,9 +13673,6 @@ class _ScanGate(object):
 
     def _new(self, path, key, batch=False):
         self.tok += 1
-        on = self._keys()
-        self.began = {k: t for k, t in self.began.items() if k in on}
-        self.began.setdefault(key, time.time())
         self.holders[self.tok] = [threading.current_thread(), path, key, time.time(), bool(batch)]
         self.served["admitted"] += 1
         return self.tok
@@ -13800,13 +13784,11 @@ class _ScanGate(object):
     def claim(self, key, path=""):
         """-> a token for the slot `key`'s /base kept, or None."""
         with self.cv:
-            if self.reserved.get(key) is None:
+            if self.reserved.pop(key, None) is None:
                 return None
             self.served["claimed"] += 1
             self.served["admitted"] -= 1          # _new counts admissions; this is a claim
-            tok = self._new(path, key)            # while still reserved: the scan keeps its start
-            del self.reserved[key]
-            return tok
+            return self._new(path, key)
 
     def drop(self, key):
         with self.cv:
