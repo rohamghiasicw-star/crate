@@ -127,6 +127,15 @@ check("tie, on: the as-posted song keeps its own search lane",
       (REAL[0], 3) if E.POSTED_EXACT else (REAL[0], None))
 check("tie, on: that lane asks for the song and its artist",
       "%s %s" % REAL[:2] in E._extra_lane_queries(None, REAL[0], LAST.get("posted_rival"), main=[REAL[0]])[0], True)
+check("tie, on: that lane is marked held", (LAST.get("posted_rival") or {}).get("held"), True)
+PR, TERMS = {"title": REAL[0], "held": True}, {"paper", "lantern"}
+up = {"title": "Paper Lantern  [Produced By Z] $$", "source": "soundcloud", "sc_top": 1}
+check("held: the song's plain upload, first for a SoundCloud search, downloads early", E.held_plain_row(up, PR, TERMS), True)
+check("held: not an edit, a mashup, a longer title, a YouTube row or a row no search put first",
+      [E.held_plain_row(dict(up, **x), PR, TERMS) for x in (
+          {"title": "Paper Lantern (slowed)"}, {"title": "Blue x Paper Lantern"}, {"title": "My Paper Lantern Party"},
+          {"source": "youtube"}, {"sc_top": 0})], [False] * 5)
+check("not held: never", (E.held_plain_row(up, None, TERMS), E.held_plain_row(up, {"title": REAL[0]}, TERMS)), (False, False))
 check("tie, off: more probes than on", off[2] > on[2], True)
 # outvoted: the rival at two counter-speeds
 two = dict(as_posted)

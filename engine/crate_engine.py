@@ -6869,6 +6869,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                         hits[0]["held_short"] = True
                         _pr = _posted_rival(hits[0], groups[best][0], raw=_posted_raw)
                         if _pr:
+                            _pr["held"] = True     # find_edit: plain uploads of it download early
                             hits[0]["posted_rival"] = _pr
                     best = posted
                 elif _reup_block(groups.get(best)):
@@ -9029,6 +9030,18 @@ def _title_is_song(c, song_terms):
         if words and words == want:
             return True
     return False
+
+
+def held_plain_row(c, posted_rival, song_terms):
+    """CRATE_POSTED_HOLD3. Three exact windows say the clip IS a catalogue recording as posted, so an
+    upload titled as the song alone, first for one of our SoundCloud searches, downloads ahead of the
+    edits. DhB4SA-OeME (box, 2026-12-23): Shazam credits "Buy It" to a re-uploader, every "x Buy It"
+    mashup outranked the artist's own upload (fp 0.90) and it was not downloaded in time. False
+    unless the name was held."""
+    return bool(posted_rival and posted_rival.get("held") and c.get("source") == "soundcloud"
+                and (c.get("sc_top") or 0) >= 1
+                and not EDIT_WORDS.search(_ascii_fold(c.get("title") or ""))
+                and _title_is_song(c, song_terms))
 
 
 def recall_rows(pool, skip, clip_secs, known_dir, song_terms, artist_toks=None):
@@ -17909,6 +17922,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                          or genre_hit)
         return (-(c["title_hits"] >= 1),   # is this the right song at all
                 -_artist_hit(c),            # the CONFIRMED artist's own upload
+                -held_plain_row(c, posted_rival, song_terms),   # a held name's plain upload (else a no-op)
                 int(_is_compilation(c)),    # a mix CONTAINING the song isn't the edit
                 -creator_hit,               # the credited creator's OWN upload = the source
                 -edit_titled,               # a real edit upload before the plain original
