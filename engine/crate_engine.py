@@ -4984,6 +4984,36 @@ def get_source(url, defer_crosscheck=False, phone=None):
         raise
 
 
+def _no_audio_stream(path):
+    """True only when ffprobe read the file and found video but no audio in it. A file it cannot
+    read is not "silent", it is broken, and says False."""
+    try:
+        p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+                            "-of", "csv=p=0", path], capture_output=True, text=True, timeout=15)
+    except Exception:
+        return False
+    kinds = [x.strip(", ") for x in (p.stdout or "").split()]
+    return p.returncode == 0 and "video" in kinds and "audio" not in kinds
+
+
+def _ig_unmuted(url, r, mp4, audio):
+    """MUTED REEL: `r`'s video has no sound. A phone's copy gets one server read behind it (its
+    country can be muted when ours is not). -> the result whose sound is now in `audio`, or
+    ig.Unreadable kind "silent": a definite answer, so the page stops offering the same scan again."""
+    t0, code = time.time(), r.get("code")
+    if r.get("phone"):
+        r = ig.get_reel(url)
+        if r.get("video_url"):
+            open(mp4, "wb").write(fetch(r["video_url"], binary=True, timeout=90))
+            if not _no_audio_stream(mp4):
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4,
+                                "-ac", "1", "-ar", "44100", audio], check=True)
+                tlog("ig_silent", time.time() - t0, code=code, ok=True)
+                return r
+    tlog("ig_silent", time.time() - t0, code=code, ok=False)
+    raise ig.Unreadable("instagram serves this video with no sound", "silent")
+
+
 def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
     if "instagram.com" in url:
         # fetch_reel + reel cache, cooldown, patience (ig.py GET_REEL); the phone's read first
@@ -5006,8 +5036,15 @@ def _get_source_impl(url, defer_crosscheck, tmp, phone=None):
         if r.get("video_url"):
             if not r.get("phone"):
                 open(mp4, "wb").write(fetch(r["video_url"], binary=True, timeout=90))
-            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4,
-                            "-ac", "1", "-ar", "44100", audio], check=True)
+            try:
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4,
+                                "-ac", "1", "-ar", "44100", audio], check=True)
+            except subprocess.CalledProcessError:
+                # MUTED REEL (2026-12-23, DhSrmM3SnK3): Instagram pulls the sound of a licensed song
+                # country by country and serves a video-only mp4 there. Any other failure stays as it was.
+                if not _no_audio_stream(mp4):
+                    raise
+                r = _ig_unmuted(url, r, mp4, audio)
         elif r.get("audio_url"):
             # A PHOTO POST OR SLIDESHOW. There is no video to strip audio from, but the
             # attached track has its own downloadable asset - so these are identifiable

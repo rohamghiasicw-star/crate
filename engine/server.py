@@ -3399,7 +3399,7 @@ def _confirmed_hint_name(hint_texts):
 def _err_res(e):
     """The answer for a scan that raised: {"result": "error", "error": <text, as before>}. An Instagram
     post no route could read (ig.Unreadable, zero-ig 16 Dec 2026) also carries
-    "unreadable": {"platform": "instagram", "kind": age | gone | private | photo | busy,
+    "unreadable": {"platform": "instagram", "kind": age | gone | private | photo | busy | silent,
                    "fallback": "listen" | "retry"}
     so the page can pick its card from data instead of matching the text (the text is unchanged)."""
     res = {"result": "error", "error": str(e)[:200]}
