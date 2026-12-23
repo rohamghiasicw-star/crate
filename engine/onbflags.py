@@ -29,6 +29,13 @@ A tap plays the reel's short clip (GET /onb/ex/<reel code>.mp4 with byte ranges,
 and the person does the three share taps on it. examples.json and the clips live in CRATE_ONB_EX_DIR (default onb_ex/
 next to this file) and are never committed: they are other people's reels and the repo is public. New reels = new files
 in that folder and a restart, no page rebuild and no deploy.
+
+SHORT ONBOARDING 1223 (Roham, Wed 23 Dec 2026: "too drawn out"). CRATE_ONB_SHORT: unset / "0" nobody, "owners" only an
+owner's phone, "1" / "all" everyone. When on, the answer of a phone that has the new flow carries `short`: true (left out
+otherwise, so the answer is unchanged while it is off). The page (crate.html, onbShort) then runs the example reels as the
+whole first run on iPhone: an X on every screen, Addify under More as on a new phone, the answer opening Instagram or
+TikTok, and those two buttons on Home until the first real scan. It needs CRATE_ONB_EXAMPLES; without the reels the
+first run stays as it is.
 """
 import json
 import os
@@ -39,13 +46,14 @@ FREE_DEFAULT = 3
 FREE = FREE_DEFAULT
 ONB_PW = True
 EX_MODE = "0"
+SHORT = "0"
 EX = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
 _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -53,6 +61,8 @@ def reload(env=None):
     ONB_PW = (env.get("CRATE_ONB_PAYWALL") or "1").strip().lower() not in ("0", "off")
     x = (env.get("CRATE_ONB_EXAMPLES") or "0").strip().lower()
     EX_MODE = x if x in ("owners", "1", "all") else "0"
+    y = (env.get("CRATE_ONB_SHORT") or "0").strip().lower()
+    SHORT = y if y in ("owners", "1", "all") else "0"
     EX_DIR = (env.get("CRATE_ONB_EX_DIR") or "").strip() or _EX_HERE
     EX = examples_from() if EX_MODE != "0" else None
     return MODE
@@ -113,6 +123,8 @@ def flags(owner, ex=True):
     out = {"tryit": bool(on), "free_scans": FREE, "onb_pw": ONB_PW}
     if ex and EX and on and (EX_MODE in ("1", "all") or bool(owner)):
         out["examples"] = EX
+    if on and (SHORT in ("1", "all") or (SHORT == "owners" and bool(owner))):
+        out["short"] = True
     return out
 
 
