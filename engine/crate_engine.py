@@ -664,6 +664,11 @@ except ValueError:
 # of 12-16..12-23: references/findings/probename-2026-12-23.md in the addify-engine skill.
 POSTED_HOLD3 = _speed_flag("CRATE_POSTED_HOLD3", False)
 POSTED_HOLD3_N = 3
+# A held name skips the sweep (4 to 17 s, median 8.5 s, on 14 live scans), so its hunt starts that much
+# sooner. The hunt budget counts from the hunt's start: with a second scan on the box, wave 1 had not
+# proven a row at the 35 s cap and Buy It lost its exact upload 3 times of 3, where 096863a kept it 3 of
+# 3 (box, 2026-12-23). A held scan's hunt gets those seconds back, so it ends no later than before.
+POSTED_HOLD3_HUNT_S = 8.0
 # CRATE_POSTED_REUP (acc-1217, reel DhBDMZoyB9R). The as-posted read named TXKUMOON "Moonlight
 # #jerseyclub" on all 6 windows (0-54 s, |timeskew| <= 0.0008) but Shazam gave no track offset for
 # that entry, so POSTED_HOLD's exactness test (_posted_agree) had nothing to count, and the rival,
@@ -15844,6 +15849,17 @@ def hunt_budget_arm(t0=None, deadline=None):
         _HB_TLS.deadline = None if deadline is None else float(deadline)
 
 
+def held_hunt_s(posted_rival, t0, deadline=None):
+    """CRATE_POSTED_HOLD3: the seconds a held name's hunt gets on top of T and C (see
+    POSTED_HOLD3_HUNT_S), never past the scan's own deadline. 0.0 unless the name was held."""
+    if not (posted_rival and posted_rival.get("held")):
+        return 0.0
+    x = POSTED_HOLD3_HUNT_S
+    if deadline is not None:
+        x = min(x, float(deadline) - float(t0) - HUNT_CAP)
+    return max(0.0, x)
+
+
 def _hunt_budget():
     return getattr(_HB_TLS, "hb", None)
 
@@ -17212,7 +17228,8 @@ async def find_edit(*args, **kwargs):
     _HB_TLS.deadline = None
     if (HUNT_BUDGET > 0 and _t0 is not None and _armed is not None
             and time.time() - _armed < 5.0):
-        _hb = _HuntBudget(HUNT_BUDGET, HUNT_CAP, t0=_t0, hook=_hunt_hook(),
+        _hbx = held_hunt_s(kwargs.get("posted_rival"), _t0, _hbd)
+        _hb = _HuntBudget(HUNT_BUDGET + _hbx, HUNT_CAP + _hbx, t0=_t0, hook=_hunt_hook(),
                           deadline=_hbd)
     _HB_TLS.hb = _hb
     # YOUTUBE COOKIE FILE: a fresh per-scan budget, read by _download_and_score (None = off)

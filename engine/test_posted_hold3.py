@@ -136,6 +136,10 @@ check("held: not an edit, a mashup, a longer title, a YouTube row or a row no se
           {"title": "Paper Lantern (slowed)"}, {"title": "Blue x Paper Lantern"}, {"title": "My Paper Lantern Party"},
           {"source": "youtube"}, {"sc_top": 0})], [False] * 5)
 check("not held: never", (E.held_plain_row(up, None, TERMS), E.held_plain_row(up, {"title": REAL[0]}, TERMS)), (False, False))
+check("held: the hunt gets the skipped sweep's seconds, never past the scan's deadline, never less than today",
+      (E.held_hunt_s(PR, 100.0), E.held_hunt_s(PR, 100.0, 200.0), E.held_hunt_s(PR, 100.0, 100.0 + E.HUNT_CAP + 3.0),
+       E.held_hunt_s(PR, 100.0, 110.0)), (E.POSTED_HOLD3_HUNT_S, E.POSTED_HOLD3_HUNT_S, 3.0, 0.0))
+check("not held: today's budget", (E.held_hunt_s(None, 100.0), E.held_hunt_s({"title": REAL[0]}, 100.0)), (0.0, 0.0))
 check("tie, off: more probes than on", off[2] > on[2], True)
 # outvoted: the rival at two counter-speeds
 two = dict(as_posted)
