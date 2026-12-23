@@ -420,7 +420,7 @@ async def main(html, yml, only):
                 await pg.evaluate("()=>{var b=document.getElementById('vfretry'); if(b) b.click();}")
                 await until(pg, "()=>!document.getElementById('vfretry')&&/on it/.test(document.getElementById('vfq').textContent)", 8); await pg.wait_for_timeout(500)
                 z = await pg.evaluate(ROW); s2 = await ls(pg, *KEYS); last = st["bodies"][-1] if st["bodies"] else {}
-                ok = (len(ids) == 1 and plain(a["q"]) == FAIL and a["retries"] == 1 and a["xOn"] and a["xDis"] and not a["pick"]
+                ok = (len(ids) == 1 and plain(a["q"]) == FAIL and a["retries"] == 1 and a["xOn"] and not a["xDis"] and not a["pick"]
                       and not any("on it" in plain(x) for x in a["seen"]) and sent_by_itself == 0
                       and not (s1["addify-verdicts"] or {}).get(c) and not pend_has(s1, c) and len(s1["addify-fbout"] or []) == 1
                       and plain(z["q"]) == ONIT and z["retries"] == 0 and st["n"] == n0 + 1 and last.get("id") == ids[0]
@@ -447,7 +447,7 @@ async def main(html, yml, only):
                 z = await pg.evaluate(ROW); s2 = await ls(pg, *KEYS)
                 resent = {x.get("kind"): x.get("id") for x in st["bodies"][n0:]}
                 ok = (set(first) == {"result", "correction"} and all(HEX32.match(v or "") for v in first.values())
-                      and plain(a["q"]) == FAIL and a["retries"] == 1 and not a["pick"] and a["xOn"] and a["xDis"] and sent_by_itself == 0
+                      and plain(a["q"]) == FAIL and a["retries"] == 1 and not a["pick"] and a["xOn"] and not a["xDis"] and sent_by_itself == 0
                       and not any("on it" in plain(x) for x in a["seen"])
                       and not (s1["addify-verdicts"] or {}).get(c) and not (s1["addify-vfpicks"] or {}).get(c) and not pend_has(s1, c)
                       and resent == first and st["n"] == n0 + 2 and plain(z["q"]) == ONIT
@@ -465,7 +465,7 @@ async def main(html, yml, only):
                 a = await pg.evaluate(ROW)
                 await until(pg, "()=>/on it/.test((document.getElementById('vfq')||{}).textContent||'')", 8); await pg.wait_for_timeout(400)
                 z = await pg.evaluate(ROW); s2 = await ls(pg, *KEYS)
-                ok = (plain(a["q"]) == "Sending..." and a["xOn"] and a["xDis"] and plain(z["q"]) == ONIT and st["n"] == 1
+                ok = (plain(a["q"]) == "Sending..." and a["xOn"] and not a["xDis"] and plain(z["q"]) == ONIT and st["n"] == 1
                       and not any("on it" in plain(x) for x in a["seen"]) and (s2["addify-verdicts"] or {}).get(c) == "wrong"
                       and not s2["addify-fbout"] and not pg.errs)
                 check("E31-inflight", "A card drawn again while the X is still out says \"Sending...\" (not \"We're on it\"), and thanks once the engine has it, with one send",

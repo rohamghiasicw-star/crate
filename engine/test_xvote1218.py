@@ -154,7 +154,7 @@ async def main(html, yml, only, shots, tag):
                 if want(1):
                     ok = (len(res) == 1 and res[0].get("verdict") == "wrong" and res[0].get("url") == c
                           and not [x for x in st["bodies"] if x.get("kind") == "correction"]
-                          and bool(thx) and secs < 2.0 and plain(a["q"]) == ONIT and a["xOn"] and a["xDis"] and a["yDis"]
+                          and bool(thx) and secs < 2.0 and plain(a["q"]) == ONIT and a["xOn"] and not a["xDis"] and not a["yDis"]
                           and a["lists"] == 1 and a["list"] and a["rows"] >= 2 and a["none"]
                           and plain(a["label"]) == ASK and a["labelVis"] and a["labelAbove"] and plain(a["name"]) == ASK
                           and not any(plain(x) == ASK for x in a["seen"]) and tap["lists"] == 1
@@ -176,7 +176,7 @@ async def main(html, yml, only, shots, tag):
                     await pg.reload(wait_until="load"); await unveil(pg)
                     await card(pg, c)
                     rel = await pg.evaluate(ROW)
-                    ok = all(plain(x["q"]) == ONIT and x["xOn"] and x["xDis"] and x["lists"] == 0 for x in (back, rel)) \
+                    ok = all(plain(x["q"]) == ONIT and x["xOn"] and not x["xDis"] and x["lists"] == 0 for x in (back, rel)) \
                         and len(st["bodies"]) == 1 and not pg.errs
                     check("X3", "Back and the same link, then a relaunch and the same link: \"We're on it\", the X kept, the list never shown again, nothing sent again",
                           ok, {"back": back, "relaunch": rel, "bodies": st["bodies"], "errs": pg.errs})

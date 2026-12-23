@@ -844,7 +844,7 @@ html.native .tabbar{margin-bottom:min(0px,calc(env(safe-area-inset-bottom) - 10p
 .vfeed .vbx button.vn.on{background:var(--bad);border-color:var(--bad);color:var(--on-verdict)}
 .vfeed .vbx button.on.pop{animation:vfpop .3s var(--ease)}
 @keyframes vfpop{from{transform:scale(.84)}to{transform:scale(1)}}
-.vfeed.done .vbx button:not(.on){opacity:.32}
+.vfeed.done .vbx button:not(.on){opacity:.6}   /* VOTE CHANGE 1223: still a live button, the vote can be changed */
 .vfeed.done .vq{color:var(--text)}
 /* ROUND 5B (BAD-NETWORK-R4-4): Try again after a rating that did not reach Addify */
 .vfretry{min-height:44px;padding:0 18px;border-radius:999px;background:var(--raise2);color:var(--text);font-size:13.5px;font-weight:700}
@@ -3597,6 +3597,12 @@ function devLookup(u){
     fetch(ENGINE+'/vkey?url='+encodeURIComponent(u),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
       .then(function(j){var k=j&&j.vkey; if(!k) return null; devLink(u,k); return devGet(k);}).catch(function(){return null;}),
     new Promise(function(r){setTimeout(function(){r(null);},1500);})]);}
+/* FIXED SINCE 1223: has the engine corrected this reel to another upload since this phone saved its answer? /fixes is a
+   dictionary lookup on the engine (no scan), and names only a correction that passed its check on the clip's audio. */
+function devFixed(u,res){
+  var ask=fetch(ENGINE+'/fixes?urls='+encodeURIComponent(String(u).split('?')[0]),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+    .then(function(j){var f=j&&j.fixes&&j.fixes[0]; return !!(f&&f.right_url&&f.right_url!==((res.exact||{}).url||''));}).catch(function(){return false;});
+  return Promise.race([ask,new Promise(function(r){setTimeout(function(){r(false);},2500);})]);}
 var DEV_HUNT_ONLY=['exact','candidates','decisive','crown_rejected','similar_edits','figs','weak_exact','unsure','crowd_version','vocals'];
 function devBase(r){var b=JSON.parse(JSON.stringify(r)); DEV_HUNT_ONLY.forEach(function(k){delete b[k];});
   b.exact=null; b.candidates=[]; b.decisive=false; b.edits_pending=!!r.hunted; b.dev_hit=true; b.replay=true; return b;}
@@ -5390,7 +5396,9 @@ function fbOutSet(a){lsSet(FB_OUT,a.slice(-40));}
 function fbOutFor(url){return fbOut().filter(function(b){return b.url===url;});}
 function fbApply(b){
   if(b.kind==='result'){var m=lsGet('addify-verdicts','{}')||{}; m[b.url]=b.verdict; lsSet('addify-verdicts',m);
-    if(b.verdict==='wrong') vfPendAdd(b.url,b.guess_song||'');}
+    if(b.verdict==='wrong') vfPendAdd(b.url,b.guess_song||'');
+    else {lsSet(VF_PEND,vfPending().filter(function(x){return !x||x.url!==b.url;}));   // VOTE CHANGE 1223: an X taken back
+      var pk=lsGet('addify-vfpicks','{}')||{}; if(pk[b.url]){delete pk[b.url]; lsSet('addify-vfpicks',pk);}}}
   else if(b.kind==='correction'){var p=lsGet('addify-vfpicks','{}')||{}; p[b.url]=b.verdict; lsSet('addify-vfpicks',p);
     vfPendAdd(b.url,b.guess_song||'');}
   fbOutSet(fbOut().filter(function(x){return x.id!==b.id;}));}
@@ -5398,13 +5406,19 @@ function fbPost(b){
   if(!b.id) b.id=rid('');
   if(FB_FLY[b.id]) return FB_FLY[b.id];
   fbOutSet(fbOut().filter(function(x){return x.id!==b.id;}).concat([b]));
-  var p=FB_FLY[b.id]=sendFeedback(b).then(function(ok){delete FB_FLY[b.id]; if(ok) fbApply(b); return ok;});
+  /* VOTE CHANGE 1223: the last tap is the vote. A changed vote waits for this clip's earlier sends to end, so the engine
+     stores them in the order they were tapped; an earlier body that failed after it is dropped, never offered again. */
+  var fly=b.kind==='result'?fbOutFor(b.url).filter(function(x){return x.id!==b.id&&FB_FLY[x.id];}).map(function(x){return FB_FLY[x.id];}):[];
+  var p=FB_FLY[b.id]=(fly.length?Promise.all(fly).then(function(){return sendFeedback(b);}):sendFeedback(b))
+    .then(function(ok){delete FB_FLY[b.id]; if(ok) fbApply(b); else if(fbStale(b)) fbOutSet(fbOut().filter(function(x){return x.id!==b.id;})); return ok;});
   return p;}
+var FB_VOTE={};   // the newest vote of this visit per clip: {id, v}
+function fbStale(b){var l=FB_VOTE[b.url]; return !!l&&l.id!==b.id&&(b.kind==='result'||(b.kind==='correction'&&l.v==='right'));}
 /* the rate row's sends: row._fbOut sends still out, row._fbBad the bodies that failed (Try again sends them again).
    vfLine puts the line in step with them. vfTrack follows a body this card did not send: one still out (FB_FLY) or one
    left in the outbox by an earlier card. */
 function vfTrack(row,b,p){row._fbOut=(row._fbOut||0)+1; vfLine(row);
-  return p.then(function(sent){row._fbOut--; if(!sent) (row._fbBad=row._fbBad||[]).push(b); vfLine(row); return sent;});}
+  return p.then(function(sent){row._fbOut--; if(!sent&&!fbStale(b)) (row._fbBad=row._fbBad||[]).push(b); vfLine(row); return sent;});}
 function vfSend(row,b){return vfTrack(row,b,fbPost(b));}
 function vfLine(row){
   var q=document.getElementById('vfq'); if(!q||!row.contains(q)) return;
@@ -5754,7 +5768,7 @@ function vfPick(d){
 function vfState(url){
   var s={v:(lsGet('addify-verdicts','{}')||{})[url]||'', p:(lsGet('addify-vfpicks','{}')||{})[url]||'', out:fbOutFor(url)};
   s.sent=s.v;
-  s.out.forEach(function(b){if(b.kind==='result'&&!s.v) s.v=b.verdict; if(b.kind==='correction'&&!s.p) s.p=b.verdict;});
+  s.out.forEach(function(b){if(b.kind==='result'){s.v=b.verdict; if(b.verdict==='right') s.p='';} if(b.kind==='correction') s.p=b.verdict;});   // VOTE CHANGE 1223: the newest one wins
   return s;}
 function vfPending(){var a=lsGet(VF_PEND,'[]'); return Array.isArray(a)?a:[];}
 /* ROUND 5D (GAPS-UI-R5-02): `shown` is the title the card put on top (cardName: the crowned upload, else the song),
@@ -5784,8 +5798,8 @@ function verdictRow(d){
     v==='right'?VF_THX_OK:v==='wrong'?VF_THX_NO:(vcShown(d)?'Did we get the right version?':'Did we get the right song?');
   return '<div class="vfeed'+(v?' done is-'+v:'')+'" id="vfeed" role="group" aria-label="Rate this result">'+
     '<span class="vq" id="vfq" aria-live="polite">'+q+'</span><span class="vbx">'+
-    '<button type="button" class="vy'+(v==='right'?' on':'')+'" id="vfy" aria-label="Right version"'+(v?' disabled':'')+'>'+VF_OK+'</button>'+
-    '<button type="button" class="vn'+(v==='wrong'?' on':'')+'" id="vfn" aria-label="Wrong version"'+(v?' disabled':'')+'>'+VF_NO+'</button>'+
+    '<button type="button" class="vy'+(v==='right'?' on':'')+'" id="vfy" aria-label="Right version" aria-pressed="'+(v==='right')+'">'+VF_OK+'</button>'+
+    '<button type="button" class="vn'+(v==='wrong'?' on':'')+'" id="vfn" aria-label="Wrong version" aria-pressed="'+(v==='wrong')+'">'+VF_NO+'</button>'+
     '</span></div>';}
 /* The version rows the card is showing right now, crown first, deduped by url. Read off the
    rendered card rather than rebuilt from the payload, so the question can only offer what the
@@ -5870,23 +5884,30 @@ function vfWire(d){
       // XVOTE 1218: no asking again on a revisit. Only a redraw of this same card, on the visit the X was tapped,
       // keeps the list that was open (a late /versions answer or an upgrade rebuilds the card under the user).
       if(!st.p&&VF_OPEN===url){var rs0=vfRows(d); if(rs0.length) vfAsk(row,d,url,rs0,false);}}
-    vfLine(row);
-    return;}
+    vfLine(row);}
+  /* VOTE CHANGE 1223 (Roham, Wed 23 Dec 2026: "you should be able to go back and mark x"): the two buttons never lock.
+     The other one changes the vote, on this visit or a later one, and the last tap counts. X again opens the list
+     again ("Which one was it?"), so a pick can be changed too. A check closes the list and takes the clip off the
+     fix list. The free scan an X gave back is not taken again. */
   var vote=function(v){
+    if(vfState(url).v===v){
+      if(v==='wrong'&&!document.getElementById('vfpick')){var ra=vfRows(d); if(ra.length) vfAsk(row,d,url,ra,true);}
+      return;}
     var o={kind:'result',url:url,verdict:v,guess_song:d.base_song||'',
       guess_artist:d.base_artist||'',crown_title:(pk&&pk.title)||'',crown_url:(pk&&pk.url)||''};
     if(v==='wrong') devDrop(url);                // SPEED FIX 1: a wrong answer is never replayed here
     if(v==='wrong') refundScan(url,d);           // Roham 2026-09-30: an X gives the scan back
-    row.classList.add('done','is-'+v);
-    var b=document.getElementById(v==='right'?'vfy':'vfn'); if(b) b.classList.add('on','pop');
-    var had=!!document.activeElement&&/^vf[yn]$/.test(document.activeElement.id||'');
-    ['vfy','vfn'].forEach(function(id){var x=document.getElementById(id); if(x) x.disabled=true;});
+    o.id=rid(''); FB_VOTE[url]={id:o.id,v:v};
+    fbOutSet(fbOut().filter(function(x){return x.url!==url||FB_FLY[x.id]||!fbStale(x);})); row._fbBad=[];
+    row.classList.remove('is-right','is-wrong'); row.classList.add('done','is-'+v);
+    ['vfy','vfn'].forEach(function(id){var x=document.getElementById(id), on=(id==='vfy')===(v==='right'); if(!x) return;
+      x.classList.toggle('on',on); x.classList.toggle('pop',on); x.setAttribute('aria-pressed',String(on));});
+    if(v==='right'){VF_OPEN=''; var ob=document.getElementById('vfpick'); if(ob) ob.remove(); row.classList.remove('asking');}
     var rs=v==='wrong'?vfRows(d):[];
     if(rs.length) vfAsk(row,d,url,rs,true);
     // ROUND 5B (BAD-NETWORK-R4-4): the line thanks only once the engine has the vote (vfLine); an X parks the clip then
     // ROUND 5E: and the vote itself is stored then (fbApply), so a card drawn before that never thanks for it
-    vfSend(row,o);
-    fkHand(had,document.getElementById('vfq'));};
+    vfSend(row,o);};
   var y=document.getElementById('vfy'), n=document.getElementById('vfn');
   if(y) y.onclick=function(){vote('right');};
   if(n) n.onclick=function(){vote('wrong');};}
@@ -8905,7 +8926,14 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
   (_po?Promise.resolve({res:_po.res,push:true}):demo?Promise.resolve({res:demoRes(opt.ex)}):devLookup(p.url)).then(function(de){
   if(tok!==scanTok) return;
   if(de&&de.res){ DEV_REPLAY={url:p.url,full:devFull(de.res),fast:!!de.push}; SCAN_NET=false;   // this phone's own answer: nothing to wait for
-    return replayHold(t0,de.push?0:replayMs(EX_ON?EX_NAME_MS:REPLAY_NAME_MS)).then(function(){ if(tok!==scanTok) return; return onBase(devBase(de.res)); }); }
+    // FIXED SINCE 1223: a reel corrected after this phone saved it. Asked while the replay holds, so it costs no time;
+    // if the upload changed, the old copy goes and the engine answers. No answer in time: the copy plays, as before.
+    var fixed=(demo||de.push)?Promise.resolve(false):devFixed(p.url,de.res);
+    return replayHold(t0,de.push?0:replayMs(EX_ON?EX_NAME_MS:REPLAY_NAME_MS)).then(function(){return fixed;}).then(function(fx){ if(tok!==scanTok) return;
+      if(!fx) return onBase(devBase(de.res));
+      devDrop(p.url); DEV_REPLAY=null; SCAN_NET=true; return askEngine(); }); }
+  return askEngine();
+  function askEngine(){
   progPollOn(p.url);
   // The poll deliberately keeps running past /base. The edit hunt is the LONGER half and
   // it reports its own milestones now (one per candidate checked), so stopping here would
@@ -8918,7 +8946,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
       // NAMING 2026-09-30: the phone refused this page's probes mid-scan and the scan failed
       // for it: run it again on the engine the app now uses (engineMoved goes there with the link)
       return engineMoved(p.url).then(function(m){ if(!m&&tok===scanTok) onBase(d); });}
-    return onBase(d);});});
+    return onBase(d);});}});
   function onBase(d){
     p1Busy=false;
     clearTimeout(phaseT); progFast=false;
