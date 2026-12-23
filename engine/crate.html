@@ -1364,6 +1364,36 @@ html.lx-in #s-home .tap,html.lx-in #s-home .miccopy,html.lx-in #s-home .form{ani
 .exlist div+div{border-top:1px solid rgba(255,255,255,.09)}
 .exlist svg{width:21px;height:21px}
 @media (max-height:700px){.exppl:not(.r) i{width:58px;height:58px}.exsrch{margin-bottom:14px}.exlist div{height:43px}}
+/* ONB SHORT 1223: the X on slide 1 and on the practice reel, the More tile, the Apps list, the two app buttons on the answer and on Home */
+.onbcard:has(>.obx){position:relative}
+.obx,.exclose{position:absolute;width:48px;height:48px;border:0;padding:0;background:none;display:grid;place-items:center;-webkit-tap-highlight-color:transparent}
+.obx{top:3px;right:3px;color:var(--muted);z-index:2}
+.exclose{right:8px;top:calc(env(safe-area-inset-top,0px) + 7px);color:#fff;z-index:1}
+.obx i,.exclose i{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--raise2)}
+.exclose i{background:rgba(20,18,28,.62)}
+.obx svg,.exclose svg{width:16px;height:16px}
+button.exx{border:0;padding:0;position:relative}
+button.exx::before{content:'';position:absolute;inset:-9px}
+.exview[data-s="3"] .exs3{transform:none;visibility:visible;transition:transform .36s cubic-bezier(.2,.9,.3,1)}
+#exmore i{background:#48484d;animation:expulse 1.5s infinite;overflow:visible}
+#exmore svg{width:30px;height:30px}
+.exs3{background:rgba(37,37,40,.98);border-radius:14px 14px 0 0;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)}
+.exs3 h3{margin:2px 0 12px;text-align:center;font-size:16px;line-height:21px;font-weight:600}
+.exrow{display:flex;align-items:center;gap:13px;box-sizing:border-box;width:calc(100% - 16px);height:56px;margin:0 8px;padding:0 10px;border:0;border-radius:12px;background:none;color:#e4e4e8;
+  font-size:16.5px;font-weight:400;text-align:left;position:relative}
+.exrow i{width:36px;height:36px;border-radius:8.5px;overflow:hidden;flex:none;display:block}
+.exrow i svg,.exrow i img{width:100%;height:100%;display:block}
+button.exrow{background:rgba(140,130,240,.3);color:#fff;font-weight:600}
+.exs3 #exaddify i{animation:none;overflow:hidden}
+.exs3 #exaddify img{border-radius:0}
+.ex3{right:12px;top:8px}
+.ex3::after{left:-4px;bottom:auto;top:14px}
+.vfeed.demoend.exend .vq.exgo{font-size:16px;line-height:21px;font-weight:650}
+.exgo2,.hometry{display:flex;gap:10px;width:100%}
+.exgo2 .cta,.hometry button{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px}
+.exgo2 svg,.hometry svg{width:19px;height:19px;flex:none}
+.hometry button{min-height:50px;border-radius:999px;background:var(--raise);border:1px solid rgba(143,132,245,.38);color:var(--text);font-family:inherit;font-size:15px;font-weight:600;-webkit-tap-highlight-color:transparent}
+.hometry button:active{background:var(--raise2)}
 .exp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:calc(36 * var(--k));height:calc(36 * var(--k));border-radius:50%;
   display:grid;place-items:center;background:var(--accent);color:#fff;z-index:1}
 .exp svg{width:52%;height:52%;margin-left:6%}
@@ -2407,6 +2437,8 @@ html[data-theme="dark"] .app[data-state="library"],html[data-theme="dark"] .app[
 #s-home .orbwrap{margin-top:auto}   /* with the form's auto margin: the scan cluster sits centred, the paste bar at the foot */
 #s-home .form{margin-top:auto;background:var(--raise);border:0}
 #s-home .form.focus{box-shadow:inset 0 0 0 1px var(--accent)}
+#s-home .hometry{margin-top:auto;padding-top:18px}   /* ONB SHORT 1223: the two app buttons sit with the paste bar at the foot, the scan cluster stays centred */
+#s-home .hometry+.form{margin-top:12px}
 #s-home .form input::placeholder{color:var(--muted)}
 #s-home .form .pastebtn,#s-home .form .go{background:var(--accent);border:0;color:var(--text);padding:0 18px;font-weight:650}
 #s-home .mid{padding-bottom:18px}
@@ -7885,6 +7917,7 @@ function paintHome(){
     document.getElementById('tolib').onclick=function(){nav('library');};
     document.getElementById('recentrow').onclick=function(){nav('library');};
   } else rb.innerHTML='';
+  homeTryPaint();
 }
 document.getElementById('plcard').onclick=function(){nav('library');};
 
@@ -9280,6 +9313,7 @@ function finish(d,held){stopClock(); busy=false; clearTimeout(phaseT);
   if(_noSong){ try{ if(PAYWALL_ON&&!PRO) scanNote(true); }catch(e){} }
   else if(!d.cached&&!d.dev_hit&&!SCAN_FREE) useScan(curURL,d);   // REVIEWER RUNS 2 (LA-1): a reopened find or this phone's own replay is free
   if(!_noSong&&!d.cached&&!d.dev_hit){ if(!onbFlag('addify-first-scan')){onbSet('addify-first-scan','1'); onbEv('first_scan');} pinNote(d.platform); }   // ONBOARDING v5
+  if(!_noSong&&!d.demo) homeTryEnd();              // ONB SHORT 1223: the Home buttons go for good with the first scan that finds a song
   if(!_noSong&&!d.listen) unmatchedDone(d);         // ROUND 5C (RETURNING-USER-R5-01)
   // ROUND 7 (LAWYER-R7-01): the app's "Match found" banner and its haptic wait for the card. The post goes when the card
   // takes the screen (wlMorph's onLock), at once when the card is already up, the user left this scan or the page is
@@ -10055,7 +10089,7 @@ function onbClose(){var wasPin=onbMode==='pin'; document.getElementById('onb').h
   if(ONB_NEW_NEXT!=null){var nx=ONB_NEW_NEXT; ONB_NEW_NEXT=null; if(nx!==ONB_NEW){ONB_NEW=nx; onbFlagsPainted();}}}
 function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbSet('addify-onb-tab',null); onbClose(); paintHome();}
 function openOnb(step,mode){
-  onbMode=mode||'first'; onbStep=Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false; onbPwThen='try';
+  onbMode=mode||'first'; onbStep=(onbMode==='first'&&onbShort())?0:Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false; onbPwThen='try';
   if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');
     var _t=null; try{_t=localStorage.getItem('addify-onb-tab');}catch(e){} if(_t==='ig'||_t==='tt') ONB_TAB=_t;}   // ONBFIX 1216 (F8): the tab they picked survives a reload
   document.getElementById('onb').hidden=false; paintOnb();}
@@ -10113,6 +10147,7 @@ function onbReplayAll(asked){
     var went=false, go=function(){if(went) return; went=true; onbReplayAll(true);}; setTimeout(go,2500);
     fetch(ENGINE+'/onb/flags?ex=1',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(f){if(f&&!went) exSet(f);}).catch(function(){}).then(go); return;}
   onbSet('addify-onboarded',null); onbSet('addify-onb-at',null); onbSet('addify-pin-shown',null); onbSet('addify-onb-tab',null);
+  if(ONB_SHORT){onbSet('addify-home-try-off',null); onbSet('addify-home-try','1');}
   PIN_DUE=false; PIN_SRC=''; ONB_TAB='ig'; ONB_NEW_NEXT=null; nav('idle'); setTimeout(function(){ONB_OWNREPLAY=true; openOnb(0,'first');},250);}
 /* PAYWALL LIVE 1219: THE ONBOARDING'S PAYWALL STEP (step 2, A2i), between "Share a reel to Addify" and "Let's try it on a
    reel", in the new flow only (ONB_NEW; v5 has no Try it). Shown only with a store, and only once a real entitlement
@@ -10134,8 +10169,30 @@ function demoRes(ex){var r=JSON.parse(JSON.stringify(ex?ex.res:DEMO_RES)); r.dem
    on to the share steps. ONB_EX comes with /onb/flags (onbflags.py, CRATE_ONB_EXAMPLES, off by default), so a phone
    without the switch gets slide 1 unchanged and downloads nothing extra. */
 var ONB_EX=null, EX_ON=false, EX_IMG=[];
+/* ONB SHORT 1223 (Roham, Wed 23 Dec 2026: onboarding "feels too drawn out"; keep pick-a-reel, "a clear option to skip or x"): the
+   server's `short` (CRATE_ONB_SHORT, onbflags.py, off by default), iPhone only. With the three reels on, the first run is slide 1
+   with an X, then Share, Share to..., More, Addify (a new phone keeps Addify under More) with an X on every screen, and the answer
+   opens Instagram or TikTok itself: the share-steps and Try-it cards don't show. Home keeps the two app buttons until this phone's
+   first real scan. Nothing here runs or draws while the switch is off. */
+var ONB_SHORT=false;
+var TRY_IG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor" stroke="none"/></svg>',
+    TRY_TT='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 3c.3 2.2 1.7 3.8 3.9 4v3.1c-1.4 0-2.8-.4-3.9-1.1v6.3c0 3.3-2.6 5.7-5.7 5.7S5.2 18.6 5.2 15.5s2.7-5.7 6-5.6v3.2c-1.5-.2-2.8 1-2.8 2.4 0 1.4 1.1 2.5 2.5 2.5s2.6-1.1 2.6-2.6V3h3.1z"/></svg>',
+    TRY_URL={ig:'https://www.instagram.com/reels/',tt:'https://www.tiktok.com/foryou'};
+function onbShort(){return ONB_SHORT&&ONB_NEW&&!!ONB_EX;}
+/* the Home buttons: until the first real scan ends (homeTryEnd, from finish), then never again. A phone that has already scanned
+   never gets them; an owner's Replay onboarding brings them back until that phone's next scan (addify-home-try). */
+function homeTryDue(){if(!ONB_SHORT||onbFlag('addify-home-try-off')) return false;
+  return onbFlag('addify-home-try')||!(onbFlag('addify-first-scan')||scansUsed()>0||loadCrate().length);}
+function homeTryEnd(){if(!ONB_SHORT) return; onbSet('addify-home-try-off','1'); onbSet('addify-home-try',null); homeTryPaint();}
+function homeTryPaint(){var el=document.getElementById('hometry'), due=homeTryDue();
+  if(!due){if(el) el.remove(); return;} if(el) return;
+  el=document.createElement('div'); el.className='hometry'; el.id='hometry';
+  el.innerHTML='<button type="button" id="home-ig">'+TRY_IG+'Instagram</button><button type="button" id="home-tt">'+TRY_TT+'TikTok</button>';
+  var f=document.getElementById('form'); f.parentNode.insertBefore(el,f);
+  ['ig','tt'].forEach(function(t){document.getElementById('home-'+t).onclick=function(){onbEv('home_open_'+t); setTimeout(function(){location.href=TRY_URL[t];},60);};});}
 var APP_ICON='data:image/jpeg;base64,/9j//gAPTGF2YzYzLjEuMTAxAP/bAEMACAQEBAQEBQUFBQUFBgYGBgYGBgYGBgYGBgcHBwgICAcHBwYGBwcICAgICQkJCAgICAkJCgoKDAwLCw4ODhERFP/EAKYAAQACAwEBAQAAAAAAAAAAAAECBwYABQQIAwEBAQADAQEAAAAAAAAAAAAAAAECBQYDBBAAAQQBAgMFBAgFBAMBAAAAAQACEQMEBQYSIQcTMWEicUFRgRRCcjJSYhWCQyNjklORo6IkczQWg1QRAAIBAwEECAQEBgIDAQAAAAABAiEDEQQFMRIGQVGBYXEikRNyFKEjMkKCsVKiU8GyY5IVQ9EzJP/AABEIALoAugMBEgACEgADEgD/2gAMAwEAAhEDEQA/AP2lErtQeZMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkJRKtQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoIyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUAyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUAyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUAyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUASoyqC1BKVGUAqCUqMoBUEpUZQCoJSsl6a7K/8AadSdk5jD+W4bm9qOY+Zt720A/djzWx9GB9JDX8wbX/67Tq3af37qfD/rj0z8eiPfXoFSxjl9x+W0+nOubpY3Jbw4OEe7KvaT2vv7CoQbPrEtZ+JW+xjKmNrra1jGANa1oDWtaBAAA5AAdwCy2nt7R7Obt1vXv6cGvL8cty8KvuOXbcm22228turbfSwotmZhTOiGiiqH6pqLrI+21uOxk/UNbj/vWbLbPm/V8VNNYUepubfrxL9jUGPt95kVXubpJrWi0vytPtGq47AXPaxhry2NHeeylwsA9vAeL8KtRdJs/mfSauSt34/LTdE2822+riwuHtWO85swcGu8zPn+VnfVnY1eJxbh02oMrc4fmFLBDWOcYGS0DuDncrR94h3tK7c0vLO2JXMaG/LMkvsSbq0t9t+CrHuoedTKcekwSVGVugY1BKVGUAqCUqMoBUEpUZQCoJSoygFQSld3p9s9+7dXi4ObgYvDZlvEgvn7FDT7HWQZP0WAnvhD4tubVWzNL5MO9czG0urrm11R6OtipYxyyO1Ng65uz+LQ1uLhgw7MvB4CR3ipo81rh7YhoPIuCuLHx6MSiuiitlNVTQyutgDWMa0QGtA5ABXaW29HszyzbuXcZVqG9d8nuivr3HKznO5OU5ycpSbcpN5bb6WRRbPQwunohozaou1XULLI+1Wyitk+DHMsP+9ZuttPnDVuXk01hR6pOcn6px/Y1Bj7feZFYbj6PavplL8nS7xqtTBLqeDsssD8LQXMtj3NLXH2NKs9dFoOatLqJK3qYfLSdFPPFb7XhOPbld5zpg4NbjM+fzLSQQQQSCCIII7wQeYI9oVidWdjV2UWbi06oNtr56hUwcrWf/pAH02fu/eb5jzBnt85WVhmi5Z2xKM46G/LMZUsSf5X/T8H+XqdOk86mU49JXcqMregxqCUqMoBUEpUZQCoJSoygFQSlRlAKgFsoUA1bKhQDVsqFAJ0U3ZV9VFLTZba9lVbB3ue9wa1o9SQFk/SDRBqm6PnLGzTptXb8+7t3yykeo87x4sCxnKNuEpzfDGKcpPqSWW/Q1/NGsen2d7UXiWolwfoVZf2XaCwWWWTtfQaNt6Hh6bVBNTJueP3b3c7bD6u7vc0AexdBaDaOsnr9Zd1EvzPyr+GCpFdi3954GSWEU1czeOvt2zt3N1Hl2rGdnjNP08izy1jxAJ4nD7rSh9Gy9E9oa6zY/K3m4+qEay+lF3sEk8I5esdUNH0fc9OjPYX1A9nm5gf5MW10cLeGDxBn7xkcE+0gqpLLbLrH2WuNj7HOe97jLnucZc4n2kkyV9Ol5d1Wq2dLVp4l+K1axW5Fb3noz+RdJ00UoRUYpRUUkktyS3JeAc0ngwPoIEEAggg8wR3FYr0l3I7W9ufJ3v4snTC3HcSZc+giaHn0aDWfqeK4jcbLmbQLSa/3YLFvUJzXUp/nXr5u09CQeUZNlYtGbjXY2QwWU3VvqtYe5zHgtcD6gr9Fr7dydq5G5BuMoSUotdDTyjEoKK3Lol23dczdMsk9haezef3KXeap/6mET4yFmnW/RBwadrdbeYJwckj3GbKXH0PaNnxAXY6DVx12js6iP54+ZfwyVJLsf0NTyhrK39JJ7/vW/opr/F9h5tYeDKa6SvVsreFMQatlQoBq2VCgCA5xDWguJIAA5kk8gB4krIOl2iDW93YpsbxUYIOdbPcTWQKmn1tLTHuaVHSroulnw8xaz5TZlxJ4ne+zH9X4n/xz6gsVlll7I24zbG3cTCLR8w5vb5bva7IsALhPuYIrb4NXXWg2vr3tDXXLufInwWl1Qju9d78T5TKKwimrxbi1mnb+iZ2p2wRjUue1v8AcsPlrZ+t5a34oeuh0s9bq7OnjvuSSb6o75PsWWA3hHG3P1N0nbWu4ulvrdkc2nPtY7/w2vHk8sHjfzD3tkQz3kwqmy8vIzsq/KyHmy6+x9trz3ue8yT/AJ7h7Avr2fy/qdfo7moUlDf7MWv/AKtb69C6E+s6a1bhZtwt248MIRUYrqSWERzSeDAv2qyu6tltbmvY9rXse0y1zXCQ4Ed4I5grDujW5DqWjXaRe/iu04g0yebsWwnhH/yfLfBpaFxUoyjJxkmmm0096a3pm05q0HsauOqgsQv54upXI7/+Sr45PQxg6YMysrZbW+uxoex7S17XCWua4QQR7QRyIStXFuLUk2mnlNb010kMgUjvTb7tsbizNPAPY8XbYpP0seySzn7SznWT72lZt1s0QZGlYesVt/iYdvYXEDmaLz5SfBloAH1yuu2TrltDQ2r/AOfHDcXVOO/13rxNTyjrPb1N3St0ux44/HDf6xz6Hm1h4MprpK0Wyt+UxBq2VCgGrZUKAatlQoBGUSgAGUSgAGUEmD6IAC2ejek/IbU+dc2LNRyLLp9vZVHsqx6S17h9Zd/bVFGNt3SKseOybgYoYR3Edi08X6u/4rmuatT720vaT8tiCj+qXml+6XYfFr5zua7Uyn+J3rme7zOnYZQVDJbke5avEAFb9cNaNmXp2jVu8tLDm3gH6dk11A+LWh5/UsW3tqx1rderZgdxMOS+qo/yqP4TI8CGT8VvuUNJw27+rarJq1DwVZerx6Gx2RpvlNm6a1jD9tSl8U/M/wB8GM3XBi3ls5colfSADJulGtHSd341TnRTqDXYdnu43eak+vaANH1yscx8i3EvpyKjw2U2MurPufW4Oaf8ha/mXSfM7LuSS81hq6vBUl/K89h984RuwlCVYzi4vwksMsXiRD6DX4abm16lp+Jm1/YyaKb2+ljA6PhK4gzv2pWL921LfbnKD/S8HoFuPDvbSPzza2q4QbxWOx3W0+/tqf4tcermgfFdVe2ydV8ntHTXc4Smoy+GXll9Hk+YkllMp89SvfuvTDou5NVwI4W05dvZ/wDVYe0q/wBNzV3B4bN1Hzeg017e5W48XxLyy+qZ5h0bPBKJXuABlEn1QAFodEdJ+X0PN1N7fPm5HZVmOfY44jl4Gxz/AOlZLtHS/wAl2zpWARDqcSrtB/NeOO3/AFHOXPc3an3NZa06dLVvifxXK/4pepr9p6j5vaGpvdErkuH4VSP8qRlbVMlSwkdFavAFBgPXHWjXjabo1budznZl4/BX5KgfAvLz6sCxXqXqp1beepvDprx3twq+cgDHHC6PW3jPxW65Q0nFcv6uS/Clah4yrL0WF2my2BpvltladYrcTuy/XVfy4Mbj3IknmTOFKJX2AgO7051s6Hu7TrXO4ach/wAlfzgcGQQ1pPg23gd8Fww5zSC0w4GQfcRzB+BXx7e0nzmy78Usygvdh4wq/WOUfZhOj3dJYvDIfQq8W29UGtaDpuoAycnFpsf4WcIFg+Dw4Lhz21+nek1uosf07kor4c+X1WD0CeUjdw6WzW9D1HTnCfmca2tvhZwzW79Lw0/Be1TQ6l6TWWL6/wDHcjJ+GfMu1ZR5BrKB89uDmOLXDhc0lrh7iDBHwK6W9KaMbduuVUR2bc/IgDuBc7ic0fVeSPgu4TTSaqnVeB8+yZznszRyn+J2YZ7FhPtWDzD3s5kolfQABlEoABlEoAAlEq1AoQZRKVBaEGUSlQWhDNdjdWn7ewK9L1XGtzMWny491Jb29LP7Tm2FrbGN+geIOaOXMQsKlanbHLS116Wo0042rk6zhPPBJ/xJpNpvpo0zbGUZ4oYlg7p61V5eDbiaDi5NFlzCx2Zk8DHVNcIPY11vf547nucOHvgqvpWj2dynK1ejd1lyE1F5Vq3lqTW7ik0qdaSqbwzc+owGUSoUpBlEpUFoQZRKVBaELf6QasNS2dRQ502YFtuI4e3gntKj6cDw0fVWKdE9cGFuDJ0ux0V6jRxVg93zGPLh/VUbP6QuX5n03sbVnPHlvRjdXj+GX1We02XNuk93RW9QlWxPEvgnhfSWPU9IOhjbdcFqLVzgMwVh1w0f5bWsHVWN8mbQaLT/ADsfunxdU4AfUWZdR9vHce1czHqZx5OPGXigd5tpBJYPGysvYPEhdDyhq+PSXtM3W1Pjj8M//Ul9TVbC13yG0rU5PFuf2rnVwy6f0vD7DC4q5MpLKKVlRldbUGFCHY2No/59uvS8It4q+3bff7uxo/iPnwdwhnq5Zl0P28asbN165kG//iYkj9pjpuePB1gawH8BXy7Y1fyezdRdziXA4Q+KflXpnPYarm/XcVy1o4v8H3bnxNYiuyOX2listGVtdJn61aUGQPNrGo16TpWdn2RwYuPdeZ9vZsLg39RgD1WLdatcGBturTWOi3Urw1wHf8vQRZZ/l/Zt9CV6aWxLU6mzZjvuTjD1eM9hseU9J72vlfa8tiGV8c8xX04mHRGM3Qqy2599tl1h4n2PdY8+9zyXOPxJUJXRxioRjGKpFKK8EsIpiQZRKVBaEGUSlQWhDLNhdT79p0HT8yh+bp/GX1itwF+M5xl3Bxw17HHzcBLYcSQeaxOVrNtcvw2nP37U1avYSllPguJbs4qmt2a0NmZRlgxLI13rjhHDfXomDk/MvaQ2/MFbK6SfpCuuyw2OHsBLWz3z3Kt5Wg0fKF33VLV3bfAnWFricp93E4x4U+1m/M3c6jAlbbZda+217rLLHOe97jLnucZc4n2kkyVGVIpQioxSUYpJJbklRJFKQZRKVBaEGUSlQWhBlEpUFoQjKJQADKJQADKJQADKJQADKJQADKJQADKJQADKJQAHo03UMjStQxc/HMXYt1d9fqxwMHwd3HwK88rC/ZhqbFyzP8NyEoS8Gt/ZvRmE8A+gtH1TG1vS8TUcV3FTlUstb728Q5sP4mOlrvEFVz0b3szT8g7ez7Q2jJsL8Cxx8teQ77VBJ7hd3s/mSO9y4rVae5pNRdsXFiVuTi+/G5ruaqjec07Jd+Hz1mOZ21i8lvlBbp+Mdz7vA9U8owhLoLPWrnwZgrfdXSHPzN2Ms0oMr03PtNuQ+Wj5B08VoDJBc1/M0ho+0eEwBKshb7Z3M9m1s1x1GZX7MeGCr95bo16Gt0s9FUaExcKmR+Gm6fi6TgY2BiM7OjGqZVU33NaIk+9x73H2kkr91nfv3NTeuXrj4p3JOUn3v+3UYBUBqxPqtvZm3NIdp2JaPzLPrcxnCfNjUO8r7z7iRLKvxS4fZQ2XLmyXrtUr9yP2LLTed1yaqod66Zd1OkEnLCMB6mbkG491ZNlL+PFw/wDh4pH2XNrJ7Swf9lnEQfa0NWPLdbA0HyGzraksXLv3bnWnJeWPZHHbk+0wm8sgyiUAAyiUAAyiUAAyiUAAyiUAAyiUAAyiUAAyiUAAyiUAASoyrQFqKEpUZSgFRQlKjKUAqKEpUZSgFRQlKjKUAqKEpUZSgFRQlKjKUAqKEpUZSgFRQlKjKUAqKEgYMiQRzBHIj0UZSgFRQsPZXWj5SivA3I225rAGV6jW3tLOEcgMmseZ5H91kuP0mk81XkrSbW5V9ycr2gcYt1lYlSOf9b3L4XTqZuzKM+sxoXrV1B2TdV2rdf00NiYfcK3/ABrs4X/DhVFSuPlsTa0ZcL0d/PdDiXrHK+p2BnxLrMC2N0datD0+l9Ohg6plEENtLX14dR+8S4NfbH3WAA/fCqeVzez+VNXempav/wDPb6Y5Tuy7kllR8XXuOkMnPqMaHp1LU87WM6/Ozr35GRe7issf3n3AAcmtaOTWiAByC80rCxYs6WzCzZgoQgsRiv372+lveZirFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFARKAUAolAKAUSgFAKJQCgFEoBQCiUAoBRKAUAolAKAUSgFAKJQCgFEoBQCiUAoBRKAUAolAKAUSgFAKJQCgFEoBQCiUAoBRKAUAolAKAUSgFAKJQCgFEoBQCiUAoAQrgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAJQgIBlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAP/9k=';   // the App Store icon itself (AppIcon-1024.png at 186 px)
 function exSet(f){ONB_EX=f&&Array.isArray(f.examples)&&f.examples.length===3?f.examples:null;
+  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{homeTryPaint();}catch(e){}
   if(ONB_EX&&!onbSeen()) ONB_EX.forEach(function(x){[x.res.art,x.res.exact&&x.res.exact.art].forEach(function(u){if(u){var i=new Image(); i.src=u; EX_IMG.push(i);}});});}   // covers ready before the tap
 /* The reel opens and plays first, with its sound (Roham, Tue 22 Dec 2026: "they need to be able to open it up or something"),
    so a first-timer hears the song before Addify names it. Back returns to slide 1. No clip (or it won't load) = straight to the scan. */
@@ -10162,19 +10219,25 @@ function exOpen(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; if(!ex.clip) return
   var tones=['#7d8fb3,#4a5877','#b38a7d,#77544a','#7fae98,#46705c','#a688bd,#665079','#bda778,#776443','#84a5bd,#4b677c'], wid=[44,56,38,50,42,54];
   var ppl=function(n,c){var h=''; for(var k=0;k<n;k++) h+='<span><i style="background:linear-gradient(160deg,'+tones[(k+c)%6]+')"></i><u style="width:'+wid[(k+c)%6]+'px"></u></span>'; return h;};
   var num=function(n){n=+n; return !n?'':n<1000?String(n):n<10000?n.toLocaleString('en-US'):n<1e6?(Math.floor(n/1000)+'K'):(Math.floor(n/1e5)/10+'M');};
+  var SH=onbShort(), again=function(a){return a.replace(/exg(\w)/g,'exg$1b');},   // the Apps list draws the same icons again: its own gradient ids
+      addify=function(c,b){return '<button type="button" id="exaddify"'+c+'><i><img src="'+APP_ICON+'" alt=""></i>Addify<b class="excoach '+b+'">Tap Addify</b></button>';},
+      REM=app(['r','#ffffff','#f3f3f6'],'<g fill="none" stroke="#c4c4ca" stroke-width="2.400" stroke-linecap="round"><path d="M25 18h26M25 31h26M25 44h26"/></g><circle cx="14" cy="18" r="4" fill="#1583f7"/><circle cx="14" cy="31" r="4" fill="#fb5b4b"/><circle cx="14" cy="44" r="4" fill="#fd9f2e"/>');
   var v=document.createElement('div'); v.className='exview'; v.id='exview'; v.setAttribute('role','dialog'); v.setAttribute('aria-label','Reel by '+ex.who); v.setAttribute('data-s','0');
   v.style.background='#000 url("'+ex.img+'") center/cover';   // the reel's picture sits under the video, so a slow connection never opens on black
   v.innerHTML='<video playsinline loop preload="auto" poster="'+ex.img+'" src="'+esc(ENGINE+ex.clip)+'"></video><i class="exsh"></i>'+
     '<div class="exft"><div class="exwho"><img src="'+ex.img+'" alt=""><span>'+esc(String(ex.who).replace(/^@/,''))+'</span><em>Follow</em></div><span class="exau">'+NOTE+'Original audio</span></div>'+
     '<div class="exrail"><span>'+HEART+num(ex.likes)+'</span><span>'+CHAT+num(ex.comments)+'</span><span>'+REPOST+'</span>'+
       '<button type="button" id="exshare" aria-label="Share"><i class="exhit">'+PLANE+'</i><b class="excoach ex0">Tap Share</b></button><u><img src="'+ex.img+'" alt=""></u></div>'+
-    '<i class="exdim"></i><button type="button" class="exback" id="exback" aria-label="Back">'+IC.lchev+'</button>'+
+    '<i class="exdim"></i><button type="button" class="exback" id="exback" aria-label="Back">'+IC.lchev+'</button>'+(SH?'<button type="button" class="exclose" id="exclose" aria-label="Close"><i>'+IC.x+'</i></button>':'')+
     '<div class="exsheet exs1"><i class="exgrab"></i><div class="exsrch">'+FIND+'Search</div><div class="exppl">'+ppl(6,0)+'</div>'+
       '<div class="exacts"><span><i>'+STORY+'</i>Add to story</span><button type="button" id="exshareto"><i>'+UP+'</i>Share to...<b class="excoach ex1">Tap Share to...</b></button><span><i>'+LINK+'</i>Copy link</span><span><i>'+CHAT+'</i>Messages</span><span><i>'+COPY+'</i></span></div></div>'+
-    '<div class="exsheet exs2"><div class="exhd"><img src="'+ex.img+'" alt=""><div><b>Reel by '+esc(ex.who)+'</b><span>instagram.com</span></div><i class="exx">'+X+'</i></div>'+
+    '<div class="exsheet exs2"><div class="exhd"><img src="'+ex.img+'" alt=""><div><b>Reel by '+esc(ex.who)+'</b><span>instagram.com</span></div>'+(SH?'<button type="button" class="exx" id="exx" aria-label="Close">'+X+'</button>':'<i class="exx">'+X+'</i>')+'</div>'+
       '<div class="exppl r">'+ppl(5,2)+'</div>'+
-      '<div class="exapps"><span>'+DROP+'AirDrop</span><span>'+MSG+'Messages</span><button type="button" id="exaddify"><i><img src="'+APP_ICON+'" alt=""></i>Addify<b class="excoach ex2">Tap Addify</b></button><span>'+MAIL+'Mail</span><span>'+NOTES+'Notes</span></div>'+
-      '<div class="exlist"><div>Copy'+COPY+'</div><div>Add to Reading List'+BOOK+'</div></div></div>';
+      '<div class="exapps"><span>'+DROP+'AirDrop</span><span>'+MSG+'Messages</span>'+(SH?'<span>'+MAIL+'Mail</span><button type="button" id="exmore"><i><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.100"/><circle cx="12" cy="12" r="2.100"/><circle cx="19" cy="12" r="2.100"/></svg></i>More<b class="excoach ex2">Tap More</b></button>'
+        :addify('','ex2')+'<span>'+MAIL+'Mail</span><span>'+NOTES+'Notes</span>')+'</div>'+
+      '<div class="exlist"><div>Copy'+COPY+'</div><div>Add to Reading List'+BOOK+'</div></div></div>'+
+    (SH?'<div class="exsheet exs3"><i class="exgrab"></i><h3>Apps</h3>'+addify(' class="exrow"','ex3')+
+      [[MSG,'Messages'],[MAIL,'Mail'],[NOTES,'Notes'],[REM,'Reminders']].map(function(a){return '<div class="exrow">'+again(a[0])+a[1]+'</div>';}).join('')+'</div>':'');
   document.body.appendChild(v); onbEv('onb_ex_open'); var vid=v.querySelector('video'), gone=false, g=function(id){return document.getElementById(id);}, to=function(n){v.setAttribute('data-s',n);};
   /* Android's back button knows nothing of this view, so it left the app from here (seen Tue 22 Dec 2026). One history entry
      per tap makes back mean the same as the arrow: one sheet back, then slide 1. Pushed inside the tap: Android skips an
@@ -10187,6 +10250,7 @@ function exOpen(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; if(!ex.clip) return
   var pl=vid.play(); if(pl&&pl.catch) pl.catch(function(){if(gone) return; vid.muted=true; var q=vid.play(); if(q&&q.catch) q.catch(function(){});});
   g('exback').onclick=function(){if(held){history.back(); return;} var n=+v.getAttribute('data-s'); if(n) to(n-1); else shut();};
   g('exshare').onclick=function(){to(1); hold(); onbEv('onb_ex_share');}; g('exshareto').onclick=function(){to(2); hold(); onbEv('onb_ex_shareto');};
+  if(SH){g('exmore').onclick=function(){to(3); onbEv('onb_ex_more');}; g('exclose').onclick=g('exx').onclick=function(){onbSkip(); shut();};}   // the X leaves to Home, counted like Skip
   g('exaddify').onclick=function(){this.onclick=null; try{vid.pause();}catch(e){} exStart(i); setTimeout(shut,480);};   // the scan starts underneath first, so Home never flashes
   v.addEventListener('click',function(e){if(e.target.closest('button')) return; v.classList.remove('exnudge'); void v.offsetWidth; v.classList.add('exnudge'); setTimeout(function(){v.classList.remove('exnudge');},420);});}   // a tap anywhere else shakes the label
 function exStart(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; onbEv('onb_try_scan'); DEMO_DONE=false; EX_ON=true; onbDone();
@@ -10196,8 +10260,12 @@ function demoStart(){onbEv('onb_try_scan'); DEMO_DONE=false; onbDone();
   setTimeout(function(){onbQuiet=true; try{run(DEMO_URL,{demo:true});}finally{onbQuiet=false;}},250);}
 function demoEndRow(){
   if(!DEMO_DONE){DEMO_DONE=true; onbEv('onb_try_done');}
+  if(EX_ON&&onbShort()) return '<div class="vfeed demoend exend" id="demoend"><span class="vq exgo">Let\'s try it on a reel</span><div class="exgo2">'+
+    '<button type="button" class="cta" data-try="ig">'+TRY_IG+'Instagram</button><button type="button" class="cta" data-try="tt">'+TRY_TT+'TikTok</button></div></div>';
   return '<div class="vfeed demoend'+(EX_ON?' exend':'')+'" id="demoend"><span class="vq">That was a replay, so it didn\'t use a scan. Your turn.</span>'+
     '<button type="button" class="cta" id="demogo">Try my own reel</button></div>';}
+document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demoend [data-try]'):null; if(!b) return;   // ONB SHORT 1223: as ob-open-ig / ob-open-tt do
+  var t=b.getAttribute('data-try'); EX_ON=false; onbEv('onb_try_'+t); goHome(); setTimeout(function(){location.href=TRY_URL[t];},60);});
 document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demogo'):null; if(!b) return; if(EX_ON){EX_ON=false; nav('idle'); setTimeout(function(){openOnb(1,'first');},200); return;} goHome();});
 var ONB_STEPS={ig:['Tap <b>Share</b> on the reel','Tap <b>More</b>','Tap <b>Addify</b>'],
   tt:['Tap <b>Share</b> on the reel','Swipe the middle row, tap <b>More</b>','Tap <b>Addify</b>']};
@@ -10238,7 +10306,7 @@ function onbSkip(){onbEv('onb_skip'); onbLetsGo();}
 function onbDots(){var d=document.getElementById('onbdots'); if(!d) return;
   var _pw4=onbMode==='first'&&ONB_NEW&&(onbPwSeen||onbPwDue());
   var _nd=(onbMode==='first'&&ONB_NEW)?(_pw4?[0,1,2,3]:[0,1,2]):[0,1], _on=(onbStep===3&&!_pw4)?2:onbStep;
-  d.innerHTML=(onbMode==='pin'||onbMode==='replay')?'':_nd.map(function(i){return '<i class="'+(i===_on?'on':'')+'"></i>';}).join('');}
+  d.innerHTML=(onbMode==='pin'||onbMode==='replay'||(onbMode==='first'&&onbStep===0&&onbShort()))?'':_nd.map(function(i){return '<i class="'+(i===_on?'on':'')+'"></i>';}).join('');}
 function paintOnb(){
   var _oc=document.querySelector('#onb .onbcard'); if(_oc) _oc.setAttribute('aria-label',onbMode==='replay'?'How to add Addify':onbMode==='pin'?'Pin Addify':'Welcome to Addify');
   var pin=onbMode==='pin';
@@ -10273,8 +10341,7 @@ function paintOnb(){
     /* ONBOARDING 1215 v2 (Roham: "put some visuals"): the three moves as a strip that lights up in turn, in the
        welcome card's reel look (Konnor's pattern), then one tap opens Instagram or TikTok. Never forced: Not now. */
     var ico=function(d,f){return '<svg viewBox="0 0 24 24" '+(f?'fill="currentColor"':'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"')+'>'+d+'</svg>';};
-    var IGG=ico('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor" stroke="none"/>'),
-        TTG=ico('<path d="M16.6 3c.3 2.2 1.7 3.8 3.9 4v3.1c-1.4 0-2.8-.4-3.9-1.1v6.3c0 3.3-2.6 5.7-5.7 5.7S5.2 18.6 5.2 15.5s2.7-5.7 6-5.6v3.2c-1.5-.2-2.8 1-2.8 2.4 0 1.4 1.1 2.5 2.5 2.5s2.6-1.1 2.6-2.6V3h3.1z"/>',1);
+    var IGG=TRY_IG, TTG=TRY_TT;
     var arr='<span class="tarr">'+ico('<path d="M9 6l6 6-6 6"/>')+'</span>';
     h='<div class="trysb" aria-hidden="true">'+
         '<div class="tp tp1"><div class="tv">'+
@@ -10342,6 +10409,9 @@ function paintOnb(){
   if(_oc){_oc.classList.toggle('tall',cls!=='obpw'&&(cls==='obv6'||(onbMode==='first'&&ONB_NEW&&!PLAY))); _oc.classList.toggle('fit',pin);
     _oc.classList.toggle('pwcard',cls==='obpw');}
   b.innerHTML=h;
+  var _x=document.getElementById('ob-x'); if(_x) _x.remove();
+  if(cls==='obv5a obvex'&&onbShort()){_x=document.createElement('button'); _x.type='button'; _x.className='obx'; _x.id='ob-x'; _x.setAttribute('aria-label','Close');   // ONB SHORT 1223: in the card's own corner
+    _x.innerHTML='<i>'+IC.x+'</i>'; _oc.appendChild(_x);}
   b.style.animation='none'; void b.offsetWidth; b.style.animation='';   // replay the fade per screen
   // One tap at a time: "Get started" and the next screen's button sit in the same spot, so a quick double tap
   // would skip screen 2. A tap within 450 ms of the last handled one is ignored.
@@ -10355,15 +10425,15 @@ function paintOnb(){
      too, when due, as the last screen before Home; its free button (or Plus turning on) then lands on Home (onbPwNext). */
   on('ob-go',function(){if(onbMode==='first') onbEv('onb_start');
     if(onbMode==='first'&&ONB_NEW&&onbPwDue()){onbPwThen='home'; onbGo(2); return;} onbLetsGo();});
-  on('ob-skip',onbSkip);
+  on('ob-skip',onbSkip); on('ob-x',onbSkip);
   on('ob-try',function(){onbEv('onb_try'); onbPwThen='try'; onbGo(onbPwDue()?2:3);});   // PAYWALL LIVE 1219: the paywall step first, when due
   on('ob-pwno',function(){onbEv('onb_pw_not_now'); onbPwNext();});
   on('ob-notnow',function(){onbEv('onb_try_skip'); onbLetsGo();});
   on('ob-scan',demoStart);
   on('ob-exgo',function(){exOpen(1);}); [0,1,2].forEach(function(i){on('ob-ex'+i,function(){exOpen(i);});});
   var onbLeave=function(ev,u){onbEv(ev); onbLetsGo(); setTimeout(function(){location.href=u;},60);};
-  on('ob-open-ig',function(){onbLeave('onb_try_ig','https://www.instagram.com/reels/');});
-  on('ob-open-tt',function(){onbLeave('onb_try_tt','https://www.tiktok.com/foryou');});
+  on('ob-open-ig',function(){onbLeave('onb_try_ig',TRY_URL.ig);});
+  on('ob-open-tt',function(){onbLeave('onb_try_tt',TRY_URL.tt);});
   on('ob-pinok',function(){if(onbMode==='first'||PIN_SRC==='onb_pin') onbEv('onb_pin_ok'); PIN_SRC=''; onbLetsGo();});
   ['ig','tt'].forEach(function(t){var el=document.getElementById('ob-tab-'+t);
     if(el) el.onclick=function(){if(ONB_TAB===t) return; ONB_TAB=t; if(onbMode==='first') onbSet('addify-onb-tab',t); paintOnb();};});
