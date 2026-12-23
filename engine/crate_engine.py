@@ -664,11 +664,12 @@ except ValueError:
 # of 12-16..12-23: references/findings/probename-2026-12-23.md in the addify-engine skill.
 POSTED_HOLD3 = _speed_flag("CRATE_POSTED_HOLD3", False)
 POSTED_HOLD3_N = 3
-# A held name skips the sweep (4 to 17 s, median 8.5 s, on 14 live scans), so its hunt starts that much
-# sooner. The hunt budget counts from the hunt's start: with a second scan on the box, wave 1 had not
-# proven a row at the 35 s cap and Buy It lost its exact upload 3 times of 3, where 096863a kept it 3 of
-# 3 (box, 2026-12-23). A held scan's hunt gets those seconds back, so it ends no later than before.
-POSTED_HOLD3_HUNT_S = 8.0
+# A held name skips the sweep, so its hunt starts sooner: about 8 s with one scan running, 11 to 15 s
+# with two (Buy It, box, 2026-12-23). The hunt budget counts from the hunt's start, so with a second
+# scan running the cap fell before the right upload was proven: exact 0 times of 3 where 096863a had
+# 3 of 3, and with 8 s added it was still 1 to 2 s short twice. 12 s puts the cap back where 096863a's
+# falls when two scans run. It counts only while nothing is proven.
+POSTED_HOLD3_HUNT_S = 12.0
 # CRATE_POSTED_REUP (acc-1217, reel DhBDMZoyB9R). The as-posted read named TXKUMOON "Moonlight
 # #jerseyclub" on all 6 windows (0-54 s, |timeskew| <= 0.0008) but Shazam gave no track offset for
 # that entry, so POSTED_HOLD's exactness test (_posted_agree) had nothing to count, and the rival,
