@@ -923,7 +923,7 @@ IG_PAID_TIMEOUT = float(os.environ.get("CRATE_IG_PAID_TIMEOUT_S") or 12)
 def _paid_reel(code, kind):
     """The paid route for a post no free route could read, or None (off, kind not covered, no
     answer, nothing playable). Never raises."""
-    if not IG_PAID_KEY or kind not in IG_PAID_FOR or not HAVE_CFFI:
+    if not IG_PAID_KEY or (kind not in IG_PAID_FOR and kind != "nosound") or not HAVE_CFFI:
         return None
     t0, why, out = time.time(), None, None
     base = code[:-28] if len(code) > 28 else code
@@ -953,6 +953,23 @@ def _paid_reel(code, kind):
     if out is not None:
         out["via"] = "paid"
     return out
+
+
+def sound_read(code):
+    """NO SOUND 1223: the track of a reel whose free copies came as a mute video. Logged out, Instagram leaves a
+    licensed song out of the file and names nothing ("Original audio"); the paid read carries the song's name and
+    its own audio file, but not on every answer, so it is asked twice.
+    -> a reel dict with audio_url and music, no video, or None. Kept in the reel cache: a rescan costs nothing."""
+    import copy
+    for _ in range(2):
+        r = _paid_reel(code, "nosound")
+        if r and r.get("audio_url"):
+            r["video_url"] = None
+            ttl = _cache_ttl(r, time.time())
+            if IG_CACHE_H > 0 and ttl > 60:
+                _cache_put(_REEL_CACHE, code, time.time() + ttl, copy.deepcopy(r))
+            return r
+    return None
 
 
 # PAID HINTS (CRATE_IG_PAID_HINTS, play-1218, default off: Roham's call, each read costs ~$0.02).
