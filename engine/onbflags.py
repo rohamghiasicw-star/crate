@@ -36,6 +36,11 @@ otherwise, so the answer is unchanged while it is off). The page (crate.html, on
 whole first run on iPhone: an X on every screen, Addify under More as on a new phone, the answer opening Instagram or
 TikTok, and those two buttons on Home until the first real scan. It needs CRATE_ONB_EXAMPLES; without the reels the
 first run stays as it is.
+
+TRIAL OFFER 1223 (Roham, Wed 23 Dec 2026). CRATE_TRIAL_OFFER: unset / "0" nobody, "owners" only an owner's phone (sent as
+`trial_offer`: "owner", an uncounted preview that shows even with owner mode on), "1" / "all" everyone (`trial_offer`: true).
+Left out of the answer while it is off. The page (crate.html, trialArm) then opens the approved paywall once per phone, after
+its first finished answer, only when the App Store gives that Apple ID a free trial.
 """
 import json
 import os
@@ -47,13 +52,14 @@ FREE = FREE_DEFAULT
 ONB_PW = True
 EX_MODE = "0"
 SHORT = "0"
+TRIAL = "0"
 EX = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
 _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -63,6 +69,8 @@ def reload(env=None):
     EX_MODE = x if x in ("owners", "1", "all") else "0"
     y = (env.get("CRATE_ONB_SHORT") or "0").strip().lower()
     SHORT = y if y in ("owners", "1", "all") else "0"
+    z = (env.get("CRATE_TRIAL_OFFER") or "0").strip().lower()
+    TRIAL = z if z in ("owners", "1", "all") else "0"
     EX_DIR = (env.get("CRATE_ONB_EX_DIR") or "").strip() or _EX_HERE
     EX = examples_from() if EX_MODE != "0" else None
     return MODE
@@ -125,6 +133,10 @@ def flags(owner, ex=True):
         out["examples"] = EX
     if on and (SHORT in ("1", "all") or (SHORT == "owners" and bool(owner))):
         out["short"] = True
+    if TRIAL in ("1", "all"):
+        out["trial_offer"] = True
+    elif TRIAL == "owners" and owner:
+        out["trial_offer"] = "owner"
     return out
 
 
