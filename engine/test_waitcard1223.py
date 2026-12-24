@@ -25,6 +25,9 @@ for i in range(61, 70):
     d = T.crowned_as(i, "Wait Song %d" % i, "Wait Artist"); d["art"] = "https://i1.sndcdn.com/artworks-base%d-t500x500.jpg" % i
     d["exact"]["art"] = "https://i1.sndcdn.com/artworks-crown%d-t200x200.jpg" % i
     LG.SCEN[i] = {"final": d, "hold": 13000}
+CUT = LG.nocrown(80); CUT.update(base_song="Cut Song", base_artist="Cut Artist", vkey="tt:" + re.search(r"(\d{6,25})", LG.CLIP % 80).group(1), hunt_budget={"t": 25.0, "rows": 3}, hunted=True, vid_ok=False, vid_hit=False, unsure=True)
+for k, c in enumerate(CUT["candidates"]): c["art"] = "https://i1.sndcdn.com/artworks-cut%d-t200x200.jpg" % k
+LG.SCEN[80] = {"final": CUT, "hold": 5000}
 LOOKS = [{"t": "Found upload %02d <b>" % k, "b": "uploader %d" % k, "s": "youtube" if k % 3 == 0 else "soundcloud",
           "a": ("https://i.ytimg.com/vi/abcdefgh%03d/mqdefault.jpg" % k) if k % 3 == 0 else "https://i1.sndcdn.com/artworks-k%02d-t200x200.jpg" % k} for k in range(24)]
 ST = """()=>{var R=document.getElementById('result'), w=R.querySelector('.wcard'), q=function(s){return R.querySelector(s);}, x=function(e){return e?e.textContent.replace(/\\s+/g,' ').trim():'';};
@@ -164,7 +167,28 @@ async def main(want):
             r = await pg.evaluate("()=>{PUSHQ={shown:true,url:curURL,pn:'x'}; HUNT_ON=true; pushLinePaint(); var a=document.querySelector('.wbest'), l=document.querySelector('.hleave'); return {after:!!l&&l.previousElementSibling===a, sw:document.documentElement.scrollWidth, iw:innerWidth};}")
             await pg.wait_for_timeout(300); await shot(pg, "leave-line-small"); check("the go back to scrolling line sits under best so far; nothing spills sideways", r["after"] and r["sw"] <= r["iw"], r); await ctx.close()
 
-        jobs = {"on": lambda: on(), "small": lambda: on("375x667"), "off": off, "owner": owner, "lock": lock, "error": lambda: failing("error"), "down": lambda: failing("engine_down"), "bare": bare, "motion": motion, "leave": leave, "push": push}
+        async def again():   # Konnor, 23 Dec: "even the 2nd and third time it's still slow the whole time"
+            async def rescan(pg, name):
+                n0 = sum(1 for x in mock.log if x[1] == "/edits/stream"); await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(500)
+                t = time.time(); await go(pg, 80); await locked(pg)
+                if os.environ.get("WAIT_DBG"):
+                    for _ in range(25): print(round(time.time() - t, 2), await pg.evaluate("()=>[!!waitCard(),WC.q.length,WC.q.map(r=>r.st).join(),WC.in||0,!!WC.won,result.className,!!document.querySelector('.wvm'),busy,HUNT_ON]")); await pg.wait_for_timeout(200)
+                seen, last = await watch(pg); await over(pg); return time.time() - t, sum(1 for x in mock.log if x[1] == "/edits/stream") - n0, seen, await st(pg)
+            ctx, pg = await fresh(); await go(pg, 80); await locked(pg); await over(pg); await pg.wait_for_timeout(500)
+            e = await pg.evaluate("()=>{var s=JSON.parse(localStorage.getItem('addify-vid-v1')||'{}'), k=Object.keys(s)[0]; return s[k]?{k:k,soft:s[k].soft,cut:s[k].cut}:null;}")
+            check("a hunt the budget cut short is kept on this phone", e and e["soft"] == 1 and e["cut"] == 1, e)
+            t, hunts, seen, s = await rescan(pg, "2nd"); check("the 2nd scan comes from this phone, in seconds, no new hunt", hunts == 0 and t < 11 and s["hero"].startswith("Cut Song") and s["open"], [t, hunts, s])
+            check("and its own versions flip while it lands", len([x for x in seen if x]) >= 1 and not any(x.startswith("Found") for x in seen), seen)
+            age = "(h)=>{var s=JSON.parse(localStorage.getItem('addify-vid-v1')); Object.keys(s).forEach(function(k){s[k].t=Date.now()-h*36e5;}); localStorage.setItem('addify-vid-v1',JSON.stringify(s)); return !!devGet(Object.keys(s)[0]);}"
+            check("a stranger's copy: 25 minutes yes, 35 no", await pg.evaluate(age, .4) and not await pg.evaluate(age, .58)); await ctx.close()
+            ctx, pg = await fresh(owner=True); await go(pg, 80); await locked(pg); await over(pg); await pg.wait_for_timeout(500)
+            check("owner mode: 11 hours yes, 13 no", await pg.evaluate(age, 11) and not await pg.evaluate(age, 13)); await ctx.close()
+            ctx, pg = await fresh(); await go(pg, 80); await locked(pg); await over(pg); await pg.wait_for_timeout(500); await pg.evaluate("()=>devDrop(curURL)")
+            r = await pg.evaluate("()=>Object.keys(JSON.parse(localStorage.getItem('addify-vid-v1')||'{}')).length"); check("an X drops it", r == 0, r)
+            for k in ("hunt_starved", "uncached", "shazam_partial", "busy", "edits_pending"): check("never kept: " + k, not await pg.evaluate("(k)=>{var d={hunt_budget:{t:1}}; d[k]=true; return devSoftOK(d);}", k))
+            await ctx.close()
+
+        jobs = {"again": again, "on": lambda: on(), "small": lambda: on("375x667"), "off": off, "owner": owner, "lock": lock, "error": lambda: failing("error"), "down": lambda: failing("engine_down"), "bare": bare, "motion": motion, "leave": leave, "push": push}
 
         async def safe(k):
             try: await jobs[k]()

@@ -3591,6 +3591,12 @@ function replayHold(since,ms){var w=ms-(performance.now()-since); return new Pro
    Nothing is shared (the engine's store is untouched), an X drops it like any copy, a confirmed
    answer replaces it, and after the window the clip is scanned for real again. */
 var DEV_VID='addify-vid-v1', DEV_LINKS='addify-vid-links', DEV_TTL=90*864e5, DEV_SOFT_TTL=12*36e5, DEV_MAX=40, DEV_REPLAY=null;
+/* SAME PHONE, SAME ANSWER, 2 (Konnor, Wed 23 Dec 2026: "even the 2nd and third time it's still slow the whole time",
+   filming on a reel with no exact upload). A hunt the time budget cut short was left out of the soft copies, so every
+   rescan hunted for 40 s again and found nothing new. This phone now keeps that answer too: 30 minutes, or the usual
+   12 hours in owner mode (filming). An X still drops it and the next scan hunts for real. */
+var DEV_CUT_TTL=30*6e4;
+function devSoftTTL(e){return e.cut&&!OWN?DEV_CUT_TTL:DEV_SOFT_TTL;}
 function devKeyOf(u){u=String(u||'');
   var m=u.match(/tiktok\.com\/(?:[^?#]*\/)?(?:video|photo)\/(\d{6,25})/i)||u.match(/tiktok\.com\/v\/(\d{6,25})/i);
   if(m) return 'tt:'+m[1];
@@ -3602,7 +3608,7 @@ function devIsShort(u){return /^https?:\/\/(vt|vm)\.tiktok\.com\/[A-Za-z0-9]+/i.
 function devAll(){return lsGet(DEV_VID,'{}')||{};}
 function devSave(s){try{localStorage.setItem(DEV_VID,JSON.stringify(s)); return true;}catch(e){return false;}}
 function devGet(vk){var s=devAll(), e=vk?s[vk]:null; if(!e||!e.res) return null;
-  if(Date.now()-(e.t||0)>(e.soft?DEV_SOFT_TTL:DEV_TTL)){delete s[vk]; devSave(s); return null;}
+  if(Date.now()-(e.t||0)>(e.soft?devSoftTTL(e):DEV_TTL)){delete s[vk]; devSave(s); return null;}
   if(e.soft) return e;   // SAME PHONE, SAME ANSWER: kept on purpose, inside its window
   // a "not sure" list or a withheld crown is never replayed (the engine stopped keeping them
   // 2026-10-07): a copy saved before that is dropped and the clip is scanned for real
@@ -3622,8 +3628,8 @@ function devPut(u,d){
     // a replay never renews its own 90 days; the engine's own confirmed answer replaces a soft copy
     if(cur&&!d.vid_ok&&!(d.vid_hit&&cur.soft)) return;
     var r=JSON.parse(JSON.stringify(d)); delete r.replay; delete r.phone;
-    s[d.vkey]=soft?{t:now,res:r,soft:1}:{t:now,res:r};
-    Object.keys(s).forEach(function(k){if(s[k].soft&&now-(s[k].t||0)>DEV_SOFT_TTL) delete s[k];});   // past their window
+    s[d.vkey]=soft?(d.hunt_budget?{t:now,res:r,soft:1,cut:1}:{t:now,res:r,soft:1}):{t:now,res:r};
+    Object.keys(s).forEach(function(k){if(s[k].soft&&now-(s[k].t||0)>devSoftTTL(s[k])) delete s[k];});   // past their window
     // over DEV_MAX or storage full: soft copies go before confirmed ones, oldest first, never this one
     var ks=Object.keys(s).filter(function(k){return k!==d.vkey;}).sort(function(a,b){
       return ((s[b].soft?1:0)-(s[a].soft?1:0))||((s[a].t||0)-(s[b].t||0));});
@@ -3635,10 +3641,10 @@ function devPut(u,d){
 // engine left out of its store for its confidence alone. Never the first half of a scan (edits
 // still pending), a busy or listen answer, a replay, a crown scored by a dead fpcalc (fp 0.0,
 // see vidcache.confirmed), or an answer the engine says the next scan must redo: a hunt short of
-// CPU (uncached, from _unstore), one the hunt budget cut short (hunt_budget), a name given while
+// CPU (uncached, from _unstore), a name given while
 // Shazam was throttled (shazam_partial), or a correction it could not download.
 function devSoftOK(d){
-  if(d.edits_pending||d.busy||d.listen||d.hunt_starved||d.uncached||d.hunt_budget||d.shazam_partial
+  if(d.edits_pending||d.busy||d.listen||d.hunt_starved||d.uncached||d.shazam_partial
      ||d.replay||d.cached||d.rate_limited) return false;
   if(d.correction&&d.correction.ok===false) return false;
   var ex=d.exact; if(ex&&ex.fp!=null&&Number(ex.fp)===0) return false;
@@ -3670,7 +3676,7 @@ function devFull(r){var f=JSON.parse(JSON.stringify(r)); f.dev_hit=true; f.repla
 function huntEdits(url,onCand){
   HG_ADV=0; HG_SIG=''; HG_GOT=false;   // ROUND 5E: this hunt has not moved yet (the tracker's hold, hgStill)
   // SPEED FIX 1: a scan replayed from this phone's copy hands the hunt its finished answer
-  if(DEV_REPLAY&&DEV_REPLAY.url===url){var _df=DEV_REPLAY.full, _fast=DEV_REPLAY.fast; DEV_REPLAY=null; HG_GOT=true; return replayHold(performance.now(),_fast?0:replayMs(EX_ON?EX_HUNT_MS:REPLAY_HUNT_MS)).then(function(){return _df;});}
+  if(DEV_REPLAY&&DEV_REPLAY.url===url){var _df=DEV_REPLAY.full, _fast=DEV_REPLAY.fast; DEV_REPLAY=null; HG_GOT=true; waitRows(_df); return replayHold(performance.now(),_fast?0:replayMs(EX_ON?EX_HUNT_MS:REPLAY_HUNT_MS)).then(function(){return _df;});}
   var _hs=performance.now();   // BELIEVABLE REPLAY: when this hunt started
   // NAMING 2026-09-30: the hunt carries this scan's random id, so the /edits fallback below
   // gets the answer this hunt already finished (the stream only dropped before its done
@@ -3708,7 +3714,7 @@ function huntEdits(url,onCand){
       var d=null; try{d=JSON.parse(m.data);}catch(e){}
       if(!d) return giveUp();
       settled=true; stop(); HG_GOT=true;   // ROUND 5E: the answer is in hand (a replay's hold waits on nothing)
-      if(d.replay){ replayHold(_hs,replayMs(REPLAY_HUNT_MS)).then(function(){resolve(d);}); return; }   // BELIEVABLE REPLAY
+      if(d.replay){ waitRows(d); replayHold(_hs,replayMs(REPLAY_HUNT_MS)).then(function(){resolve(d);}); return; }   // BELIEVABLE REPLAY
       resolve(d);});
     es.addEventListener('fail',giveUp);
     es.onerror=giveUp;}).then(pushEnd);}
@@ -5343,14 +5349,17 @@ function waitFeed(p){
   (p.looks||[]).forEach(function(r){ var k=(r.t||'')+'|'+(r.b||''), a=waitArt(r.a);
     if(!r.t||!a||WC.seen[k]) return; WC.seen[k]=1; WC.q.push({t:r.t,b:r.b||'',s:r.s||'',a:a,st:0}); });
   WC.n+=(p.looks||[]).length;}
+function waitRows(d){ if(!waitWho()||!d||lockCand(d)) return;   // a replay has its answer in hand: the versions it checked, the answer last (waitWin)
+  var x=d.exact&&d.exact.url, L=(d.candidates||[]).filter(function(c){return c&&c.url!==x;}).map(function(c){
+    return {t:c.title,b:c.uploader||'',s:/soundcloud/.test(c.url)?'soundcloud':/youtu/.test(c.url)?'youtube':'',a:rowArt(c)};});
+  var n=WC.n; waitFeed({ln:n+L.length,looks:L}); WC.n=n; }
 function waitImg(r,done){var im=new Image(); im.alt=''; im.decoding='async'; im.draggable=false; r.st=1; r.im=im;
   if(/ytimg/.test(r.a)) im.className='wcyt';
   im.onload=function(){ r.st=(im.naturalWidth<=120&&/ytimg/.test(r.a))?-1:2; if(done) done(); };   // YouTube's grey stand-in is 120 wide
   im.onerror=function(){ r.st=-1; if(done) done(); }; im.src=r.a;}
+function waitLoad(){ WC.q=WC.q.filter(function(r){return r.st!==-1;}); WC.q.slice(0,5).forEach(function(r){ if(!r.st) waitImg(r); }); }
 function waitTake(){   // the next cover that has loaded; five load ahead, a dead one is dropped
-  var i, n=0; WC.q=WC.q.filter(function(r){return r.st!==-1;});
-  for(i=0;i<WC.q.length&&n<5;i++,n++) if(!WC.q[i].st) waitImg(WC.q[i]);
-  for(i=0;i<Math.min(5,WC.q.length);i++) if(WC.q[i].st===2) return WC.q.splice(i,1)[0];
+  var i; waitLoad(); for(i=0;i<Math.min(5,WC.q.length);i++) if(WC.q[i].st===2) return WC.q.splice(i,1)[0];
   return null;}
 function waitEl(r,rank){var e=document.createElement('span'); e.className='wci wcin'; e._r=r; e.style.setProperty('--r',rank+1); e.appendChild(r.im); return e;}
 function waitStack(S){return [].slice.call(S.querySelectorAll('.wci:not(.wcout)'));}
@@ -5366,8 +5375,8 @@ function waitStep(){
   var ms=250, busyIn=result.classList.contains('wl-hold')||document.querySelector('.wvm')||
     document.getElementById('app').getAttribute('data-state')!=='locked';
   if(!(busy||HUNT_ON||huntPollU)) return;               // the hunt is over, nothing left to flip
-  if(busyIn||document.hidden) WC.in=0;                  // the scan screen's wave is still landing in the cover slot
-  else if(!WC.in){ WC.in=1; ms=900; waitFill(S); }
+  if(busyIn||document.hidden){ WC.in=0; waitLoad(); }                  // the scan screen's wave is still landing in the cover slot
+  else if(!WC.in){ WC.in=1; ms=HG_GOT?350:900; waitFill(S); }
   else { var c=waitFill(S), left=c.length-1+WC.q.length;
     if(c.length>1){ waitFlip(S,c); ms=wvReduced()?2200:left>14?800:left>7?1000:left>3?1400:2100; } }
   WC.t=setTimeout(waitStep,ms);}
