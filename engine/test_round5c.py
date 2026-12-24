@@ -323,7 +323,7 @@ async def main(html, yml, only):
                 key = await pg.evaluate("()=>localStorage.getItem('addify-pw-pending')")   # ROUND 6 (IAP-R6-03): localStorage
                 await pg.reload(wait_until="load"); await pg.wait_for_timeout(900)
                 await pg.evaluate("()=>{var o=document.getElementById('onb'); if(o) o.hidden=true; var s=document.getElementById('splash'); if(s) s.hidden=true;}")
-                polling = await pg.evaluate("()=>!!pendT&&PW_BUYING==='%s'&&PW_NOTE===%s" % (YR_ID, json.dumps(PEND)))
+                polling = await pg.evaluate("()=>!!pendT&&PW_BUYING==='%s'&&PW_NOTE===%s" % (MO_ID, json.dumps(PEND)))
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(500); rl = await pg.evaluate(PW)
                 n0 = rl["status"]
                 await pg.evaluate("()=>{__sk.pro=true; window.dispatchEvent(new CustomEvent('addify:entitlements'));}")
@@ -331,14 +331,14 @@ async def main(html, yml, only):
                 on = await pg.evaluate("()=>({pw:!document.getElementById('paywall').hidden, pro:PRO, buying:PW_BUYING, key:localStorage.getItem('addify-pw-pending'), status:__calls.filter(function(c){return c.op==='status';}).length, pill:(document.getElementById('scanpill')||{}).textContent})")
                 errs = list(pg.errs); await close(ctx)
                 # the wait ends (the stored deadline passes): the button comes back and the line goes
-                ctx, pg = await page(init=scans(5) + "try{localStorage.setItem('addify-pw-pending',JSON.stringify({id:'%s',until:Date.now()+1800}));}catch(e){}" % YR_ID)
+                ctx, pg = await page(init=scans(5) + "try{localStorage.setItem('addify-pw-pending',JSON.stringify({id:'%s',until:Date.now()+1800}));}catch(e){}" % MO_ID)
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(400); w0 = await pg.evaluate(PW)
                 await pg.wait_for_timeout(1800); w1 = await pg.evaluate(PW)
                 errs += pg.errs; await close(ctx)
-                ok = (a["msg"] == PEND and a["goDis"] and all(a["plansDis"]) and a["buys"] == [YR_ID]
-                      and a2["buys"] == [YR_ID] and a2["checked"] == ["true", "false"]
+                ok = (a["msg"] == PEND and a["goDis"] and all(a["plansDis"]) and a["buys"] == [MO_ID]
+                      and a2["buys"] == [MO_ID] and a2["checked"] == ["true", "false"]
                       and r["open"] and r["msg"] == PEND and r["goDis"] and all(r["plansDis"])
-                      and bool(key) and json.loads(key)["id"] == YR_ID and polling
+                      and bool(key) and json.loads(key)["id"] == MO_ID and polling
                       and rl["msg"] == PEND and rl["goDis"] and all(rl["plansDis"]) and rl["checked"] == ["true", "false"]
                       and not on["pw"] and on["pro"] and on["buying"] is False and on["key"] is None and on["status"] > n0 and on["pill"] == "Unlimited"
                       and w0["msg"] == PEND and w0["goDis"] and not w1["goDis"] and not w1["msg"] and not any(w1["plansDis"])

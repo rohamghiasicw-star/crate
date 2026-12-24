@@ -7874,8 +7874,8 @@ function pwCore(o){
     storeCall('products').then(function(ps){if(tok!==PW_LOADTOK) return; clearTimeout(tm);
       ps=Array.isArray(ps)?ps.filter(function(q){return q&&q.id&&q.price&&q.period;}):[];
       if(!ps.length){noPlans(); return;}
-      var rank=function(q){return q.period==='year'?0:q.period==='month'?1:2;};
-      plans=ps.sort(function(a,b){return rank(a)-rank(b);}); sel=0;   // yearly first and chosen
+      var rank=function(q){return q.period==='month'?0:q.period==='year'?1:2;};
+      plans=ps.sort(function(a,b){return rank(a)-rank(b);}); sel=0;   // MONTHLY FIRST 1224 (Roham, Thu 24 Dec 2026: "yes, do monthly first then"): monthly first and chosen
       // ROUND 3 (IAP-RV2-1): a paywall opened while a purchase runs shows the plan being bought
       if(PW_BUYING) for(var k=0;k<plans.length;k++) if(plans[k].id===PW_BUYING){sel=k; break;}
       paint(); if(PW_NOTE) pwMsg(PW_NOTE);

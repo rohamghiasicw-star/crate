@@ -50,7 +50,7 @@ UPLOADS = {41: [c["url"] for c in LG.SCEN[41]["final"]["candidates"]] + [YT_EXAC
 STORE = r"""window.ADDIFY_NATIVE={platform:'ios',version:'1.1',share:true,store:true};
 window.__calls=[]; window.__opened=[];
 (function(){var C=window.__pwm||{};
- var rows=function(){return [{id:'%(M)s',name:'Addify Plus Monthly',price:'$4.99',amount:4.99,period:'month'},
+ var rows=function(){return [{id:'%(M)s',name:'Addify Plus Monthly',price:'$4.99',amount:4.99,period:'month',trial:'3 days free',trialValue:3,trialUnit:'day'},
    {id:'%(Y)s',name:'Addify Plus Yearly',price:'$24.99',amount:24.99,period:'year',trial:'3 days free',trialValue:3,trialUnit:'day'}];};
  window.webkit={messageHandlers:{addify:{postMessage:function(m){window.__opened.push(m);}},
   addifyStore:{postMessage:function(m){m=m||{}; window.__calls.push(m.op);
@@ -134,6 +134,7 @@ async def main():
             if fin.get("exact"): ups.append(fin["exact"]["url"])
             return await pg.evaluate(CARD, ups)
         async def section(name, fn):
+            if os.environ.get("SEC") and name not in os.environ["SEC"].split(","): return   # run part of the file
             try: await fn()
             except Exception as e: check("X-" + name, "section ran to the end", False, str(e)[:300])
 
@@ -215,8 +216,8 @@ async def main():
                       c["locked"] and not u["locked"] and not u["lk"] and u["crownRow"] == CROWN[41] and based2 == based, {"before": c["locked"], "after": {k: u[k] for k in ("locked", "crownRow")}, "base": [based, based2]})
                 check("U2-%d" % N, "%d free: Finds takes the full answer (the upload's link and title), no longer held" % N,
                       f and f[0].get("url") == CROWN[41] and not f[0].get("lk") and f[0].get("title") != "Lock Song 41", f)
-                check("S3-%d" % N, "%d free: /ev counts pw_buy, pw_buy_yearly, lock_buy, pw_paid_yearly and lock_paid" % N,
-                      all(x in evs(ctx, n0) for x in ("pw_buy", "pw_buy_yearly", "lock_buy", "pw_paid_yearly", "lock_paid")), evs(ctx, n0))
+                check("S3-%d" % N, "%d free: /ev counts pw_buy, pw_buy_monthly, lock_buy, pw_paid_monthly and lock_paid" % N,
+                      all(x in evs(ctx, n0) for x in ("pw_buy", "pw_buy_monthly", "lock_buy", "pw_paid_monthly", "lock_paid")), evs(ctx, n0))
                 check("X2-%d" % N, "%d free: no page errors unlocking" % N, not pg.errs, pg.errs)
                 await ctx.close()
             await section("s2-%d" % N, _s2)
