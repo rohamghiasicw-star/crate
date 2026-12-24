@@ -2644,6 +2644,29 @@ def _hunt_ev(key, ev, n=1):
     p["t"] = time.time()
 
 
+# WAIT CARD 1223: the uploads this hunt hands to its downloads, in order: title, uploader, platform and cover, never the
+# link (the page may be holding the answer back). The page asks for the ones it doesn't have yet (/progress?lk=<how many>).
+LOOKS_MAX = 60
+
+
+def _look_add(key, rows):
+    p = _PROG.get(key)
+    if p is None:
+        return
+    with _HUNT_LOCK:
+        L, seen = p.setdefault("looks", []), p.setdefault("_lseen", set())
+        for c in rows:
+            u = c.get("url") or ""
+            if not u or u in seen or len(L) >= LOOKS_MAX:
+                continue
+            seen.add(u)
+            a = _cand_art(c)
+            if not a or not c.get("title"):
+                continue                 # no cover, nothing to flip to
+            L.append({"t": str(c["title"])[:140], "b": str(c.get("uploader") or "")[:80], "a": a,
+                      "s": "youtube" if "youtu" in u else "soundcloud" if "soundcloud" in u else ""})
+
+
 def _hunt_hold(key, t0=None, until=None):
     """The start hold: its start and deadline when it begins, marked ended when it ends. The
     span stays on the view afterwards so the page can size the stage it just watched."""
@@ -8757,6 +8780,7 @@ def _phase2(ctx, on_cand=None):
     _prog_set(key, 60, "Hunting the exact version")
     _hunt_start(key)                                    # PROGRESS 2026-09-29
     E.hunt_hook_set(lambda ev, n=1: _hunt_ev(key, ev, n))
+    E.hunt_rows_set((lambda rows: _look_add(key, rows)) if ONBF.wait_on() else None)    # WAIT CARD 1223
     _prev_cand_hook = E.CAND_HOOK
     E.CAND_HOOK = lambda: _prog_probe(key, 96)
     loop = asyncio.new_event_loop()
@@ -10166,6 +10190,7 @@ def _phase2(ctx, on_cand=None):
             except Exception:
                 pass
         E.hunt_hook_set(None)                               # PROGRESS 2026-09-29
+        E.hunt_rows_set(None)                               # WAIT CARD 1223
         # COLLECT THE REFERENCE HUNT BEFORE THE TEMP DIR IT WRITES INTO IS REMOVED.
         # This is a RETENTION guard, not tidiness: it downloads audio into src["tmp"],
         # and audio that lands there after _cleanup has run is audio this server kept.
@@ -14530,6 +14555,15 @@ class H(BaseHTTPRequestHandler):
                 out["named"] = p["named"]
             if p.get("hunt"):
                 out["hunt"] = _hunt_view(p["hunt"])     # PROGRESS 2026-09-29
+            if p.get("looks") and "lk=" in u.query:         # WAIT CARD 1223: only a page that shows them asks
+                try:
+                    _ln = max(0, int((parse_qs(u.query).get("lk") or ["0"])[0]))
+                except ValueError:
+                    _ln = 0
+                _lk = list(p["looks"])
+                out["ln"] = len(_lk)
+                if _ln < len(_lk):
+                    out["looks"] = _lk[_ln:]
             if p.get("cands"):
                 # server-kit only (nothing else writes it): the hunt's verified rows, for a
                 # page behind a tunnel that holds the event stream back (SERVER-VERIFY-1 S4)

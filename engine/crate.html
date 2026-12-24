@@ -2150,6 +2150,34 @@ a.clippill{text-decoration:none;color:var(--muted);cursor:pointer;transition:fil
    line. Done = mint check, active = accent circle with a pulsing ring, next = grey outline.
    The lines between fill mint as each step completes. */
 .htrack{display:flex;align-items:flex-start;justify-content:center;gap:0;margin:14px auto 4px;max-width:340px;width:100%}
+/* WAIT CARD 1223: the song card while the exact edit is hunted flips through the covers being checked (waitCardOn) */
+.hero.wchero{gap:0}
+.hero.wchero .rtitle{margin:12px 8px 0;font-size:30px;line-height:1.13;font-weight:800;letter-spacing:-.025em}
+.hero.wchero .rartist{margin:5px 0 0;font-size:16px}
+.wst{--wz:min(208px,26vh);display:block;width:var(--wz);height:var(--wz);margin:58px auto 0;perspective:900px;isolation:isolate}
+.hero .artwrap.wst::before,.hero .artwrap.wst::after{content:none}
+.wci{--r:0;position:absolute;inset:0;border-radius:6px;overflow:hidden;background:var(--raise2);transform-origin:50% 100%;
+  z-index:calc(50 - var(--r));transform:translateY(calc(var(--r)*-25px)) scale(calc(1 - var(--r)*.062));
+  filter:brightness(calc(1 - var(--r)*.27));box-shadow:0 10px 24px rgba(0,0,0,.45);
+  transition:transform .46s cubic-bezier(.65,0,.35,1),filter .46s linear,opacity .3s linear}
+.wci.wcin{opacity:0}
+.wci.wcout{z-index:60;transform:translateY(20px) rotateX(-86deg);filter:brightness(.55);opacity:0;
+  transition:transform .46s cubic-bezier(.65,0,.35,1),filter .46s linear,opacity .1s linear .36s}
+.wci>img,.hero .wci>.art{display:block;width:100%;height:100%;max-width:none;margin:0;object-fit:cover;border-radius:6px;box-shadow:none;animation:none}
+.wci>img.wcyt{transform:scale(1.34)}   /* hqdefault carries black bars above and below a 16:9 cover */
+.wcline{width:100%;height:42px;margin:18px 0 0;padding:0 18px;box-sizing:border-box;text-align:center}
+.wcline b{display:block;font-size:15.5px;line-height:20px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wcline span{display:block;margin-top:2px;font-size:14px;line-height:18px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wbest{display:flex;align-items:center;gap:12px;width:100%;height:46px;margin:14px 0 0;padding:0 22px;box-sizing:border-box;text-align:left;
+  opacity:0;transform:translateY(12px);transition:opacity .35s ease,transform .45s cubic-bezier(.16,1,.3,1)}
+.wbest.on{opacity:1;transform:none}
+.wbest img{flex:none;width:46px;height:46px;border-radius:4px;object-fit:cover;background:var(--raise2)}
+.wbest img[hidden]{display:none}
+.wbest>span{min-width:0}
+.wbest i{display:block;font-style:normal;font-size:13px;line-height:17px;font-weight:600;color:var(--good)}
+.wbest b{display:block;font-size:15px;line-height:20px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wcard.won .wbest,.wcard.won .hleave{opacity:0;transition:opacity .2s linear}
+@media (prefers-reduced-motion:reduce){.wci,.wci.wcout,.wbest{transition:opacity .3s linear}.wci.wcout{transform:none}}
 .htrack.eoq{align-items:center;gap:8px;margin:12px auto 2px}   /* EARLY ORIGINAL: one quiet line, not the tracker */
 .htrack.eoq .eot{font-size:12px;font-weight:600;color:var(--muted);line-height:1.3;text-align:center}
 .htrack.eoq .eod{flex:none;width:7px;height:7px;border-radius:50%;background:var(--good);animation:eoPulse 1.6s ease-in-out infinite}
@@ -3396,7 +3424,7 @@ function pushLineHTML(){
     '<button type="button" id="hleavebtn">Go back to scrolling</button></div>';}
 function pushLinePaint(){
   var r=document.getElementById('result'); if(!r||r.querySelector('#hleave')) return;
-  var at=r.querySelector('.htrack'); if(!at||!at.parentNode) return;
+  var at=r.querySelector('.wbest')||r.querySelector('.htrack'); if(!at||!at.parentNode) return;   // WAIT CARD 1223: under "Best so far"
   var w=document.createElement('div'); w.innerHTML=pushLineHTML(); var n=w.firstChild; if(!n) return;
   at.parentNode.insertBefore(n,at.nextSibling);}
 function pushLineOff(){var n=document.getElementById('hleave'); if(n) n.remove();}
@@ -4043,11 +4071,12 @@ function hgStart(){ hgS=dvNew(DVP.hunt,pgClock()); dvAhead(hgS,hgE); if(hgW) dvW
    "still working" line off the card. finalize() cancels the 90 s re-render, the only thing
    that used to remove it, so it stayed for good. `.htrack` is the three-step tracker the
    verdict build puts in the same place (TRACKER 2026-09-29), so the merged page drops it too. */
-function huntLineOff(){Array.prototype.forEach.call(document.querySelectorAll('#result .latehunt, #result .htrack, #result .hleave'),function(e){e.remove();});}
+function huntLineOff(){waitOff(); Array.prototype.forEach.call(document.querySelectorAll('#result .latehunt, #result .htrack, #result .hleave'),function(e){e.remove();});}
 /* ROUND 5B (BAD-NETWORK-R4-3): the hunt failed before its budget, so no version was checked. Where the tracker was, the
    card says so, with Try again: the same link scanned again (it was counted with the song, so it is free). */
 function huntFailNote(u){
   var r=document.getElementById('result'); if(!r) return;
+  waitOff();  // WAIT CARD 1223
   hgS=null;   // ROUND 5E: the tracker is gone, so is its dial (a crown that still lands draws at once, see hgLand)
   if(r.querySelector('.vcheck')){ huntLineOff(); return; }   // ROUND 5E: one note, however many ways the check failed
   var at=r.querySelector('.htrack, .latehunt'), n=document.createElement('div');
@@ -4418,7 +4447,7 @@ function progPollOn(u){
     if(!alive()){progPollOff(); return;}
     var guard=quick();
     if(guard){ if(progBusy) return; progBusy=true; }
-    fetch(ENGINE+'/progress?url='+encodeURIComponent(u),{cache:'no-store'})
+    fetch(ENGINE+'/progress?url='+encodeURIComponent(u)+(waitWho()&&!LOCK_RUN?'&lk='+WC.n:''),{cache:'no-store'})   // WAIT CARD 1223: the covers from there on
       .then(function(r){if(r&&r.ok) engineHeard(); return r.json();})   // ROUND 3 (NETWORK-1): proof the engine is up
       .then(function(p){
         if(!alive()||curURL!==u||!p||!p.pct) return;   // APPLYALL: a late reply for an old scan must not drive the new one
@@ -4454,6 +4483,7 @@ function progPollOn(u){
           // without them still marks the hunt as started
           if(p.hunt){ pgMark('hunt'); pgHunt(p.hunt); }
           else if(p.pct>=60) pgMark('hunt');
+          if(p.ln) waitFeed(p);         // WAIT CARD 1223
           hgSeen(p);                    // ROUND 5E: did the hunt move (the tracker's hold)
         }
         // server-kit: a quick tunnel holds the event stream back until the hunt ends, so the
@@ -5280,7 +5310,7 @@ function liveAdd(c){
   // stream before the server's gates run, so the final payload replaces these figures.
   LIVE.sort(function(a,b){var ma=vmatch(a), mb=vmatch(b), ga=ma?ma.grp:9, gb=mb?mb.grp:9;
     return (ga-gb)||((mb?mb.key:-1)-(ma?ma.key:-1))||(b.core||0)-(a.core||0)||(b.plays||0)-(a.plays||0);});
-  livePaint(c.url);}
+  livePaint(c.url); waitBest();}   // WAIT CARD 1223
 function livePaint(freshURL){
   var box=document.getElementById('livelist'); if(!box) return;
   // KONNOR 2026-09-30 ("Why is it finding the closest version before it's 100%"): no version
@@ -5288,6 +5318,85 @@ function livePaint(freshURL){
   // results only after step 3, and #livelist only exists while the hunt runs. Rows keep
   // collecting in LIVE; every end state (done, hunt failed, budget, 90 s cap) draws them.
   box.innerHTML='';}
+/* ================= WAIT CARD 1223 (Roham, Wed 23 Dec 2026: "flipping thru covers"; Konnor picked it over the redraw) =================
+   Half the people who leave a scan leave in the ten seconds after the song card shows, because it reads as finished while
+   the exact edit is still being hunted. So the card shows the work: the uploads this hunt is really checking flip past,
+   cover, title and uploader, in the order the engine took them (/progress `looks`, server.py _look_add), over Konnor's
+   three-step tracker, with the best verified version so far under it. The answer's own cover comes to the front as the
+   tracker lands on 100, then the result card takes over as before.
+   Off unless the server says so (/onb/flags wait_card, CRATE_WAIT_CARD; "owner" = owner mode only). Never on: the locked last
+   free scan (it would name the edit held back), Early Original's quiet line, a song-less answer, or with no hunt.
+   A hunt that ends without an answer puts the normal card back first (waitOff), so nothing it carries is lost. */
+var WAIT_ON=false, WC_TTL='Finding the exact edit', WC={n:0,q:[],seen:{},t:null,d:null,skip:false,ev:false};
+function waitSet(f){WAIT_ON=!f?false:(f.wait_card===true?'all':f.wait_card==='owner'?'owner':false);}
+function waitWho(){return WAIT_ON==='all'||(WAIT_ON==='owner'&&OWN);}
+function waitReset(){clearTimeout(WC.t); WC={n:0,q:[],seen:{},t:null,d:null,skip:false,ev:false};}
+function waitCardOn(d,partial){return waitWho()&&!WC.skip&&(partial||HUNT_ON)&&!EO_ON&&!!(d&&d.base_song)&&!d.demo&&!d.listen&&!d.base_uncertain&&!lockCand(d);}
+function waitKey(d){return (d.base_song||'')+'|'+(d.base_artist||'');}
+function waitCard(){return document.querySelector('#result .wcard');}
+// a cover at the size the stack draws it; only the two hosts the rows come from
+function waitArt(a){a=String(a||''); if(!/^https:\/\/(i\d*\.sndcdn\.com|i\.ytimg\.com)\//i.test(a)) return '';
+  return a.replace(/-t200x200(\.\w+)(?=$|\?)/,'-t300x300$1').replace(/\/mqdefault\.jpg$/,'/hqdefault.jpg');}
+function waitOnTxt(s){return s==='youtube'?'YouTube':s==='soundcloud'?'SoundCloud':'';}
+function waitFeed(p){
+  if(p.ln<WC.n){ WC.n=0; return; }                    // the engine started this reel's hunt again: ask from the top
+  (p.looks||[]).forEach(function(r){ var k=(r.t||'')+'|'+(r.b||''), a=waitArt(r.a);
+    if(!r.t||!a||WC.seen[k]) return; WC.seen[k]=1; WC.q.push({t:r.t,b:r.b||'',s:r.s||'',a:a,st:0}); });
+  WC.n+=(p.looks||[]).length;}
+function waitImg(r,done){var im=new Image(); im.alt=''; im.decoding='async'; im.draggable=false; r.st=1; r.im=im;
+  if(/ytimg/.test(r.a)) im.className='wcyt';
+  im.onload=function(){ r.st=(im.naturalWidth<=120&&/ytimg/.test(r.a))?-1:2; if(done) done(); };   // YouTube's grey stand-in is 120 wide
+  im.onerror=function(){ r.st=-1; if(done) done(); }; im.src=r.a;}
+function waitTake(){   // the next cover that has loaded; five load ahead, a dead one is dropped
+  var i, n=0; WC.q=WC.q.filter(function(r){return r.st!==-1;});
+  for(i=0;i<WC.q.length&&n<5;i++,n++) if(!WC.q[i].st) waitImg(WC.q[i]);
+  for(i=0;i<Math.min(5,WC.q.length);i++) if(WC.q[i].st===2) return WC.q.splice(i,1)[0];
+  return null;}
+function waitEl(r,rank){var e=document.createElement('span'); e.className='wci wcin'; e._r=r; e.style.setProperty('--r',rank+1); e.appendChild(r.im); return e;}
+function waitStack(S){return [].slice.call(S.querySelectorAll('.wci:not(.wcout)'));}
+function waitSay(r){var l=document.querySelector('#result .wcline'); if(!l||!r) return;
+  var on=waitOnTxt(r.s); l.children[0].textContent=r.t; l.children[1].textContent=(r.b||'')+(on?(r.b?' on ':'')+on:'');}
+function waitFill(S){var c=waitStack(S), r;
+  while(c.length<4&&(r=waitTake())){ var e=waitEl(r,c.length); S.appendChild(e); void e.offsetWidth; e.classList.remove('wcin'); e.style.setProperty('--r',c.length); c.push(e); }
+  return c;}
+function waitFlip(S,c){var f=c.shift(); f.classList.add('wcout'); setTimeout(function(){f.remove();},500);
+  c.forEach(function(e,i){e.style.setProperty('--r',i);}); if(c[0]) waitSay(c[0]._r); waitFill(S);}
+function waitStep(){
+  var S=document.getElementById('wst'); if(!S||!waitCard()||WC.won) return;
+  var ms=250, busyIn=result.classList.contains('wl-hold')||document.querySelector('.wvm')||
+    document.getElementById('app').getAttribute('data-state')!=='locked';
+  if(!(busy||HUNT_ON||huntPollU)) return;               // the hunt is over, nothing left to flip
+  if(busyIn||document.hidden) WC.in=0;                  // the scan screen's wave is still landing in the cover slot
+  else if(!WC.in){ WC.in=1; ms=900; waitFill(S); }
+  else { var c=waitFill(S), left=c.length-1+WC.q.length;
+    if(c.length>1){ waitFlip(S,c); ms=wvReduced()?2200:left>14?800:left>7?1000:left>3?1400:2100; } }
+  WC.t=setTimeout(waitStep,ms);}
+function waitHTML(d,top,title,artist,art){
+  return '<div class="card wcard" data-k="'+esc(waitKey(d))+'">'+top+'<div class="hero wchero"><h2 class="rtitle">'+esc(title)+'</h2>'+
+    '<p class="rartist">'+esc(artist)+'</p><span class="artwrap wst" id="wst" aria-hidden="true"><span class="wci">'+art+'</span></span>'+
+    '<div class="wcline" aria-hidden="true"><b></b><span></span></div>'+huntTracker()+'</div></div>';}
+function waitStart(d){WC.d=d; clearTimeout(WC.t);
+  document.getElementById('matchttl').textContent=WC_TTL; document.getElementById('share').hidden=true;
+  var t=result.querySelector('.wcard .htrack'), b=result.querySelector('.wbest');
+  if(t&&!b){ b=document.createElement('div'); b.className='wbest'; b.innerHTML='<img alt=""><span><i>Best so far</i><b></b></span>'; t.parentNode.insertBefore(b,t.nextSibling); }
+  if(!WC.ev){ WC.ev=true; onbEv('wait_card'); }
+  waitBest(); waitStep();}
+// the best version the engine has verified so far: the row the final list would put first, at the figure it calls a match
+function waitBest(){var w=waitCard(), b=w&&w.querySelector('.wbest'), c=LIVE[0], m=c&&vmatch(c); if(!b||!m||WC.won) return;
+  if(!(m.exact||(m.pct!==null&&m.pct>=CORE_KEEP*100))||!c.title) return;
+  var im=b.querySelector('img'), a=rowArt(c); if(/^https:\/\//.test(a)){ if(im.getAttribute('src')!==a) im.src=a; im.hidden=false; } else im.hidden=true;
+  b.querySelector('b').textContent=c.title; b.classList.add('on');}
+// the answer is in: its own cover comes to the front while the tracker runs to 100
+function waitWin(full){var S=document.getElementById('wst'), w=waitCard(), x=full&&full.exact; if(!S||!w||WC.won) return;
+  WC.won=true; clearTimeout(WC.t); w.classList.add('won'); if(!x||!x.url||lockOn(full)) return;
+  var a=waitArt(rowArt(x)); if(!a||!x.title) return;
+  var r={t:x.title,b:x.uploader||'',s:/soundcloud/.test(x.url)?'soundcloud':/youtu/.test(x.url)?'youtube':'',a:a,st:0};
+  waitImg(r,function(){ if(r.st!==2) return; WC.art=r.a; if(!S.isConnected) return; var c=waitStack(S), e=waitEl(r,0); if(!c.length) return;
+    e.style.setProperty('--r',1); S.insertBefore(e,c[0].nextSibling); void e.offsetWidth; e.classList.remove('wcin'); c.splice(1,0,e);
+    var f=c.shift(); f.classList.add('wcout'); c.forEach(function(k,i){k.style.setProperty('--r',i);}); waitSay(r); });}
+// no answer (a failed check, the 90 s cap): the normal card back, tracker and all, then the caller does what it always did
+function waitOff(){var d=WC.d; clearTimeout(WC.t); if(!d||!waitCard()) return;
+  var h=HUNT_ON; WC.skip=true; HUNT_ON=true; try{ renderResult(d,false); }catch(e){} HUNT_ON=h; WC.skip=false; WC.d=null;}
 function prow(label,song,artist,kind){var q=encodeURIComponent((artist?artist+' ':'')+song);
   var url=kind==='spotify'?'https://open.spotify.com/search/'+q:
           kind==='apple'?'https://music.apple.com/search?term='+q:
@@ -7020,13 +7129,19 @@ function renderResult(d,partial){
   if(sendRow){ sendRow+=(_vid?'<a class="navbtn sendback" id="tikbtn" href="'+esc(_vid)+'" target="_blank" rel="noopener">'+_picon+'<span>'+_plabel+'</span></a>':''); actions=''; }
   if(d.demo&&EX_ON) actions='';   // ONBOARDING EXAMPLES 1222: one way on, the bar with "Try my own reel"
   if(_lkOn) shelf='<div class="pwshelf">'+shelf+'</div>';   // EDIT LOCK 1219: the shelf lockCard holds back
-  result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+((hunting||_lkOn)?'':verdictRow(d))+sendRow+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29; EDIT LOCK 1219: no vote on a locked card
+  // WAIT CARD 1223: while the edit is hunted this card is the covers being checked; one that is already up stays as it is
+  var _wc=waitCardOn(d,partial), _wcUp=_wc&&waitCard();
+  if(_wc){ if(!_wcUp||_wcUp.getAttribute('data-k')!==waitKey(d)) result.innerHTML=waitHTML(d,head+clip,_htitle,_hartist,art); waitStart(d); }
+  else result.innerHTML='<div class="card">'+head+clip+hero+heroBand+openin+wavebar+mash+shelf+((hunting||_lkOn)?'':verdictRow(d))+sendRow+plat+quotes+actions+'</div>';   // VERDICT 2026-09-29; EDIT LOCK 1219: no vote on a locked card
   result.classList.toggle('pwlock',_lkOn); result.classList.toggle('pwhunt',_lk&&!_lkOn);
   if(_lkOn) lockCard(d);
   // the card was just rebuilt, so anything the hunt already verified has to be put back
   if(partial) livePaint();
   var _heroImg=result.querySelector('.hero img.art');   // the cover on screen (a crown: the version's)
   if(_heroImg) bloomFrom(_heroImg.getAttribute('src'));
+  // WAIT CARD 1223: the answer's cover was just on screen; it stays there while the bigger file loads
+  if(!_wc&&_heroImg&&WC.art&&!_heroImg.complete){ var _yt=/ytimg/.test(WC.art);
+    _heroImg.style.background='url("'+WC.art+'") center/'+(_yt?'auto 134%':'cover')+' no-repeat'; }
   artGlow(_heroArt, _phc);
   autoSave(d,!partial);                          // scan = saved, no tap required; a final result updates the /base entry (FLOW-AUDIT 3)
   if(!hunting) vfWire(d);                        // VERDICT 2026-09-29: the check / X row
@@ -8971,7 +9086,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
   HUNT_ON=false;                                   // TRACKER 2026-09-29: a new scan starts clean
   KIT_AM=[];                                       // SHAZAMKIT ATTRIBUTION: no Apple Music link from the last scan
   huntEnd(); pgHuntNow=null;                       // PROGRESS 2026-09-29: the last hunt's poll ends here
-  result.innerHTML=''; W.amp=[]; setSpeedFromLabel(''); startClock(); scanReset(); liveReset();
+  result.innerHTML=''; W.amp=[]; setSpeedFromLabel(''); startClock(); scanReset(); liveReset(); waitReset();
   // ROUND 5C (CHAOS-3-R5-02): a share of a page that is not a clip, into the app that is already up, gets what the cold
   // share gets (GP-1): the link stays in the box and the message stays until the next tap
   if(!p.host){nav('idle');
@@ -9168,6 +9283,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
                 setSpeedFromLabel(full.speed); renderResult(full,false);
               }catch(e){} }
               post(); };
+            waitWin(full);   // WAIT CARD 1223
             hgLand().then(_landed,_landed);
           } else { HUNT_ON=false; try{ updateSaved(full,scanURL); }catch(e){} post(); }};
         /* APPLYALL 2026-09-29 (review finding 14): A HUNT THAT ENDS WITHOUT A SONG DOES NOT TAKE
@@ -9228,7 +9344,7 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
           // on the page, so it only held the card back by up to a second.
           // PROGRESS 2026-09-29: a hunt that answered inside the budget runs its number to 100
           // on the tracker first (the card has been showing it since /base)
-          var _pre=(lands(full)||lands(lateFull))?(huntEnd(),hgLand()):Promise.resolve();   // DIALV3: the tracker's dial
+          var _pre=(lands(full)||lands(lateFull))?(huntEnd(),waitWin(lands(full)?full:lateFull),hgLand()):Promise.resolve();   // DIALV3: the tracker's dial
           return _pre.then(function(){
             baseShown=true;
             if(!full && lateFull) full=lateFull;   // F2: the hunt finished during pgDone()
@@ -10268,7 +10384,7 @@ function homeTryPaint(){var el=document.getElementById('hometry'), due=homeTryDu
   ['ig','tt'].forEach(function(t){document.getElementById('home-'+t).onclick=function(){onbEv('home_open_'+t); setTimeout(function(){location.href=TRY_URL[t];},60);};});}
 var APP_ICON='data:image/jpeg;base64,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';   // the App Store icon itself (AppIcon-1024.png at 186 px)
 function exSet(f){ONB_EX=f&&Array.isArray(f.examples)&&f.examples.length===3?f.examples:null;
-  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{trialSet(f);}catch(e){} try{homeTryPaint();}catch(e){}
+  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{trialSet(f);}catch(e){} try{waitSet(f);}catch(e){} try{homeTryPaint();}catch(e){}
   if(ONB_EX&&!onbSeen()) ONB_EX.forEach(function(x){[x.res.art,x.res.exact&&x.res.exact.art].forEach(function(u){if(u){var i=new Image(); i.src=u; EX_IMG.push(i);}});});}   // covers ready before the tap
 /* The reel opens and plays first, with its sound (Roham, Tue 22 Dec 2026: "they need to be able to open it up or something"),
    so a first-timer hears the song before Addify names it. Back returns to slide 1. No clip (or it won't load) = straight to the scan. */

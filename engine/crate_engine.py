@@ -6075,6 +6075,22 @@ def _hunt_hook():
     return getattr(_HUNT_TLS, "fn", None)
 
 
+# WAIT CARD 1223: the same per-scan hook, for the uploads themselves (title, uploader, cover): the ones a batch hands to
+# its downloads, in that order. Set by server._phase2 only with CRATE_WAIT_CARD on; it reads the rows and changes nothing.
+def hunt_rows_set(fn):
+    _HUNT_TLS.rows = fn
+
+
+def _hunt_rows(todo):
+    fn = getattr(_HUNT_TLS, "rows", None)
+    if fn is None or not todo:
+        return
+    try:
+        fn(todo)
+    except Exception:
+        pass
+
+
 def _hunt_call(fn, ev, n=1):
     if fn is None:
         return
@@ -16253,6 +16269,7 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
     _seek = _seek_run() if SEEK_MOFF else None     # CRATE_SEEK_MOFF, read on the calling thread
     if todo:
         _hunt_call(_hk, "q", len(todo))
+        _hunt_rows(todo)        # WAIT CARD 1223: nobody listening unless CRATE_WAIT_CARD is on
     # CRATE_SETTLE_SHADOW: this scan's recorder (None = off), read on the calling thread like _hk
     _stl = _SETTLE.current() if SETTLE_SHADOW else None
     _stw = wave or ("fast" if start == FAST_FILE_BASE else "batch")
