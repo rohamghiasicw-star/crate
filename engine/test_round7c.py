@@ -309,7 +309,7 @@ async def main(html, yml, only):
                     got = [(x[1]["focus"], x[1]["checked"]) for x in r.get("keys", [])]
                     gos = [x[1]["go"] for x in r.get("keys", [])]
                     ok = ok and r["start"]["focus"] == "0" and r["start"]["checked"] == "true,false" and got == want_keys
-                    ok = ok and gos[0] == "Continue" and gos[1] == "Start 3-day free trial"
+                    ok = ok and gos[0] == "Start 3-day free trial" and gos[1] == "Continue"
                     ok = ok and r["restore"]["calls"] == 1 and r["restore"]["ae"].get("id") == "pwr" \
                         and r["restore"]["msg"] == "No active subscription found on this Apple ID." and not r["errs"]
                 check("C5", "Paywall: the arrow keys move the plan selection and the focus together (down, up, right, left, "

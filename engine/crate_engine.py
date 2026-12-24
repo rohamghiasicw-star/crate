@@ -114,6 +114,7 @@ KILL_PGROUP = os.environ.get("CRATE_KILL_PGROUP", "0").strip() == "1"
 # may never have been compared) from a normal one (SERVER-VERIFY-1 S8). Unset (the Mac):
 # nothing is counted.
 import collections as _collections
+import copy
 import contextvars as _contextvars
 _DL_LOG = _collections.deque(maxlen=4000) if KILL_PGROUP else None
 _DL_LOCK = threading.Lock()
@@ -1285,6 +1286,85 @@ def _ytckf_room(acct, now):
     return len(acct["hour"]) < YT_CKF_PER_HOUR
 
 
+# CRATE_YT_WHOLE (ytwhole-1221, Tuesday 22 December 2026): off (default) | measure | on. A YOUTUBE
+# UPLOAD WAS READ ON ITS FIRST 20 s ONLY. Heads come through the cookie route, later sections through
+# the no-cookie route, and that one is walled: from Saturday 19 to Monday 21 December 326 section
+# reads failed on the fetch, every one on an upload whose head had just come down with a cookie. The
+# one cookie download a row gets now takes the whole track when the clip is known to sit later in the
+# song (a placed Shazam answer, or a named song with no placement: YT_WHOLE_NAMED rows a scan). The
+# head is cut from that file and scored as before; the section reads cut theirs from it too. Same
+# slots, same accounts, same caps: never one more cookie download.
+#   measure  the scan answers exactly as with the flag off. The section read runs after it, on its own
+#            low-priority thread, on copies, and only writes `yt_whole_read` to the tlog.
+#   on       the section reads use the file.
+# HARD CAPS: a row longer than YT_WHOLE_MAX_S (YT_WHOLE_MEASURE_S in "measure"), or of unknown length, keeps today's 20 s download, and
+# nothing over YT_WHOLE_MAX_MB is fetched. A fetch that runs out of time still gives the head when 20 s
+# had landed ("partial"). The file goes as soon as its section is read (RETENTION).
+def _yt_whole_mode(v):
+    v = (v or "").strip().lower()
+    return v if v in ("measure", "on") else "off"
+
+
+YT_WHOLE = _yt_whole_mode(os.environ.get("CRATE_YT_WHOLE"))
+YT_WHOLE_MAX_S = 600.0          # "on": 10 of the 1,216 downloads of 14 to 21 December that would ask are longer
+YT_WHOLE_MEASURE_S = 240.0      # "measure": 66% of them; a short track has time to land inside 15 s
+YT_WHOLE_MAX_MB = 15            # 10 minutes of YouTube's best audio is about 12 MB
+YT_WHOLE_TIMEOUT = 18.0         # "on"; "measure" keeps YT_CKF_TIMEOUT, so a scan never waits longer
+YT_WHOLE_NAMED = 3              # whole tracks a scan for a named song Shazam did not place
+
+
+def _yt_whole_args(url, stem, ck):
+    """yt-dlp's argv for one whole track, never over YT_WHOLE_MAX_MB. Audio only; the combined file when
+    YouTube offers nothing else, as today's "bestaudio/best" does (without it the row is lost)."""
+    m = YT_WHOLE_MAX_MB
+    return [a for a in YTDLP_YT if a != "--no-warnings"] + [
+        url, "-f", "bestaudio[filesize<?%dM]/best[filesize<?%dM][filesize_approx<?%dM]" % (m, m, m),
+        "--max-filesize", "%dM" % m, "--no-playlist",
+        "-o", stem + ".whole.%(ext)s", "--cookies", ck]
+
+
+def _yt_whole_cut(src, dst, start, seconds):
+    """`seconds` of a landed track from `start`, as wav -> (dst, seconds cut) or (None, 0.0)."""
+    try:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error"]
+                       + (["-ss", "%.2f" % start] if start > 0 else [])
+                       + ["-i", src, "-vn", "-t", "%.2f" % seconds, dst],
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        n = float(duration_of(dst) or 0.0) if os.path.exists(dst) else 0.0
+    except Exception:
+        n = 0.0
+    if n > 0.5:
+        return dst, n
+    try:
+        os.remove(dst)
+    except OSError:
+        pass
+    return None, 0.0
+
+
+def _yt_whole_land(w, stem, dst, seconds, done):
+    """The fetch is over (`done`, or cut off by the clock): find the track, cut the head to `dst`.
+    True when the head is there; w["raw"] is then the track, w["partial"] says it was cut off."""
+    got = [f for f in _glob.glob(_glob.escape(stem) + ".whole.*") if not f.endswith(".ytdl")]
+    full = [f for f in got if not f.endswith(".part")]
+    raw = (full or (got if not done else []) or [None])[0]
+    if raw is None:
+        return False
+    w["mb"] = round(os.path.getsize(raw) / 1e6, 2)
+    w["partial"] = not full
+    w["ext"] = raw.split(".whole.")[-1].split(".")[0]
+    ok, n = _yt_whole_cut(raw, dst, 0.0, seconds)
+    if ok and n >= min(float(seconds), w["dur"]) - 1.0 and w["mb"] <= YT_WHOLE_MAX_MB * 1.05:
+        w["raw"] = raw
+        return True
+    for f in got + [dst]:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    return False
+
+
 class _YtCkfScan(object):
     """One per find_edit call: cookie downloads spent (in all and per account), the rows reserved
     for one, the urls already tried and which wavs a cookie download made. `cap` = YT_CKF_PER_SCAN
@@ -1297,6 +1377,7 @@ class _YtCkfScan(object):
         self.picked = []          # urls, in reservation order (at most self.cap)
         self.tried = set()
         self.paths = set()
+        self.whole = {}           # CRATE_YT_WHOLE: url -> the whole-track request (_SeekRun.whole_want)
 
     def reserve(self, rows):
         """Reserve the scan's cookie slots for the first YouTube rows of `rows` (one batch, in its
@@ -1435,6 +1516,8 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
     t0 = time.time()
     ok, timed_out, err, ck, p = False, False, "", None, None
     route, _wr, _wt = None, None, None        # CRATE_YTDLP_WORKER
+    whole = scan.whole.get(url) if YT_WHOLE != "off" else None      # CRATE_YT_WHOLE
+    limit = YT_WHOLE_TIMEOUT if whole is not None and YT_WHOLE == "on" else YT_CKF_TIMEOUT
     try:
         fd, ck = tempfile.mkstemp(prefix=".ytck-", suffix=".txt", dir=os.path.dirname(dst) or None)
         with open(path, "r", encoding="utf-8", errors="replace") as src:
@@ -1447,16 +1530,18 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
             "-o", dst.replace(".wav", ".%(ext)s"),
             "--download-sections", "*0-%d" % seconds] + _head_kf() + [
             "--cookies", ck]                   # warnings kept: the "no longer valid" one is a verdict
+        if whole is not None:
+            args = _yt_whole_args(url, os.path.splitext(dst)[0], ck)
         if YT_CKF_CLIENTS:
             args += ["--extractor-args", "youtube:player_client=" + YT_CKF_CLIENTS]
         if YTDLP_WORKER:
             # CRATE_YTDLP_WORKER: the same argv (this account's private copy) on a warm worker
-            _wr = _ytw_run(args, YT_CKF_TIMEOUT, abort, "ytck", url)
+            _wr = _ytw_run(args, limit, abort, "ytck", url)
             if not _wr.fallback:
                 route = "worker"
                 timed_out = _wr.timed_out or _wr.why == "deadline"
                 err = _wr.err or ""
-                ok = _wr.ok and os.path.exists(dst)
+                ok = _wr.ok and (whole is not None or os.path.exists(dst))
             else:
                 route = "subprocess"
                 _wt = time.time()
@@ -1473,7 +1558,7 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
                                  start_new_session=True)
         if p is not None:
             try:
-                _o, e = p.communicate(timeout=YT_CKF_TIMEOUT)
+                _o, e = p.communicate(timeout=limit)
             except subprocess.TimeoutExpired:
                 timed_out = True
                 _killpg(p)
@@ -1483,7 +1568,7 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
                     with abort.lock:
                         abort.procs.discard(p)
             err = (e or b"").decode("utf-8", "replace")
-            ok = p.returncode == 0 and os.path.exists(dst)
+            ok = p.returncode == 0 and (whole is not None or os.path.exists(dst))
     except Exception as ex:                    # the copy or the spawn failed: a failed row
         err = "ERROR %s" % type(ex).__name__
         if p is not None:
@@ -1494,8 +1579,12 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
                 os.remove(ck)
             except OSError:
                 pass
+    if whole is not None and not (abort is not None and abort.dead):
+        ok = _yt_whole_land(whole, os.path.splitext(dst)[0], dst, seconds, ok)
     if abort is not None and abort.dead:
         ok, kind = False, "abandoned"
+    elif ok and whole is not None and whole["partial"]:
+        kind = "partial"                       # out of time with the head landed: no verdict on the account
     else:
         kind = "ok" if ok else _ytckf_kind(err, timed_out)
     now = time.time()
@@ -1519,6 +1608,8 @@ def _dl_yt_ckf_go(url, dst, seconds, abort, scan):
     tlog("yt_ck", now - t0, url=url, ok=ok, kind=kind, scan_n=scan.n, hour_n=hour,
          **dict(({"acct": _ytckf_label(path)} if multi else {}),
                 **({"route": route} if route else {}),
+                **({"whole": whole["why"], "mb": whole.get("mb"), "ext": whole.get("ext")}
+                   if whole is not None else {}),
                 **({} if ok else {"err": _ytckf_err(err)})))
     if not ok:
         return None
@@ -5457,6 +5548,51 @@ def _vote_alias(k, known):
     return k
 
 
+# CRATE_POSTED_WHOLE (whole-title-1224, Thursday 24 December 2026), default OFF. Reel DhLab-hAS1o: all three as-posted
+# windows named "LET THE WORLD BURN x you broke my heart" at no skew, two of them at one place because the clip repeats a
+# section, so CRATE_POSTED_HOLD3 (three at one place) let the vote decide. The 14-rate sweep then heard "Let The World Burn -
+# PHONK REMIX", another act's remix of the first half, at three rates, and it took the name. ON: when the as-posted title
+# holds every song word of the rival's title and at least one more (brackets, edit words and joiners aside, _song_words),
+# and POSTED_WHOLE_N or more as-posted windows answered its own track at no skew, the longer title keeps the name. Anywhere
+# in the track: the title itself is the second piece of evidence. It never saves a probe (the tie's sweep still runs), so no
+# hunt starts sooner. Beside another scan it stands aside, as the short hold does (TWO SCANS AT ONCE). When the comments name
+# the rival (its artist or its treatment, and none of the longer title's extra words) the vote decides, as today. Replayed
+# on 573 named scans of 17 to 24 December and the 75 recorded tables: 3 names fixed, 2 the same song under its own title, 1
+# can't tell, no known-right name changed (references/findings/whole-title-2026-12-24.md in the addify-engine skill).
+POSTED_WHOLE = _speed_flag("CRATE_POSTED_WHOLE", False)
+POSTED_WHOLE_N = 2
+
+
+def _song_words(title):
+    """A title's own words: no brackets, no edit words (EDIT_WORDS, _TEMPO_WORDS), no joiners. Read by _posted_whole only."""
+    t = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", _ascii_fold(title or ""))
+    t = _TEMPO_WORDS.sub(" ", EDIT_WORDS.sub(" ", t))
+    return {w for w in (_title_key(t) or "").split() if w not in ("x", "vs", "feat", "ft", "prod", "and", "up", "super", "ultra")}
+
+
+def _posted_whole(posted_hit, raw, rival_hits, hw=None):
+    """CRATE_POSTED_WHOLE (see the flag). `raw` = every as-posted window's hit carrying the posted key, `rival_hits` = the
+    hits the vote keyed to the rival. -> a dict for the tlog when the as-posted title keeps the name, else None. Pure."""
+    if not (POSTED_WHOLE and posted_hit and rival_hits) or _junk_id(posted_hit):
+        return None
+    pw, rw = _song_words(posted_hit.get("title")), _song_words(rival_hits[0].get("title"))
+    if not rw or not rw < pw:
+        return None
+    sid = posted_hit.get("key")
+    n = len({h.get("offset") for h in raw or [] if h and sid and h.get("key") == sid and float(h.get("rate") or 1.0) == 1.0
+             and h.get("timeskew") is not None and abs(float(h["timeskew"])) <= POSTED_EXACT_SKEW})
+    if n < POSTED_WHOLE_N:
+        return None
+    if hw:
+        # _hint_support can't tell these two apart (it counts any shared word): the crowd named the rival when the
+        # comments hold a word only the rival has, its artist's or its treatment's, and none of the longer title's own
+        def own(h):
+            return {w for w in (_title_key("%s %s" % (h.get("title"), h.get("artist") or "")) or "").split() if len(w) >= 4}
+        if any(w in hw for w in own(rival_hits[0]) - own(posted_hit)) and not any(w in hw for w in pw - rw if len(w) >= 4):
+            return None
+    return {"n": n, "more": sorted(pw - rw)[:6]}
+
+
 def _vk(title, known=()):
     """THE base-song vote's title key. Exactly _title_key unless CRATE_VOTE_ALIAS is on."""
     if not VOTE_ALIAS:
@@ -6912,6 +7048,25 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 tlog("posted_reup", 0.0, posted=(hits[0].get("title") or "")[:80],
                      rival=((rival_hits or [{}])[0].get("title") or "")[:80], **_rp)
             return bool(_rp)
+        def _whole_block(rival_hits):
+            # CRATE_POSTED_WHOLE: a rival named by part of the as-posted title does not take the name from it
+            try:
+                _w = _posted_whole(hits[0], _posted_raw, rival_hits, hw)
+            except Exception:
+                _w = None                # never fatal: the vote runs as before
+            if _w and scans_near():
+                tlog("posted_whole_near", 0.0, posted=(hits[0].get("title") or "")[:80])
+                _w = None
+            if _w:
+                tlog("posted_whole", 0.0, posted=(hits[0].get("title") or "")[:80],
+                     rival=((rival_hits or [{}])[0].get("title") or "")[:80], **_w)
+                # the hunt keeps what the overruled title had: a hunt at all on a licensed Instagram sound
+                # (server._edit_worthy) and its own search lane (as for CRATE_POSTED_HOLD3)
+                hits[0]["held_short"] = True
+                _pr = _posted_rival(hits[0], rival_hits[0], raw=_posted_raw)
+                if _pr:
+                    hits[0]["posted_rival"] = _pr
+            return bool(_w)
         if groups:
             key_posted = _key(posted)
             # NEVER use max(groups, key=_key) to find a rival - on a tie it silently
@@ -6950,7 +7105,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                     best = posted
                 elif _reup_block(groups.get(best)):
                     best = posted
-            if best != posted and _key(best) > key_posted:
+            if best != posted and _key(best) > key_posted and not _whole_block(groups.get(best)):
                 win = dict(_consensus_id(groups[best], hints) or groups[best][0])
                 win["at"] = off0
                 rest = [h for h in hits
@@ -6985,7 +7140,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                     tlog("tie_confirm", time.time() - _hc0,
                          broke=bool(_key(best) != key_posted))
                 if (best != posted and _key(best) > key_posted
-                        and not _reup_block(groups.get(best))):
+                        and not _reup_block(groups.get(best)) and not _whole_block(groups.get(best))):
                     win = dict(_consensus_id(groups[best], hints) or groups[best][0])
                     win["at"] = off0
                     rest = [h for h in hits
@@ -7010,8 +7165,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 # agreement can never credit (see the note in _vote_key)
                 pick = _consensus_id(clean or pool, hints, offset=False)
                 pk = _vk(pick.get("title"), groups) if pick else None
-                if pick and pk and pk != posted and not _reup_block(
-                        [h for h in (clean or pool) if _vk(h.get("title"), [pk]) == pk]):
+                _pg = [h for h in (clean or pool) if _vk(h.get("title"), [pk]) == pk] if pk else []
+                if pick and pk and pk != posted and not _reup_block(_pg) and not _whole_block(_pg):
                     win = dict(pick); win["at"] = off0
                     rest = [h for h in hits
                             if _vk(h.get("title"), groups) not in (posted, pk)]
@@ -14200,6 +14355,10 @@ class _SeekRun(object):
         self._ctx = {}
         self._clip_dur = None
         self._ex = None
+        self._wx = None             # CRATE_YT_WHOLE=measure: its reads' own thread
+        self.whole = {}             # CRATE_YT_WHOLE: url -> request ("raw" once the track landed)
+        self.whole_named = 0
+        self.measure = False        # True on the copy a measured read runs on (whole_measure)
         self.closed = False
         # CRATE_PAIR_READ: the two songs' word sets (None = off, or a one-song clip)
         self.pair = None
@@ -14237,6 +14396,7 @@ class _SeekRun(object):
             pfx, self._pfx = self._pfx, None
             pq, self._pq = self._pq, []
             pfq, self._pfq = self._pfq, []
+            wx, self._wx = self._wx, None
         for _j in pq:
             _j["fut"].cancel()
         for _q in pfq:
@@ -14244,6 +14404,8 @@ class _SeekRun(object):
         for _x in (px, pfx):
             if _x is not None:
                 _x.shutdown(wait=False, cancel_futures=True)
+        if wx is not None:
+            wx.shutdown(wait=False, cancel_futures=True)
         if ex is not None:
             ex.shutdown(wait=False)
         if sx is not None:
@@ -14552,6 +14714,96 @@ class _SeekRun(object):
                           "state": "head", "slide": False}
             n += 1
         return n
+
+    def whole_want(self, c, clip_ctx, ck):
+        """CRATE_YT_WHOLE: this YouTube row holds a cookie slot; ask for its whole track when the clip
+        sits later in the song than a head shows. Refused rows keep today's 20 s download."""
+        u = (c or {}).get("url") or ""
+        if (YT_WHOLE == "off" or not _is_yt_row(c) or u not in ck.picked or u in ck.tried
+                or u in self.whole or c.get("dl_seconds")):
+            return False
+        e = self.entry_for(c.get("title"))
+        if e is not None:
+            sp = self.section_plan(c, e, clip_ctx) if float(e["m0"]) >= SEEK_MIN_AT else "start"
+            if isinstance(sp, str):
+                return False
+            why, need = "placed", sp["st"] + sp["span"]
+        elif self.slide is not None and self._names_slide(c.get("title") or "") and not _seek_is_mix(c):
+            if self.whole_named >= YT_WHOLE_NAMED:
+                return False
+            why, need = "named", SLIDE_START + SLIDE_SPAN
+        else:
+            return False
+        d = _dur_s(c)
+        cap = YT_WHOLE_MAX_S if YT_WHOLE == "on" else YT_WHOLE_MEASURE_S
+        no = "length unknown" if d <= 0 else "too long" if d > cap else None
+        tlog("yt_whole", 0.0, url=u[:120], why=why, need=round(min(need, d or need), 1), dur=d, refused=no)
+        if no:
+            return False
+        self.whole_named += why == "named"
+        self.whole[u] = ck.whole[u] = {"why": why, "dur": d, "raw": None, "partial": False}
+        return True
+
+    def whole_file(self, c):
+        """The row's landed track for a section read: "on", or a measured read's copy of this run."""
+        if YT_WHOLE != "on" and not self.measure:
+            return None
+        return (self.whole.get((c or {}).get("url") or "") or {}).get("raw")
+
+    def whole_drop(self, c):
+        """RETENTION: the track goes once nothing will read it."""
+        w = self.whole.get((c or {}).get("url") or "")
+        if w and w.get("raw"):
+            try:
+                os.remove(w["raw"])
+            except OSError:
+                pass
+            w["raw"] = None
+
+    def whole_measure(self, c, v, head, clip_audio, clip_ctx, tmp, idx):
+        """CRATE_YT_WHOLE=measure: what this row's section read would have been, read after the row's
+        own scores, on copies, off the wave. Never waited for."""
+        if not (self.whole.get(c.get("url") or "") or {}).get("raw"):
+            return
+        with self.lock:
+            if self.closed:
+                return
+            if self._wx is None:
+                self._wx = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ytwhole")
+            m = copy.copy(self)
+            m.lock, m._ctx, m.measure, m.settled = threading.Lock(), {}, True, False
+            m._ex = m._sx = m._lx = m._wx = m._px = m._pfx = m.pair_go = None
+            m._pq, m._pfq = [], []              # the copy's close() must not cancel the scan's CRATE_PAIR_READ reads
+            m.slides = m.slides_weak = 0
+            _dir_read(tmp, self._wx.submit(     # CRATE_READ_DIR_HOLD: the folder stays until it is read
+                m._whole_measured, {k: c.get(k) for k in ("url", "title", "duration", "source")},
+                dict(v), head, clip_audio, clip_ctx, tmp, idx + 5000))
+
+    def _whole_measured(self, c, v, head, clip_audio, clip_ctx, tmp, idx):
+        t0, sk, err = time.time(), None, None
+        try:
+            _RecallLane._yield_cpu({})
+            sk = self.rescore(c, v, head, clip_audio, clip_ctx, tmp, idx)
+            if sk is not None and sk.get("pending") is not None:
+                sk = sk["pending"].result(timeout=30)
+        except Exception as ex:
+            err = type(ex).__name__
+        finally:
+            sk = sk or {}
+            sec = sk if sk.get("adopt") else (sk.get("alt") or {})
+            tlog("yt_whole_read", time.time() - t0, url=(c.get("url") or "")[:120], meas=sk.get("meas"),
+                 would=bool(sk.get("adopt")), aside=bool(sk.get("alt")), fp=sec.get("fp") or sk.get("sec_fp"),
+                 core=sec.get("core"), speed=(sec.get("v") or {}).get("speed"),
+                 at=(sec.get("row") or {}).get("seek_at"), head_fp=v.get("fp"), head_core=v.get("core"),
+                 **({"error": err} if err else {}))
+            for x in (sec.get("path"),):
+                if x and x != head:
+                    try:
+                        os.remove(x)
+                    except OSError:
+                        pass
+            self.close()
+            self.whole_drop(c)
 
     def section_plan(self, c, e, clip_ctx):
         """Where to fetch, before any download: -> dict or a skip reason (str).
@@ -14899,6 +15151,9 @@ class _SeekRun(object):
                             break
                     info["fetch_wait"] = round(time.time() - _tf, 3)
                     info["fetch"] = round(time.time() - pre["t0"], 3)
+                elif self.whole_file(c):        # CRATE_YT_WHOLE: the track is here, no fetch
+                    got, _ = _yt_whole_cut(self.whole_file(c), sec, st, span)
+                    info["via"], info["fetch"] = "whole", round(time.time() - _tf, 3)
                 else:
                     if not self._take_fetch(reserve=head_ok):
                         info["skip"] = "cap"
@@ -15035,7 +15290,7 @@ class _SeekRun(object):
                     except OSError:
                         pass
             info["meas"] = out["meas"]
-            tlog("seek_moff", time.time() - t0, **info)
+            tlog("yt_whole_moff" if self.measure else "seek_moff", time.time() - t0, **info)
 
 
     def _names_slide(self, title):
@@ -15050,12 +15305,13 @@ class _SeekRun(object):
         sl = self.slide
         hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
         title = c.get("title") or ""
-        a_hit = self._names_slide(title)
+        a_hit = self._names_slide(title) or bool(c.get("_named_up"))      # CRATE_NAMED_UPLOAD
         b_hit = SLIDE_CORE_LO <= hc < CORE_KEEP
         named = a_hit
         a_hit = a_hit and (b_hit or hf >= SLIDE_TITLE_FP or (hc >= CORE_EDIT and hf >= SEEK_FP_OK))
-        weak = SLIDE_WEAK and named and not (a_hit or b_hit) and _late_url_ok(c)
-        own = bool(OWN_READ and sl.get("own") and _late_url_ok(c)
+        weak = (SLIDE_WEAK and named and not (a_hit or b_hit)
+                and (_late_url_ok(c) or bool(self.whole_file(c))))
+        own = bool(OWN_READ and sl.get("own") and (_late_url_ok(c) or bool(self.whole_file(c)))
                    and _own_record(c, sl.get("title"), sl["own"]["artist"]))
         weak = weak or (own and not (a_hit or b_hit))
         if not (a_hit or b_hit or weak) or _seek_is_mix(c):
@@ -15175,7 +15431,10 @@ class _SeekRun(object):
             if not got and not self.closed:
                 _to = SLIDE_FETCH_TIMEOUT if late is None else \
                     SECT_LATE_TIMEOUT - (time.time() - _tf)
-                if _to >= 3.0:
+                if late is None and self.whole_file(c):     # CRATE_YT_WHOLE
+                    got, _ = _yt_whole_cut(self.whole_file(c), sec, st, span)
+                    info["via"] = "whole"
+                elif _to >= 3.0:
                     _how = _slide_how(out.get("weak"))
                     if SLIDE_FAST_ALL and not out.get("weak"):
                         info["hunts"] = _hunt_count()
@@ -15315,7 +15574,9 @@ class _SeekRun(object):
                 out["adopt"] = False
                 info["late"] = True
             info["cpu"] = round(time.thread_time() - _c0, 3)    # SECT-1218: this thread's CPU
-            tlog("seek_slide", time.time() - t0, **info)
+            if info.get("via") == "whole" and not self.measure:
+                self.whole_drop(c)
+            tlog("yt_whole_slide" if self.measure else "seek_slide", time.time() - t0, **info)
 
     def slide_join(self, rows, hb=None, only_late=False, keep_pending=False, wait=None):
         """The ranking pass: wait at most SLIDE_JOIN_WAIT (never past a live hunt cap) for the
@@ -16005,6 +16266,157 @@ def song_slot_rows(cands, wave, skip=(), own=False):
                          key=lambda c: c["_slot_x"])[:room]
 
 
+# CRATE_NAMED_UPLOAD (credit-1224, Thursday 24 December 2026), default OFF. THE REEL'S OWN TEXT NAMED THE
+# UPLOAD AND NOTHING DOWNLOADED IT (findings/daily-2026-12-24.md, "Patterns"). In _dl_priority title_hits
+# is yes or no, so an upload carrying every word of the credit ties with one that shares a single word, and
+# then the artist's name, a "slowed" in the title and the plays decide. Three reels, three ways to lose it:
+#   - the credit is the upload's own title, the first SoundCloud row of the hunt's first search, and
+#     fourteen "slowed + reverb" uploads of other songs went ahead of it;
+#   - the caption is "A x B" and so is the upload, first on YouTube for the pair searches, below every
+#     row that names A's artist;
+#   - the caption is the title of the poster's own upload, and no search ever put the two together.
+# With the flag on, up to NAMED_UPLOAD_N rows whose title carries EVERY word the text names (of an "Artist -
+# Title" credit, the artist may be the channel) go first in wave 1. They take places in the head, they
+# add none: a download beside wave 1 costs landed ones elsewhere (onesong-2026-12-21.md, CRATE_SONG_SLOTS).
+# They are picked once, before wave 1: picked again before dl_main they would push out, and so strip, a row
+# wave 1 has already scored. A caption that passes also gets one YouTube search with the poster's name,
+# beside the broad search and never waited for; only rows that qualify join the pool. A picked SoundCloud
+# row may be read past its first 20 s like one that names Shazam's song (slide_rescore), at the same bars.
+# What does not count (nu_words, nu_phrase): one word, the poster's name alone, a list of three or more
+# songs, more than NAMED_WORDS_MAX words, and text that says nothing Shazam did not. A caption also has to
+# name part of the song Shazam heard, and is believed when it is a pair or the upload is the poster's.
+NAMED_UPLOAD = _speed_flag("CRATE_NAMED_UPLOAD", False)
+NAMED_UPLOAD_N = 2
+NAMED_WORDS_MAX = 6
+NAMED_ROW_EXTRA = 2             # words an upload's title may carry besides the text's
+_NU_STOP = _LANE_STOP | set("""official audio video music song songs sound sounds original track lyrics lyric tiktok
+reel reels edits viral trend trending fyp foryou new best part hour full free download visualizer single records
+unreleased snippet copyright intended credit credits name""".split())
+_NU_JOIN = re.compile(r"\s+(?:x|vs\.?|versus)\s+|\s*[/|,+&;]\s*", re.I)
+_NU_PAIR = re.compile(r"\s(?:x|vs\.?|versus)\s", re.I)
+_NU_LEAD = re.compile(r"^\W*(?:song|track|audio|sound|music)\s*(?:name|id)?\s*[:=]\s*", re.I)
+_NU_FEAT = re.compile(r"[\(\[]\s*(?:feat|ft|featuring|prod)\b[^\)\]]*[\)\]]|\b(?:feat|ft|featuring|prod)\b.*$", re.I)
+
+
+def _nu_text(s):
+    s = re.sub("[\u2018\u2019\u00b4'`]", "", s or "").replace("\u00d7", " x ")
+    return fold_name(re.sub("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]", " ", s))       # an emoji is a gap
+
+
+def nu_words(s):
+    """The words of a credit, caption or title that name something, in order: 3 letters or more, no
+    treatment words ("slowed", "remix"), no channel words."""
+    out = []
+    for w in re.findall(r"[a-z0-9]+", EDIT_WORDS.sub(" ", _nu_text(s).lower().replace("_", " "))):
+        if len(w) >= 3 and w not in _NU_STOP and w not in out:
+            out.append(w)
+    return out
+
+
+def _nu_handles(*names):
+    """The part of each poster name an upload's channel would share ("some.name_01" -> "some", "name")."""
+    return {w for n in names for w in re.findall(r"[a-z0-9]+", _nu_text(n).lower().replace("_", " "))
+            if len(w) >= 5 and w not in _NU_STOP and not EDIT_WORDS.search(w)}
+
+
+def nu_phrase(text, base_title, base_artist, posters=()):
+    """-> the words an upload has to carry to be the one `text` names, or None (see CRATE_NAMED_UPLOAD)."""
+    t = _NU_FEAT.sub(" ", _nu_text(text))
+    w = nu_words(t)
+    if not 2 <= len(w) <= NAMED_WORDS_MAX or sum(1 for p in _NU_JOIN.split(t) if nu_words(p)) > 2:
+        return None
+    if any(all(x in _norm_name(p) for x in w) for p in posters if p):
+        return None
+    if set(w) <= set(nu_words(base_title)) | set(nu_words(base_artist)):
+        return None
+    return w
+
+
+def nu_caption(caption, base_title, base_artist, posters=()):
+    """-> (words, text, pair) for a caption that names an upload, or None. Its first line up to the first
+    @name, #tag or link; "Title - chatter" is read up to the dash first, then "Artist - Title" whole."""
+    line = next((x for x in re.split(r"[\r\n]+", caption or "") if nu_words(x)), "")
+    line = re.split(r"[@#]|https?:|www\.", re.sub(r"^\s*(?:[@#]\S+\s+)+", "", _NU_LEAD.sub("", line)))[0]
+    parts = [p for p in re.split(r"\s+[-\u2013\u2014|~]\s+", line) if p.strip()]
+    song = set(nu_words(re.sub(r"[\(\[].*?[\)\]]", " ", base_title or "")))
+    for t in [parts[0], " ".join(parts[:2])] if parts else []:
+        w = nu_phrase(t, base_title, base_artist, posters)
+        if w and song & set(w):
+            return w, _clean(_nu_text(t)), bool(_NU_PAIR.search(_nu_text(t)))
+    return None
+
+
+class _NamedUpload(object):
+    """CRATE_NAMED_UPLOAD for one hunt: what the reel's text names, the caption's search, and the rows
+    marked `_named_up`, which _dl_priority puts first."""
+
+    def __init__(self, credit_title, credit_author, caption, base_title, base_artist, handle):
+        posters = [p for p in (credit_author, handle) if p]
+        self.t0, self.own, self.want = time.time(), _nu_handles(*posters), []
+        self.artist = set(nu_words(base_artist)) | set(nu_words(base_title))
+        self.q, self.fut = None, None
+        if _is_named_credit(credit_title):
+            w = nu_phrase(credit_title, base_title, base_artist, posters)
+            if w:
+                # "Artist - Title": the artist may be the channel's name instead (`chan`)
+                self.want.append(("credit", w, True, bool(re.search(r"[-\u2013\u2014]\s", credit_title))))
+        cap = nu_caption(caption, base_title, base_artist, posters) if base_title else None
+        if cap:
+            self.want.append(("caption", cap[0], cap[2], False))
+            name = max(_nu_handles(handle or credit_author) or [""], key=len)
+            self.q = ("%s %s" % (cap[1], name)).strip()
+            ex = ThreadPoolExecutor(max_workers=1)
+            self.fut = ex.submit(_run_search, ("ytsearch8:", "youtube", self.q))
+            ex.shutdown(wait=False)
+
+    def fits(self, c):
+        """How this row answers the text: (not the poster's own, words to spare), or None."""
+        have = nu_words(c.get("title"))
+        up = _norm_name(c.get("uploader"))
+        own = any(h in up for h in self.own)
+        best = None
+        for _via, w, sure, chan in self.want:
+            miss = [y for y in w if y not in have]
+            if not (sure or own) or (miss and not (chan and len(w) - len(miss) >= 2 and all(y in up for y in miss))):
+                continue
+            x = sum(1 for y in have if y not in w and y not in self.artist and y not in up)
+            if x <= NAMED_ROW_EXTRA and (best is None or x < best):
+                best = x
+        if (best is None or _is_compilation(c) or OTHER_RENDITION.search(_ascii_fold(c.get("title") or ""))
+                or (c.get("source") == "soundcloud" and abs(_dur_s(c) - 30.0) < 0.01)):
+            return None                 # a 30.0 s SoundCloud row is a snippet
+        return (not own, best)
+
+    def mark(self, cands, term_hits, priority):
+        """Mark up to NAMED_UPLOAD_N rows, the caption search's own included when it has answered."""
+        new, back = [], self.fut is not None and self.fut.done() and not self.fut.exception()
+        if back:
+            have = {c.get("url") for c in cands}
+            new = [c for c in self.fut.result() if c.get("url") not in have and self.fits(c)][:NAMED_UPLOAD_N]
+            term_hits(new)
+            cands.extend(new)
+        ok = sorted((self.fits(c), priority(c), i) for i, c in enumerate(cands)
+                    if not c.get("fast_carry") and self.fits(c))
+        for _f, _p, i in ok[:NAMED_UPLOAD_N]:
+            cands[i]["_named_up"] = True
+        tlog("named_upload", time.time() - self.t0, want=[x[:2] for x in self.want], q=self.q,
+             searched=back, new=len(new), fit=len(ok),
+             rows=[[(cands[i].get("title") or "")[:60], (cands[i].get("url") or "")[:120]]
+                   for _f, _p, i in ok[:NAMED_UPLOAD_N]])
+
+
+def named_upload(*args):
+    """-> _NamedUpload, or None when the flag is off or the text names nothing. Never raises."""
+    if not NAMED_UPLOAD:
+        return None
+    try:
+        nu = _NamedUpload(*args)
+        return nu if nu.want else None
+    except Exception as e:
+        tlog("named_upload", 0.0, setup_error=type(e).__name__)
+        return None
+
+
 def _head_quota(cands, max_dl, where="head"):
     """The download head every main wave uses: _sc_quota, then CRATE_W1_SRC_QUOTA's YouTube cap
     when on. Off, this is `_sc_quota(cands, max_dl)` exactly. One tlog row when the cap cut."""
@@ -16554,6 +16966,12 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
             tlog("yt_ck_plan", 0.0, urls=_ckn,
                  wave=wave or ("fast" if start == FAST_FILE_BASE else "batch"))
     _seek = _seek_run() if SEEK_MOFF else None     # CRATE_SEEK_MOFF, read on the calling thread
+    if YT_WHOLE != "off" and _ck is not None and _seek is not None:
+        for c in todo:
+            try:
+                _seek.whole_want(c, clip_ctx, _ck)
+            except Exception as e:              # NEVER FATAL: today's 20 s download
+                tlog("yt_whole", 0.0, error=type(e).__name__)
     if todo:
         _hunt_call(_hk, "q", len(todo))
         _hunt_rows(todo)        # WAIT CARD 1223: nobody listening unless CRATE_WAIT_CARD is on
@@ -16706,6 +17124,13 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                                     pre=_pre, batch=_skb, fast=(start == FAST_FILE_BASE))
             except Exception:
                 _sk = None
+            if YT_WHOLE == "measure":
+                try:
+                    _seek.whole_measure(c, v, got, clip_audio, clip_ctx, tmp, start + i)
+                except Exception as e:
+                    tlog("yt_whole_read", 0.0, error=type(e).__name__)
+            elif YT_WHOLE == "on" and not (_sk is not None and _sk.get("pending") is not None):
+                _seek.whole_drop(c)             # nothing else will read this track
             if _sk is not None:
                 _sk_head = {"v": v, "path": got}
                 if _sk.get("adopt"):
@@ -17762,6 +18187,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             f_sc = _sc_ex.submit(search_edits, queries, 8)
             _sc_ex.shutdown(wait=False)
 
+    _nu = named_upload(credit_title, credit_author, caption, base_title if shazam_reliable else None,
+                       base_artist, handle)     # CRATE_NAMED_UPLOAD: None unless on
+
     # ------------------------------------------- THE CREATOR LANE STARTS NOW TOO
     # It used to be submitted after the fast path, next to the web search, and read on
     # the web search's clock. On a fast-path miss that start came late by the whole fast
@@ -18286,7 +18714,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # "Moonlight #jerseyclub" (TXKUMOON) get downloaded, never buried by plays.
         edit_char = bool((dir_word and dir_word in t) or "bass" in t or "reverb" in t
                          or genre_hit)
-        return (-(c["title_hits"] >= 1),   # is this the right song at all
+        return (-bool(c.get("_named_up")),  # CRATE_NAMED_UPLOAD: the reel's own text names it
+                -(c["title_hits"] >= 1),   # is this the right song at all
                 -_artist_hit(c),            # the CONFIRMED artist's own upload
                 -held_plain_row(c, posted_rival, song_terms),   # a held name's plain upload (else a no-op)
                 int(_is_compilation(c)),    # a mix CONTAINING the song isn't the edit
@@ -18376,6 +18805,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # moved. The final scored pool is kept byte-identical to the serial version's (see
     # the parity strip below), so this changes WHEN work happens, never WHAT is scored.
     _term_hits(cands)
+    if _nu is not None:
+        try:                            # NEVER FATAL: no mark = the hunt exactly as without the flag
+            _nu.mark(cands, _term_hits, _dl_priority)
+        except Exception as e:
+            tlog("named_upload", 0.0, error=type(e).__name__)
 
     # ---- STREAMING HOOK (read-only). Decides whether a just-verified candidate is
     # solid enough to show the user NOW, using the same `keep` admission and the same

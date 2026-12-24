@@ -378,12 +378,14 @@ class PhoneFirst(unittest.TestCase):
     def setUp(self):
         reset()
         self.saved = (P.HEDGE_S, P.ANSWER_TIMEOUT, P.LATE_MAX_S, P.CLAIM_TIMEOUT)
+        self.saved2, P.HEDGE2_S = P.HEDGE2_S, 0.0
         P.HEDGE_S, P.ANSWER_TIMEOUT, P.LATE_MAX_S, P.CLAIM_TIMEOUT = 0.4, 0.4, 3.0, 0.5
         self.stop = _th.Event()
 
     def tearDown(self):
         self.stop.set()
         P.HEDGE_S, P.ANSWER_TIMEOUT, P.LATE_MAX_S, P.CLAIM_TIMEOUT = self.saved
+        P.HEDGE2_S = self.saved2
 
     def test_server_refuses_slow_phone_answers_scan_not_throttled(self):
         UP["bad"] = {0: 429, 1: 429, 2: 429, 3: 429}
@@ -418,6 +420,50 @@ class PhoneFirst(unittest.TestCase):
         self.assertEqual(sess.n["hedged"], 1)
         self.assertEqual(sess.n["late"], 0)
         self.assertIsNone(sess.degraded)
+
+    def _two(self, first, second, h2):
+        """Two scans' probes on one phone, `first` then `second` seconds to answer. -> (secs of the 2nd, session)"""
+        P.HEDGE2_S = h2
+        sess = P.PhoneSession("k" + "e" * 20)
+        fake_phone(sess, first, PHONE_HIT, self.stop)
+        phone_scan(sess)
+        self.stop.set(); time.sleep(0.05); self.stop = _th.Event()
+        time.sleep(max(0.0, first - 0.3))              # the first late answer is out of the way
+        fake_phone(sess, second, PHONE_HIT, self.stop)
+        t0 = time.time()
+        phone_scan(sess)
+        return time.time() - t0, sess
+
+    def test_hedge2_a_proven_slow_phone_waits_less(self):
+        off, s0 = self._two(1.0, 1.0, 0.0)
+        self.stop.set(); self.stop = _th.Event()
+        on, s1 = self._two(1.0, 1.0, 0.1)
+        self.assertGreaterEqual(off, 0.4)               # the full HEDGE_S again
+        self.assertLess(on, off - 0.2)
+        self.assertEqual((s0.n["hedged"], s1.n["hedged"]), (2, 2))
+        self.assertTrue(s1.slow)
+
+    def test_hedge2_a_first_probe_still_gets_the_full_wait(self):
+        P.HEDGE2_S = 0.05
+        sess = P.PhoneSession("k" + "f" * 20)
+        fake_phone(sess, 0.2, PHONE_HIT, self.stop)     # slower than HEDGE2_S, inside HEDGE_S
+        ans, _ = phone_scan(sess)
+        self.assertEqual((ans or {}).get("title"), "Phone Song")
+        self.assertEqual(sess.n["hedged"], 0)
+
+    def test_hedge2_a_quick_answer_ends_it(self):
+        P.HEDGE2_S = 0.3
+        sess = P.PhoneSession("k" + "g" * 20); sess.slow = True
+        fake_phone(sess, 0.02, PHONE_HIT, self.stop)
+        ans, _ = phone_scan(sess)
+        self.assertEqual((ans or {}).get("title"), "Phone Song")
+        self.assertFalse(sess.slow)
+
+    def test_hedge2_never_longer_than_hedge(self):
+        P.HEDGE2_S = 9.0
+        self.assertEqual(P._hedge_s(True), P.HEDGE_S)
+        P.HEDGE2_S = 0.0
+        self.assertEqual(P._hedge_s(True), P._hedge_s())
 
     def test_hedge_off_is_the_old_stall(self):
         P.HEDGE_S = 0.0

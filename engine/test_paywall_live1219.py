@@ -31,7 +31,7 @@ YEARLY, MONTHLY = "com.addify.app.unlimited.yearly", "com.addify.app.unlimited.m
 STORE = r"""window.ADDIFY_NATIVE={platform:'%(P)s',version:'1.1',share:true,store:true};
 window.__calls=[];
 (function(){var C=window.__pwm||{};
- var rows=function(){return [{id:'%(M)s',name:'Addify Plus Monthly',price:'$4.99',amount:4.99,period:'month'},
+ var rows=function(){return [{id:'%(M)s',name:'Addify Plus Monthly',price:'$4.99',amount:4.99,period:'month',trial:'3 days free',trialValue:3,trialUnit:'day'},
    {id:'%(Y)s',name:'Addify Plus Yearly',price:'$24.99',amount:24.99,period:'year',trial:'3 days free',trialValue:3,trialUnit:'day'}];};
  window.webkit={messageHandlers:{addify:{postMessage:function(){}},
   addifyStore:{postMessage:function(m){m=m||{}; window.__calls.push(m.op);
@@ -46,9 +46,9 @@ window.webkit={messageHandlers:{addify:{postMessage:function(){}}}};"""
 INSET = r"""document.addEventListener('DOMContentLoaded',function(){var s=document.createElement('style');
 s.textContent='#onb,#paywall.pwe{--ob-st:%dpx;--ob-sb:%dpx}'; document.head.appendChild(s);});"""
 SEEN = "localStorage.setItem('addify-onboarded','1');localStorage.setItem('addify-pin-shown','1');"
-LEGAL_Y = ("3 days free, then $24.99 per year. Auto-renews until cancelled. Cancel anytime in your Apple ID settings "
+LEGAL_Y = ("3 days free, then $4.99 per month. Auto-renews until cancelled. Cancel anytime in your Apple ID settings "
            "at least 24 hours before renewal.")
-LEGAL_Y_PLAY = ("3 days free, then $24.99 per year. Auto-renews until cancelled. Cancel anytime in the Google Play app "
+LEGAL_Y_PLAY = ("3 days free, then $4.99 per month. Auto-renews until cancelled. Cancel anytime in the Google Play app "
                 "under Payments and subscriptions.")
 H_ONB, S_ONB = "Shazam not finding that edit from Instagram?", "Addify finds exact edits, mashups and remixes."
 H_E2, S_E2 = "Found the song but not the right version?", "Addify searches SoundCloud and YouTube for it."
@@ -133,6 +133,7 @@ async def main():
         async def tap_try(pg, settle=900):
             await pg.click("#ob-try"); await pg.wait_for_timeout(settle)
         async def section(name, fn):   # a section that throws is one FAIL, and the next section still runs
+            if os.environ.get("SEC") and name not in os.environ["SEC"].split(","): return   # run part of the file
             try: await fn()
             except Exception as e: check("X-" + name, "section ran to the end", False, str(e)[:300])
 
@@ -158,11 +159,11 @@ async def main():
                       s["ig"] and s["bars"] == 16 and s["found"] == "Exact version found" and s["edit"] == EDIT and s["hi"] == "(Mashup)" and
                       s["by"] == "aaron on SoundCloud" and s["heroLabel"] == "A reel, found as its exact upload: " + EDIT + ", by aaron on SoundCloud.", s)
                 t = s["tiles"]
-                check("O4", lab + ": plan tiles side by side, Yearly first and chosen with SAVE 58% and 'About $2.08 a month', Monthly 'Billed every month'",
-                      len(t) == 2 and t[0]["name"] == "Yearly" and t[0]["checked"] == "true" and t[0]["tag"] == "SAVE 58%" and t[0]["price"] == "$24.99" and
-                      t[0]["per"] == "per year" and t[0]["small"] == "About $2.08 a month" and t[0]["green"] and
-                      t[1]["name"] == "Monthly" and t[1]["checked"] == "false" and t[1]["price"] == "$4.99" and t[1]["per"] == "per month" and
-                      t[1]["small"] == "Billed every month" and not t[1]["tag"], t)
+                check("O4", lab + ": plan tiles side by side, Monthly first and chosen ('Billed every month'), Yearly beside it with SAVE 58% and 'About $2.08 a month'",
+                      len(t) == 2 and t[1]["name"] == "Yearly" and t[1]["checked"] == "false" and t[1]["tag"] == "SAVE 58%" and t[1]["price"] == "$24.99" and
+                      t[1]["per"] == "per year" and t[1]["small"] == "About $2.08 a month" and t[1]["green"] and
+                      t[0]["name"] == "Monthly" and t[0]["checked"] == "true" and t[0]["price"] == "$4.99" and t[0]["per"] == "per month" and
+                      t[0]["small"] == "Billed every month" and not t[0]["tag"], t)
                 check("O5", lab + ": 'Start 3-day free trial', Apple's terms line, Terms / Privacy / Restore, the free button; no close X",
                       s["go"] and s["go"]["text"] == "Start 3-day free trial" and not s["go"]["disabled"] and s["go"]["vis"] and s["legal"] == LEGAL_Y and
                       s["links"] == [["Terms of Use", "https://support.addify.app/terms.html", "_blank"],
@@ -323,10 +324,10 @@ async def main():
             n0 = len(ctx.reqs)
             await pg.click("#ob-pwgo"); await pg.wait_for_timeout(900)
             s = await onb(pg)
-            check("B1", "Start 3-day free trial buys the yearly plan; Plus on goes on to Try it; the pill reads Unlimited",
+            check("B1", "Start 3-day free trial buys the monthly plan; Plus on goes on to Try it; the pill reads Unlimited",
                   s["calls"].count("buy") == 1 and s["open"] and s["h"] == "Let's try it on a reel" and s["pill"] == "Unlimited", s)
-            check("S3", "/ev counts the purchase as pw_buy, pw_buy_yearly, pw_paid_yearly (the paywall's own names) plus onb_pw_buy, onb_pw_paid",
-                  all(e in evs(ctx, n0) for e in ("pw_buy", "pw_buy_yearly", "onb_pw_buy", "pw_paid_yearly", "onb_pw_paid")) and
+            check("S3", "/ev counts the purchase as pw_buy, pw_buy_monthly, pw_paid_monthly (the paywall's own names) plus onb_pw_buy, onb_pw_paid",
+                  all(e in evs(ctx, n0) for e in ("pw_buy", "pw_buy_monthly", "onb_pw_buy", "pw_paid_monthly", "onb_pw_paid")) and
                   "pw_open" not in evs(ctx, n0), evs(ctx, n0))
             check("X2", "No page errors buying from the card", not pg.errs, pg.errs)
             await ctx.close()
@@ -337,18 +338,18 @@ async def main():
             n0 = len(ctx.reqs)
             await pg.click("#ob-pwgo"); await pg.wait_for_timeout(700)
             s = await pw(pg, "onb")
-            check("B2", "Monthly chosen: the button reads Continue; Apple's sheet cancelled leaves the card as it was, button on, no message",
-                  s1["tiles"][1]["checked"] == "true" and s1["go"]["text"] == "Continue" and s["open"] and not s["go"]["disabled"] and not s["msg"] and
+            check("B2", "Yearly chosen: the terms follow it, the button keeps the trial; Apple's sheet cancelled leaves the card as it was, button on, no message",
+                  s1["tiles"][1]["checked"] == "true" and s1["go"]["text"] == "Start 3-day free trial" and s1["legal"].startswith("3 days free, then $24.99 per year.") and s["open"] and not s["go"]["disabled"] and not s["msg"] and
                   s["calls"].count("buy") == 1, [s1["go"], s["go"], s["msg"]])
-            check("S4", "/ev counts pw_buy, pw_buy_monthly, onb_pw_buy and pw_cancel_monthly", 
-                  all(e in evs(ctx, n0) for e in ("pw_buy", "pw_buy_monthly", "onb_pw_buy", "pw_cancel_monthly")) and "onb_pw_paid" not in evs(ctx, n0), evs(ctx, n0))
+            check("S4", "/ev counts pw_buy, pw_buy_yearly, onb_pw_buy and pw_cancel_yearly", 
+                  all(e in evs(ctx, n0) for e in ("pw_buy", "pw_buy_yearly", "onb_pw_buy", "pw_cancel_yearly")) and "onb_pw_paid" not in evs(ctx, n0), evs(ctx, n0))
             await ctx.close()
             # PAYLOG 1224: every way a buy can end leaves one step name, and none of them reads as a paid or cancelled one
             for ans, ev in (("failed", "pw_fail_monthly"), ("pending", "pw_pend_monthly"), ("unverified", "pw_unver_monthly"),
                             ("busy", "pw_busy_monthly"), ("reject", "pw_err_monthly")):
                 ctx, pg = await fresh(pwm={"pro": False, "buy": ans})
                 await to_share(pg); await tap_try(pg, 900)
-                await pg.click("#ob-pwb .pwplan[data-i='1']"); await pg.wait_for_timeout(250)
+                await pg.click("#ob-pwb .pwplan[data-i='0']"); await pg.wait_for_timeout(250)
                 n0 = len(ctx.reqs)
                 await pg.click("#ob-pwgo"); await pg.wait_for_timeout(700)
                 got = [e for e in evs(ctx, n0) if e.startswith("pw_")]
@@ -429,7 +430,7 @@ async def main():
                 t = s["tiles"]
                 check("E2", lab + ": the same proof, tiles, button, terms and links, and a Close button",
                       s["edit"] == EDIT and s["found"] == "Exact version found" and s["by"] == "aaron on SoundCloud" and s["ig"] and
-                      len(t) == 2 and t[0]["checked"] == "true" and t[0]["small"] == "About $2.08 a month" and t[0]["tag"] == "SAVE 58%" and
+                      len(t) == 2 and t[0]["checked"] == "true" and t[0]["name"] == "Monthly" and t[1]["small"] == "About $2.08 a month" and t[1]["tag"] == "SAVE 58%" and
                       s["go"]["text"] == "Start 3-day free trial" and s["legal"] == LEGAL_Y and len(s["links"]) == 3 and
                       s["x"] and s["x"]["vis"] and s["x"]["label"] == "Close" and not s["notnow"], s)
                 check("C4", lab + ": no 'Cancel by' and no free-scan count on E2", "cancel by" not in s["all"].lower() and "free scan" not in s["all"].lower(), s["all"])

@@ -444,13 +444,13 @@ async def main(html, pages_dir, yml, only):
             if want(7):
                 ctx, pg = await page(sk={"buy": "success", "buyMs": 4000})
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(500)
-                await pg.evaluate("()=>document.querySelector(\".pwplan[data-i='1']\").click()"); await pg.wait_for_timeout(150)
+                await pg.evaluate("()=>document.querySelector(\".pwplan[data-i='0']\").click()"); await pg.wait_for_timeout(150)
                 await pg.evaluate("()=>document.getElementById('pwgo').click()"); await pg.wait_for_timeout(300)
                 await pg.evaluate("()=>document.getElementById('pwx').click()"); await pg.wait_for_timeout(300)
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(500)
                 s = await pg.evaluate(SH)
                 check("R7", "A sheet reopened while the Monthly purchase runs shows Monthly, 'Continue' (no trial button), the monthly terms, all locked",
-                      s["checked"] == ["false", "true"] and s["go"] == "Continue" and s["goDis"] and "$4.99 per month" in s["legal"]
+                      s["checked"] == ["true", "false"] and s["go"] == "Continue" and s["goDis"] and "$4.99 per month" in s["legal"]
                       and "free" not in s["legal"] and all(s["plansDis"]) and s["buys"] == ["com.addify.app.unlimited.monthly"], s)
                 await pg.wait_for_timeout(4000)
                 s2 = await pg.evaluate(SH)
@@ -548,9 +548,9 @@ async def main(html, pages_dir, yml, only):
                 await pg.keyboard.press("Shift+Tab"); await pg.wait_for_timeout(150)
                 await pg.keyboard.press("Space"); await pg.wait_for_timeout(300)
                 s2 = await pg.evaluate("()=>{var a=document.activeElement; return {i:a&&a.getAttribute('data-i'), checked:a&&a.getAttribute('aria-checked'), go:document.getElementById('pwgo').textContent};}")
-                check("R12", "Space on Monthly selects it and focus stays on that same row (not rebuilt), with the button and terms following; back to Yearly the same way",
-                      s["same"] and s["i"] == "1" and s["checked"] == "true" and s["go"] == "Continue" and "$4.99 per month" in s["legal"]
-                      and s2["i"] == "0" and s2["checked"] == "true" and s2["go"].startswith("Start"), {"monthly": s, "yearly": s2})
+                check("R12", "Space on Yearly selects it and focus stays on that same row (not rebuilt), with the button and terms following; back to Monthly the same way",
+                      s["same"] and s["i"] == "1" and s["checked"] == "true" and s["go"].startswith("Start") and "$24.99 per year" in s["legal"]
+                      and s2["i"] == "0" and s2["checked"] == "true" and s2["go"] == "Continue", {"yearly": s, "monthly": s2})
                 await close(ctx)
         except Exception as e:
             check("H", "section finished: R9 .. R12", False, "%s: %s" % (type(e).__name__, str(e)[:300]))

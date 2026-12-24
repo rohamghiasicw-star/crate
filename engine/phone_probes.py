@@ -101,9 +101,18 @@ if HEDGE_S > 0 and not (os.environ.get("CRATE_PHONE_CEILING") or "").strip():
     CEILING = max(CEILING, LATE_MAX_S + 0.5)
 
 
-def _hedge_s():
+# CRATE_PHONE_HEDGE2_S (0 = off, the default): the wait once this phone has shown it is slow. Roham's scan of
+# Thu 24 Dec 2026 on a choking Wi-Fi: three rounds of probes each gave the phone its full 4 s before the server
+# was asked, and the server then answered in 0.3 s; the name took 26.6 s. 7 days of live scans: 25 of 565 had
+# three or more such probes, median 28.2 s to the name against 9.4 s with none. So after one hedged probe the
+# next ones wait this long, until the phone answers one inside it again (a cold start is slow once, then fast).
+HEDGE2_S = float(os.environ.get("CRATE_PHONE_HEDGE2_S", "0") or 0)
+
+
+def _hedge_s(slow=False):
     """How long the phone has a probe to itself: HEDGE_S, never past ANSWER_TIMEOUT."""
-    return min(HEDGE_S, ANSWER_TIMEOUT) if HEDGE_S > 0 else 0.0
+    h = min(HEDGE_S, HEDGE2_S) if slow and HEDGE2_S > 0 else HEDGE_S
+    return min(h, ANSWER_TIMEOUT) if HEDGE_S > 0 else 0.0
 # NAMING.md 2026-09-30. The page also sends ?kit= on /edits and /edits/stream, and the engine
 # binds it there too, so a hunt that has to redo the naming half (its /base session is gone:
 # a restart, the page's /edits fallback) asks the same phone instead of the server's Shazam,
@@ -208,6 +217,7 @@ class PhoneSession(object):
         self.polled = False
         self.closed = False
         self.degraded = None          # None, or why: "absent" / "unclaimed" / "late" / "errors"
+        self.slow = False             # CRATE_PHONE_HEDGE2_S: the last hedge ran out on this phone
         self.misses = 0
         self._cv = threading.Condition()
         self._queue = collections.deque()
@@ -440,9 +450,12 @@ class PhoneSession(object):
         the server together; the first real answer wins. -> ("phone", answer dict),
         ("server", hit) or raises (TimeoutError: nobody answered by LATE_MAX_S; Throttled:
         Shazam refused the server's call and the phone never answered)."""
-        done, _ = await asyncio.wait({af}, timeout=max(0.05, job.t0 + _hedge_s() - time.time()))
+        done, _ = await asyncio.wait({af}, timeout=max(0.05, job.t0 + _hedge_s(self.slow) - time.time()))
         if done:
+            if time.time() - job.t0 <= HEDGE2_S:
+                self.slow = False
             return "phone", af
+        self.slow = True                        # only read with HEDGE2_S on
         self.n["hedged"] += 1
         st = asyncio.ensure_future(self._server(path, server))
         srv_err = None
