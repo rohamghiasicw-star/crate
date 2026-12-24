@@ -11323,6 +11323,8 @@ class _RecallLane(object):
                             "slide": bool(_sk.get("slide"))}
             if _sk.get("weak"):
                 row["_seek"]["weak"] = True
+            if _sk.get("own"):
+                row["_seek"]["own"] = True
             if _sk.get("own_mix"):
                 row["_seek"]["own_mix"] = True
         if PAIR_READ and (whole or self.prefix not in ("so", "pk")) and self.seek is not None \
@@ -13376,6 +13378,69 @@ def _slide_how(weak):
     return "all" if SLIDE_FAST_ALL and _hunt_count() <= 1 else None
 
 
+# CRATE_OWN_READ (house-1224, Thursday 24 December 2026), default OFF. THE RECORD SHAZAM NAMED WAS FETCHED AND PUT
+# AWAY. A house track opens with half a minute of drums and the clip sits one to four minutes in, so the first
+# 20 s of the right upload score like any other song's. CRATE_SLIDE_WEAK's three reads go to whichever rows land
+# first, remixes and mashups included, and its bar (0.73) is above what a clip filmed in a crowd reads. Test box,
+# PAWSA clips from DJ sets: "The Groovy Cat" from the artist's own account was never read (0.631 against 0.523
+# reversed, 1:53 in, the DJ 3.2% fast), "Too Cool To Be Careless" from the same account read 0.703 / core 0.947
+# at 1:15 and was refused. With the flag on, for a row that IS the named record (_own_record: the whole name
+# Shazam gave, its remix words included, by that artist, and no other word):
+#   - it gets a whole-upload read of its own, OWN_READ_MAX a scan, on top of the reads other rows get;
+#   - the clip's speed as Shazam's own time skew gives it is tried first (a DJ's pitch fader), and a match at a
+#     speed Shazam did not hear does not count;
+#   - it needs OWN_READ_FP and OWN_READ_GAP over the reversed copy. The gap is what tells house tracks apart:
+#     core reads 1.000 on another record at the same tempo.
+# Like a weak read it only counts when nothing else could be the answer (_weak_moot), and every crown gate runs.
+# Only for a named song Shazam gave no place in (seek_plan's "slide"): a placed one has its section read.
+OWN_READ = _speed_flag("CRATE_OWN_READ", False)
+LONE_NAME = _speed_flag("CRATE_LONE_NAME", False)       # server._lone_answer
+OWN_READ_MAX = 2
+OWN_READ_FP = 0.625
+OWN_READ_GAP = 0.10
+OWN_READ_SPEED = 0.03                   # |log2| between the match's speed and one Shazam heard
+OWN_READ_WAIT = 5.0                     # the proof of "Ease My Mind" landed 3.4 s after a hunt with no answer had ended
+OWN_READ_LEFT = 8.0                     # ...with this much left before the scan's own deadline
+OWN_READ_SPAN = 390.0                   # an extended mix runs five to six minutes; SLIDE_SPAN ends at 208 s
+# words that leave a title the same record ("Extended Mix"). "remix", "edit", "slowed" ... are not here
+_OWN_PLAIN = {"original", "mix", "extended", "version", "official", "audio", "video", "music", "full", "out", "now",
+              "free", "dl", "download", "hq", "hd", "the", "and", "feat", "ft", "featuring", "with", "radio", "club",
+              "unreleased", "id", "rip", "ripped", "premiere", "mp3", "m4a", "wav"}
+
+
+def _own_words(t):
+    t = re.sub(r"['\u2018\u2019`]", "", _ascii_fold(t or "").lower())
+    return re.findall(r"[a-z0-9]+", t)
+
+
+def _own_record(c, title, artist):
+    """CRATE_OWN_READ: is upload `c` the record Shazam named (`title` by `artist`)? Its title holds every word of the
+    name, brackets included, and nothing else but the artist, the uploader and _OWN_PLAIN; and the artist is in it."""
+    want = set(_own_words(re.sub(r"[\(\[]\s*(feat|ft|featuring|with)\b.*?[\)\]]", " ", title or "", flags=re.I))) - _OWN_PLAIN
+    by = {w for w in _own_words(artist) if len(w) > 1} - _OWN_PLAIN
+    row, up = _own_words(c.get("title")), _own_words(c.get("uploader"))
+    if not want or not by or not want <= set(row):
+        return False
+    feat = set(_own_words(" ".join(re.findall(r"\b(?:feat|ft|featuring|with)\b([^\)\]]*)", title or "", re.I))))
+    if any(w not in want and w not in by and w not in feat and w not in up and w not in _OWN_PLAIN for w in row):
+        return False
+    handle = "".join(up) + "".join(_own_words((c.get("url") or "").split("/")[3] if (c.get("url") or "").count("/") >= 3
+                                              else ""))
+    return any(w in row or (len(w) >= 4 and w in handle) for w in by)
+
+
+def own_rows(cands, skip, sl):
+    """CRATE_OWN_READ: the named record's uploads wave 1 left out (`skip`: ids of the rows it has), the most played
+    first, up to OWN_READ_MAX of them in the wave all told. "THE GROOVY CAT", 6.3 million plays, came after every edit
+    of it in the head and was left to the recall lane, which had not read it when the hunt ended."""
+    if not (sl and sl.get("own")):
+        return []
+    own = [c for c in cands if not c.get("_done") and not c.get("fast_carry") and _late_url_ok(c)
+           and _own_record(c, sl.get("title"), sl["own"]["artist"])]
+    room = OWN_READ_MAX - sum(id(c) in skip for c in own)
+    return sorted((c for c in own if id(c) not in skip), key=lambda c: -(c.get("plays") or 0))[:max(0, room)]
+
+
 _CROWN_SPEED_WORD = re.compile(r"\b(slowed|slow ?(and|\+|&) ?reverb|sped ?up|speed ?up|nightcore|daycore|"
                                r"fast(er)?|quick|chopped|screwed|pitch(ed)?|tekk)\b", re.I)
 
@@ -13545,6 +13610,33 @@ def _sc_snippet(url, timeout=8):
         _SC_SNIP_MEMO.clear()
     _SC_SNIP_MEMO[url] = (time.time(), out)
     return out
+
+
+def _key_kept(x, speed, tmp, idx):
+    """CRATE_OWN_READ: `x` played at `speed` with its key kept (ffmpeg atempo), as a deck with key lock does."""
+    a, b = (os.path.join(tmp, "sl%d_k%s.wav" % (idx, n)) for n in "ab")
+    try:
+        _verify._write_wav(x, a)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "1", "-i", a, "-af", "atempo=%.5f" % speed, b],
+                       capture_output=True, timeout=20, check=True)
+        return _verify._decode(b, len(x) / float(_verify.SR) / speed + 2)
+    except Exception:
+        return x
+    finally:
+        for p in (a, b):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def _own_speed_ok(v, sl):
+    """CRATE_OWN_READ: is the match at a speed Shazam heard the song at (its rate alone when it gave no skew)?"""
+    try:
+        v = float(v)
+        return v > 0 and any(abs(np.log2(v / float(x))) <= OWN_READ_SPEED for x in (sl["own"]["v"] or [sl.get("s") or 1.0]))
+    except (TypeError, ValueError, KeyError, ZeroDivisionError):
+        return False
 
 
 def _fp_slide(a, b):
@@ -13732,10 +13824,16 @@ def _seek_words(title, strip_tags=True, want=None):
 SEEK_EARLY_OFF = 24.0   # only windows starting inside the scored head (+ the fp's 4 s) count
 
 
-def seek_plan(fp, hits):
+def seek_plan(fp, hits, every=None):
     """_seek_plan, plus CRATE_PAIR_READ's mark: a clip with two songs always has a plan, and it says
-    which songs the whole-upload reads look for first. Flag off: _seek_plan's answer, untouched."""
+    which songs the whole-upload reads look for first. Flag off: _seek_plan's answer, untouched.
+    CRATE_OWN_READ: `every`, all of Shazam's answers (`hits` holds the ones that came with a place in the song, and a
+    scan that needs the whole-upload reads has none of those), gives the named record's reads its artist and speeds."""
     plan = _seek_plan(fp, hits)
+    if OWN_READ and (plan or {}).get("slide"):
+        plan = dict(plan, slide=dict(plan["slide"], own={
+            "artist": ((fp or {}).get("artist") or "")[:120], "v": _own_speeds(fp, every),
+            "key": _own_speeds(fp, every, True)}))
     if not ((PAIR_READ or PAIR_PICKS_ON) and SEEK_MOFF):
         return plan
     pair = _pair_titles(fp, hits)
@@ -13886,6 +13984,30 @@ def _slide_info(fp):
     except (TypeError, ValueError):
         sp = 1.0
     return {"title": t[:120], "tkey": _title_key(t), "s": round(sp, 4)}
+
+
+def _own_speeds(fp, hits, kept=False):
+    """CRATE_OWN_READ: the speeds Shazam heard the named song at, (1 + time skew) / rate, the one most answers agree
+    on first, three at most. Two titles alike can be two releases: Massano's "The Feeling" answered at 1.035
+    and at 0.934 on one clip, and the second is the record. `kept`: only the ones a DJ deck plays with the key locked,
+    the tempo off and the pitch where it was ("Ease My Mind (Odd Mob Remix)": time skew 0.0166, frequency -0.0001)."""
+    tk, got = _title_key((fp or {}).get("title")), []
+    for h in hits or []:
+        if kept:
+            try:
+                if abs(float(h.get("rate") or 1.0) - 1.0) > 0.001 or abs(float(h["ts"])) < 0.008 or abs(float(h["fs"])) > 0.004:
+                    continue
+            except (TypeError, ValueError, KeyError):
+                continue
+        sp = None if h.get("junk") or h.get("kept") or h.get("ts") is None or _title_key(h.get("title")) != tk else _seek_speed(h)
+        if not sp or not 0.5 <= sp <= 2.0:
+            continue
+        g = next((g for g in got if abs(np.log2(sp / g[0])) <= 0.015), None)
+        if g:
+            g[1] += 1
+        else:
+            got.append([sp, 1])
+    return [round(float(g[0]), 4) for g in sorted(got, key=lambda g: -g[1])][:3]
 
 
 def seek_plan_arm(plan):
@@ -14052,6 +14174,7 @@ class _SeekRun(object):
                 self.slide = None
         self.slides = 0             # SLIDE: whole-upload reads started
         self.slides_weak = 0        # CRATE_SLIDE_WEAK: those of a named row with a weak head
+        self.slides_own = 0         # CRATE_OWN_READ: those of the named record itself
         self._sx = None             # SLIDE: the reads' own executor (async, see slide_rescore)
         self._lx = None             # SECT-1218: the late / short reads' own executor
         self.slide_waited = None
@@ -14932,6 +15055,9 @@ class _SeekRun(object):
         named = a_hit
         a_hit = a_hit and (b_hit or hf >= SLIDE_TITLE_FP or (hc >= CORE_EDIT and hf >= SEEK_FP_OK))
         weak = SLIDE_WEAK and named and not (a_hit or b_hit) and _late_url_ok(c)
+        own = bool(OWN_READ and sl.get("own") and _late_url_ok(c)
+                   and _own_record(c, sl.get("title"), sl["own"]["artist"]))
+        weak = weak or (own and not (a_hit or b_hit))
         if not (a_hit or b_hit or weak) or _seek_is_mix(c):
             return None
         out = {"entry": sl["tkey"], "meas": "unmeasured", "adopt": False, "mix": False,
@@ -14953,10 +15079,16 @@ class _SeekRun(object):
         with self.lock:
             lim = SLIDE_MAX if b_hit else max(0, SLIDE_MAX - SLIDE_RESERVE)
             # CRATE_SLIDE_WEAK: a weak read never uses up a slot one of today's rows may still ask for
-            used = self.slides if weak else self.slides - self.slides_weak
-            if used >= lim or self.closed or (weak and self.slides_weak >= SLIDE_WEAK_MAX):
+            # CRATE_OWN_READ: nor does the named record's own read, which has places of its own
+            used = self.slides - self.slides_own - (0 if weak else self.slides_weak)
+            if own and self.slides_own < OWN_READ_MAX and not self.closed:
+                self.slides_own += 1
+                out["own"] = True
+                if weak:
+                    out["weak"] = True
+            elif used >= lim or self.closed or (weak and self.slides_weak >= SLIDE_WEAK_MAX):
                 return None
-            if weak:
+            elif weak:
                 self.slides_weak += 1
                 out["weak"] = True
             self.slides += 1
@@ -14965,13 +15097,16 @@ class _SeekRun(object):
             # pass joins it (slide_join, SLIDE_JOIN_WAIT at most) before seek_settle.
             if self._sx is None:
                 # CRATE_SLIDE_WEAK: its reads have threads of their own, so none of today's waits behind one
-                self._sx = ThreadPoolExecutor(max_workers=max(1, SLIDE_MAX + SLIDE_WEAK_MAX * SLIDE_WEAK),
+                self._sx = ThreadPoolExecutor(max_workers=max(1, SLIDE_MAX + SLIDE_WEAK_MAX * SLIDE_WEAK
+                                                                  + OWN_READ_MAX * OWN_READ),
                                               thread_name_prefix="slide")
             snap = {k: c.get(k) for k in ("url", "title", "duration")}
             fut = _dir_read(tmp, self._sx.submit(self._slide_read, snap, dict(v), clip_audio, clip_ctx, tmp,
                                                  idx, bud, b_hit, dict(out)))
             if weak:
                 fut._weak = True
+            if out.get("own"):
+                fut._own = True
         return {"pending": fut, "entry": sl["tkey"], "slide": True}
 
     def _slide_read(self, c, v, clip_audio, clip_ctx, tmp, idx, bud, b_hit, out, late=None):
@@ -14998,7 +15133,8 @@ class _SeekRun(object):
             dur = _dur_s(c)
             if late is None:
                 st = SLIDE_START
-                span = SLIDE_SPAN if not dur else min(SLIDE_SPAN, dur - st)
+                span = OWN_READ_SPAN if out.get("own") else SLIDE_SPAN
+                span = span if not dur else min(span, dur - st)
             else:
                 st, span = late["st"], late["span"]
                 if dur and late["kind"] == "short":
@@ -15063,14 +15199,19 @@ class _SeekRun(object):
             except Exception:
                 pass
             hyps += [(float(sl.get("s") or 1.0), "shazam"), (1.0, "copy")]
+            if out.get("own"):
+                hyps = [(float(x), "skew%d" % i) for i, x in enumerate(sl["own"]["v"])] + hyps
+                info["own"] = True
+            keyed = [(float(x), "key%d" % i) for i, x in enumerate((sl["own"].get("key") or [])[:1])] if out.get("own") else []
             uniq = []
             for vh, tag in hyps:
                 if 0.5 <= vh <= 2.0 and all(abs(np.log2(vh / u[0])) > 0.015 for u in uniq):
                     uniq.append((vh, tag))
+            uniq = keyed + uniq
             info["hyps"] = [(round(a, 4), b) for a, b in uniq]
             loc = None                       # (slide fp, section s of clip t=0, vh, tag)
             for vh, tag in uniq:
-                ys = _verify._resample_by(xs, vh)
+                ys = _key_kept(xs, vh, tmp, idx) if tag.startswith("key") else _verify._resample_by(xs, vh)
                 wq = os.path.join(tmp, "sl%d_%s.wav" % (idx, tag))
                 paths.append(wq)
                 _verify._write_wav(ys, wq)
@@ -15100,6 +15241,22 @@ class _SeekRun(object):
             paths.append(w)
             cut(got, w, woff, 1.0, span=20)
             vv = _verify.verify(clip_audio, w, 20, clip_ctx=clip_ctx)
+            rw = w
+            if out.get("own") and abs(np.log2(loc[2])) > 0.012:
+                # CRATE_OWN_READ: verify() reads the speed off the spectrum, which a crowd blurs. The slide has
+                # placed the clip at this one, so the window is scored with it undone as well
+                rw = os.path.join(tmp, "sl%d_v.wav" % idx)
+                paths.append(rw)
+                _kk = loc[3].startswith("key")          # its speed is a pitch ratio: 1.0 when the key was kept
+                _wx = _verify._decode(w, 20)
+                _verify._write_wav(_key_kept(_wx, loc[2], tmp, idx) if _kk else _verify._resample_by(_wx, loc[2]), rw)
+                v2 = _verify.verify(clip_audio, rw, 20, clip_ctx=clip_ctx)
+                if float(v2.get("fp") or 0) > float(vv.get("fp") or 0):
+                    vv = dict(v2, speed=round((1.0 if _kk else loc[2]) * float(v2.get("speed") or 1.0), 4))
+                    if _kk:
+                        info["tempo"] = round(loc[2], 4)
+                else:
+                    rw = w
             bf, bc = float(vv.get("fp") or 0), float(vv.get("core") or 0)
             out["meas"] = "section"
             out["sec_fp"] = bf
@@ -15107,10 +15264,17 @@ class _SeekRun(object):
                         speed=vv.get("speed"))
             ok = (bf >= (SLIDE_WEAK_FP if out.get("weak") else SEEK_FP_OK) and bc >= CORE_EDIT
                   and bf >= hf + SEEK_FP_GAIN)
-            if ok:
-                rf = self._reversed_fp(w, clip_audio, clip_ctx, tmp, idx)
+            own_ok = bool(out.get("own") and bf >= OWN_READ_FP and bc >= CORE_EDIT and bf >= hf + SEEK_FP_GAIN
+                          and (_own_speed_ok(vv.get("speed"), sl)
+                               or (info.get("tempo") and abs(np.log2(float(vv.get("speed") or 9))) <= OWN_READ_SPEED)))
+            if ok or own_ok:
+                rf = self._reversed_fp(rw, clip_audio, clip_ctx, tmp, idx)
                 info["rev_fp"] = None if rf is None else round(rf, 4)
-                ok = rf is not None and bf - rf >= SEEK_REV_GAP
+                ok = ok and rf is not None and bf - rf >= SEEK_REV_GAP
+                if own_ok and not ok:           # CRATE_OWN_READ: its own bar, and it gives way as a weak read does
+                    ok = rf is not None and bf - rf >= OWN_READ_GAP
+                    out["weak"] = True
+                    info["own_bar"] = ok
                 if not ok:
                     with self.lock:
                         self.rev_refused += 1
@@ -15162,7 +15326,7 @@ class _SeekRun(object):
         on its row for the ranking pass (it reads "unmeasured" meanwhile), `wait` its own bound."""
         pend = [c for c in rows if c.get("_slide_fut") is not None
                 and (not only_late or getattr(c["_slide_fut"], "_sect_meta", None) is not None)]
-        if SLIDE_WEAK and not only_late and _weak_moot(rows):       # never waited for either
+        if (SLIDE_WEAK or OWN_READ) and not only_late and _weak_moot(rows):       # never waited for either
             for c in [c for c in pend if getattr(c["_slide_fut"], "_weak", False)]:
                 c.pop("_slide_fut")
                 c.pop("_slide_head", None)
@@ -15177,6 +15341,13 @@ class _SeekRun(object):
         _t = time.time()
         if futs and wait > 0:
             concurrent.futures.wait(futs, timeout=wait)
+        _own = [f for f in futs if getattr(f, "_own", False) and not f.done()] if OWN_READ and not only_late else []
+        if _own:                        # CRATE_OWN_READ: worth a few seconds past the hunt's cap, never the scan's
+            _dl = getattr(hb, "deadline", None)
+            _ow = OWN_READ_WAIT - (time.time() - _t)
+            _ow = _ow if not _dl else min(_ow, _dl - time.time() - OWN_READ_LEFT)
+            if _ow > 0:
+                concurrent.futures.wait(_own, timeout=_ow)
         self.slide_waited = round(time.time() - _t, 2)
         n = 0
         for c in pend:
@@ -15211,8 +15382,10 @@ class _SeekRun(object):
                           "state": "head", "slide": bool(sk.get("slide", True))}
             if sk.get("weak"):
                 c["_seek"]["weak"] = True
+            if sk.get("own"):
+                c["_seek"]["own"] = True
             n += 1
-        if SLIDE_WEAK and (self.slides_weak or self.slot_weak) and _weak_moot(rows):
+        if (SLIDE_WEAK or OWN_READ) and (self.slides_weak or self.slides_own or self.slot_weak) and _weak_moot(rows):
             for c in rows:
                 if (c.get("_seek") or {}).get("weak"):
                     c.pop("_seek")
@@ -15498,7 +15671,8 @@ def _kept_sec(c):
     sec = sk.get("sec")
     v = sec.get("v") if isinstance(sec, dict) and sk.get("meas") == "section" else None
     if (not isinstance(v, dict) or not sec.get("path") or float(v.get("core") or 0) < CORE_EDIT
-            or float(v.get("fp") or 0) < (SLIDE_WEAK_FP if sk.get("weak") else KEEP_PROVEN_FP)):
+            or float(v.get("fp") or 0) < (OWN_READ_FP if OWN_READ and sk.get("own") else
+                                          SLIDE_WEAK_FP if sk.get("weak") else KEEP_PROVEN_FP)):
         return None
     return sec
 
@@ -18313,6 +18487,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 _style_x = _style_extra(_style_pool, wave1, core_title)
             tlog("style_quota", 0.0, n=len(_style_x), why=_style_why,
                  titles=[(c.get("title") or "")[:60] for c in _style_x])
+        if OWN_READ and not _light:     # CRATE_OWN_READ: the named record rides wave 1 the way the style rows do
+            _ow_x = own_rows(cands, {id(c) for c in wave1 + _style_x}, getattr(_seek_run(), "slide", None))
+            if _ow_x:
+                _style_x = _style_x + _ow_x
+                tlog("own_rows", 0.0, rows=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120]] for c in _ow_x])
         # CRATE_HEARD_LINE: the heard line's rows (and the lone pair's) go to the HEAD of wave 1 when
         # their search is back, waited for HEARD_W1_WAIT at most; a later search gets the "hd" lane
         if _hd_search is not None and not _light:
@@ -19253,7 +19432,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         return max(0.0, _hb.deadline - time.time() - TEMPO_LANE_WAIT
                    - (IG_PAID_LANE_WAIT if paid_hints is not None else 0.0))
 
-    if SLIDE_WEAK or SEEK_OWN_MIX or (_seek_run() is not None and _seek_run().pair):
+    if SLIDE_WEAK or OWN_READ or SEEK_OWN_MIX or (_seek_run() is not None and _seek_run().pair):
         # for _may_crown: does the row name the artist
         for c in cands:
             c["_ah"] = _artist_hit(c)

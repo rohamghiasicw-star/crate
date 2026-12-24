@@ -2803,6 +2803,143 @@ def _parse_named_song(text):
     return None, t
 
 
+# CRATE_CAPTION_TRACK (house-1224, Thursday 24 December 2026), default OFF. SHAZAM HAS NOTHING AND THE CAPTION SAYS IT.
+# House pages post DJ clips of tracks nobody has released, so Shazam is silent at every speed, and the caption reads
+# "artist, artist- title (unreleased) @ the festival". comment_song_hints wants a space on both sides of the dash and
+# refuses "(Unreleased)", and the bare-caption step stops at 60 characters, so the scan ended at "No song here". On
+# the test reel SoundCloud had two uploads of that very audio (fp 0.96 and 0.94, test box). With the flag on, a silent
+# scan with no other claim reads one "artist - title" line out of a caption that also carries a music word. It is
+# a claim like any other caption's: it seeds the hunt, and verify() still decides every link.
+# The same line also takes over from a name that rests on a single off-speed Shazam answer (_lone_answer).
+CAPTION_TRACK = (os.environ.get("CRATE_CAPTION_TRACK") or "0").strip().lower() in ("1", "true", "on", "yes")
+_CT_MUSIC = re.compile(r"\b(unreleased|remix|bootleg|rework|re-?edit|vip|track ?id|id drop|out now|forthcoming|free (dl|download)|"
+                       r"tech ?house|house ?music|deep ?house|afro ?house|ukg|uk ?garage|speed ?garage|dnb|drum ?and ?bass|"
+                       r"techno|dj ?set|boiler ?room|rave|new ?music|mashup)\b", re.I)
+_CT_LEAD = re.compile(r"^(.*\btrack ?id|\W*(id ?drop|id|song|track|tune|music|now playing|playing|new))\s*(:|//|\||-{2,})\s*", re.I)
+# "(Unreleased)", "[FREE DL]", "out now ..." and "@ the venue" are not part of the name
+_CT_TAIL = re.compile(r"\s*([\(\[]\s*(unreleased|out now|forthcoming|free (dl|download)|id|live)[^\)\]]*[\)\]]|\b(out now|unreleased|"
+                      r"forthcoming|free (dl|download))\b.*$|@\s.*$)", re.I)
+_CT_NOT_NAME = {"edit", "edits", "credit", "credits", "audio", "video", "media", "song", "music", "sound", "via", "cc", "dc",
+                "ib", "part", "day", "me", "you", "link", "tickets", "follow", "tag", "comment", "pov", "date", "when", "where"}
+
+
+def _caption_track(desc):
+    """CRATE_CAPTION_TRACK: "Artist - Title" from a caption that names its track, or None. Pure."""
+    text = desc or ""
+    if not _CT_MUSIC.search(text.replace("#", " ")):
+        return None
+    for ln in text.splitlines():
+        t = re.sub(r"https?://\S+|@(?=\w)", " ", ln.split("#")[0])      # tags and shout-outs come after the name
+        t = _CT_TAIL.sub("", _CT_LEAD.sub("", t))
+        t = "".join(c for c in t if not (0x1F000 <= ord(c) <= 0x1FAFF or 0x2600 <= ord(c) <= 0x27BF or ord(c) in (0xFE0F, 0x200D)))
+        m = re.split(r"\s+[-\u2013\u2014]\s*|\s*[-\u2013\u2014]\s+", re.sub(r"\s+", " ", t).strip(" .,|"), maxsplit=1)
+        if len(m) != 2:
+            continue
+        a, b = (x.strip(" .,|\"'") for x in m)
+        if not all(re.search(r"[^\W\d_]{2}", x) and len(x) <= 70 and len(x.split()) <= 9 and x.lower() not in _CT_NOT_NAME
+                   for x in (a, b)):
+            continue
+        return "%s - %s" % (a, b)
+    return None
+
+
+# CRATE_LONE_NAME (house-1224, Thursday 24 December 2026), default OFF. ONE ANSWER OUT OF TWENTY IS NOT A NAME. House
+# tracks share drum loops and one-shots, so on a bootleg or an unreleased track Shazam is silent and one probe out of 5
+# to 26 answers with some other house record, a little off speed. Test box, 6 of 9 such names were wrong: "Flight
+# Mode" for Yello's Oh Yeah, "Keep Rocking" for Jump Around, "John Rambo" for Rumble, "Trance Dance Man 1" for
+# Dom Dolla's HEAVEN, "666" for Murder on the Dancefloor, whose licensed TikTok credit said so. With the flag on:
+#   - the platform's licensed credit takes the name from such an answer;
+#   - when the answer's time skew and frequency skew also disagree (a real match moves both alike), or a licensed credit
+#     too weak to name the song names another one, the hunt runs on the answer as today, and if no upload proves it
+#     the card says it is not sure, as it does for a likely-wrong cover. Not when the caption or a comment says the name:
+#     one answer is often another producer's version of the right song.
+# Live, 17 to 24 December, scans that ran alone: 13 names rest on such an answer, 7 of them with skews that disagree,
+# one of those crowned (it keeps its name). The one voted right has skews that agree.
+LONE_NAME = E.LONE_NAME
+
+
+def _lone_answer(fp, hits, off_key=False):
+    """Does the name rest on ONE Shazam answer of the whole scan, at a speed that is not the clip's own? Two answers, or
+    one at the clip's exact speed, are left alone: six of the eight live crowns that rest on one answer are exact.
+    `off_key`: and its time skew and frequency skew are more than 0.004 apart."""
+    tk = E._title_key((fp or {}).get("title"))
+    own = {(h.get("off"), h.get("rate")): h for h in hits or []
+           if tk and not h.get("kept") and E._title_key(h.get("title")) == tk}
+    if len(own) != 1:
+        return False
+    h = next(iter(own.values()))
+    try:
+        ts = float(h["ts"])
+        fs = float(h["fs"]) if h.get("fs") is not None else None
+    except (TypeError, ValueError, KeyError):
+        return False
+    apart = fs is not None and abs(ts - fs) > 0.004
+    return apart if off_key else (apart or abs(ts) > 0.004)
+
+
+def _lone_backed(rows, base_title):
+    """Is a row that names the song this recording on the audio, whatever its speed? Then the lone answer was right."""
+    want = set(E._own_words(re.sub(r"[\(\[].*?[\)\]]", " ", base_title or ""))) - E._OWN_PLAIN
+    for c in rows or []:
+        try:
+            if (want and want <= set(E._own_words(c.get("title"))) and float(c.get("core") or 0) >= E.CORE_SAME
+                    and float(c.get("fp") or c.get("fp_raw") or 0) >= E.SEEK_FP_OK):
+                return True
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def _said(title, texts):
+    """Do the reel's own words (caption, tags, comments) carry the song's name? "Water" came from one answer, another
+    producer's version of it, under a caption tagged #tylawater: the song is right. A name of short words never counts."""
+    want = [w for w in E._own_words(re.sub(r"[\(\[].*?[\)\]]", " ", title or "")) if w not in E._OWN_PLAIN]
+    said = "".join("".join(E._own_words(t)) for t in texts or [] if t)
+    return sum(map(len, want)) >= 5 and "".join(want) in said
+
+
+# CRATE_SAID_NAME (house-1224, Thursday 24 December 2026), default OFF. THE FIRST WINDOW NAMES THE CLIP, AND A DJ IS STILL
+# MIXING. When the 1.0x windows hear two songs the earliest one takes the name, however many windows the other has. On
+# two of the test box's 30 house clips that was the wrong one: "Dirty Hypomania" (2 windows) over PAWSA's "Dirty Cash"
+# (3), whose name is in the caption, and "Guapo (Pool Party)" (3, 4.4% fast, going out) over "Stay" by Misdemeanor (3,
+# exact), the post's licensed credit. With the flag on, a song heard at 1.0x on two windows or more takes the name when
+# the reel's own words (caption, comments, licensed credit) say it and do not say the first one. The hunt then runs on it.
+SAID_NAME = (os.environ.get("CRATE_SAID_NAME") or "0").strip().lower() in ("1", "true", "on", "yes")
+
+
+def _said_pick(fp, hits, src, texts):
+    """CRATE_SAID_NAME: `fp` led by the song the reel names, or None. Pure: `fp` is not modified."""
+    songs = [h for h in fp.get("songs") or [] if h.get("title")]
+    credit = src.get("credit_title") if not src.get("is_original") and src.get("credit_author") else None
+
+    def said(t):
+        return bool(credit and _same_words(credit, t) and _same_words(t, credit)) or _said(t, [src.get("desc")] + list(texts or []))
+
+    def windows(t):
+        tk = E._title_key(t)
+        return len({h.get("off") for h in hits or [] if tk and not h.get("kept") and not h.get("junk")
+                    and abs(float(h.get("rate") or 1.0) - 1.0) < 0.001 and E._title_key(h.get("title")) == tk})
+    if len(songs) < 2 or said(fp.get("title")):
+        return None
+    named = [(windows(h["title"]), -i, h) for i, h in enumerate(songs[1:]) if said(h["title"])]
+    n, _i, h = max(named, key=lambda x: x[:2], default=(0, 0, None))
+    if n < 2:
+        return None
+    out = dict(fp)
+    for k in ("title", "artist", "url", "art", "key", "offset", "at", "timeskew", "freqskew", "offset_in_master", "rate",
+              "edit_label", "span"):
+        if k in h or k in out:
+            out[k] = h.get(k)
+    out["songs"] = [h] + [x for x in songs if x is not h]
+    return out
+
+
+def _same_words(claim, title):
+    """a caption that says what Shazam said, give or take a word, is no reason to set Shazam's name aside"""
+    a, b = (set(E._own_words(x)) - E._OWN_PLAIN for x in (claim, title))
+    return bool(b) and len(a & b) * 2 >= len(b)
+
+
 def _credit_base(src):
     """The song TikTok/IG already told us, when that credit is trustworthy.
 
@@ -4245,6 +4382,20 @@ def _phase1(url, key, t0):
                                          "hits": _nfb["hits"], "agree": _nfb["agree"]}
                 if _nfb["mode"] != "kept":
                     fp = None          # not decisive: the evidence chain below names it or nothing
+        if SAID_NAME and fp and not fp.get("pitch_kept"):
+            _sp = _said_pick(fp, _fpstats.get("ohits"), src, hint_texts)
+            if _sp:
+                E.tlog("said_name", 0.0, title=(_sp.get("title") or "")[:80], over=(fp.get("title") or "")[:80])
+                fp = _sp
+        _lone = bool((LONE_NAME or CAPTION_TRACK) and fp and _lone_answer(fp, _fpstats.get("ohits")))
+        if _lone and LONE_NAME and _credit_base(src)[0] and not _same_words(src.get("credit_title"), fp.get("title")):
+            E.tlog("lone_name", 0.0, by="credit", over=(fp.get("title") or "")[:80])
+            fp = None                          # the platform's own licensed credit names it below
+        if _lone and CAPTION_TRACK and fp:
+            _ct = _caption_track(src.get("desc"))
+            if _ct and not _same_words(_ct, fp.get("title")):
+                E.tlog("caption_track", 0.0, claim=_ct[:120], over=(fp.get("title") or "")[:80])
+                fp = None                      # the caption names it below, as on a silent scan
         base_title = base_artist = None
         edit_label = ""
         if fp:
@@ -4338,6 +4489,11 @@ def _phase1(url, key, t0):
             shazam_reliable = not untrust
             if untrust:
                 res["shazam_suspect"] = why
+            elif LONE_NAME and _lone and not _said(base_title, [src.get("desc")] + hint_texts) and (_lone_answer(fp, _fpstats.get("ohits"), True) or (
+                    not src.get("is_original") and src.get("credit_author")
+                    and not _same_words(src.get("credit_title"), base_title))):
+                res["shazam_suspect"] = res["lone_answer"] = "one Shazam answer, off speed"
+                E.tlog("lone_name", 0.0, by="suspect", over=(fp.get("title") or "")[:80])
 
         # The exact slice the winning probe matched on. The sweep fires short windows
         # across the clip and only one of them answers, so this is a real measurement of
@@ -4438,6 +4594,11 @@ def _phase1(url, key, t0):
                 res["caption_song"] = {"artist": _cs["artist"], "title": _cs["title"],
                                        "tags": _cs.get("tags"), "via": _cs.get("via")}
                 res["speed"] = None
+        if CAPTION_TRACK and not fp and not base_title and not (_claim_from and _parse_named_song(_claim_from[0])[0]):
+            _ct = _caption_track(src.get("desc"))
+            if _ct:
+                E.tlog("caption_track", 0.0, claim=_ct[:120])
+                _claim_from = [_ct]
         if not fp and not base_title and not _claim_from:
             # LAST RESORT: the bare caption. `comment_song_hints` deliberately refuses a
             # plain phrase like "tap out freestyle" - it has no "song is X", no
@@ -4618,7 +4779,11 @@ def _phase1(url, key, t0):
             # CRATE_SEEK_MOFF: where the clip sits in each song Shazam placed it in, from the
             # probes' own track offsets (plain numbers; the hunt reads it, nothing else does)
             try:
-                ctx["seek_plan"] = E.seek_plan(fp, _fpstats.get("seek_hits"))
+                # CRATE_OWN_READ: a name from the credit or the caption gets the whole-upload reads as well (it had
+                # none: every rip of HEAVEN was judged on its first 20 s)
+                _sfp = fp or ({"title": base_title, "artist": base_artist or "", "rate": 1.0}
+                              if E.OWN_READ and base_title and base_artist else fp)
+                ctx["seek_plan"] = E.seek_plan(_sfp, _fpstats.get("seek_hits"), _fpstats.get("ohits"))
             except Exception:
                 ctx["seek_plan"] = None
             if ctx["seek_plan"]:
@@ -10068,6 +10233,9 @@ def _phase2(ctx, on_cand=None):
                                        "by": (_rs[2].get("title") or "")[:120]}
                 res["base_song"], res["base_artist"] = _rs[0], _rs[1]
                 res.pop("shazam_suspect", None)
+        if res.get("lone_answer") and not exact and _lone_backed(
+                list(locals().get("verified") or []) + [c for _w, c in (locals().get("_rejects") or {}).values()], base_title):
+            res.pop("shazam_suspect", None)         # an upload of that song is this recording at another speed
         if res.get("shazam_suspect") and not exact:
             res["base_uncertain"] = True
             res["base_song_guess"] = res.get("base_song")
@@ -10077,6 +10245,8 @@ def _phase2(ctx, on_cand=None):
             res["speed"] = None
             res["note"] = ("Couldn't confidently ID this one. Shazam matched a likely-wrong "
                            "cover, and nothing in the caption or comments named the real track.")
+            if res.get("lone_answer"):
+                res["note"] = "Couldn't confidently ID this one. Shazam heard a song only once, and no upload of it matches."
 
         # GRADED #36 (CRATE_LYRIC_NOCROWN, default "after" since 2026-09-30). The lane's own gate needs mashup
         # tier 2, which only runs when the two 12 s windows name different songs. On clip
