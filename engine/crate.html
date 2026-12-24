@@ -2156,16 +2156,24 @@ a.clippill{text-decoration:none;color:var(--muted);cursor:pointer;transition:fil
 .hero.wchero .rartist{margin:5px 0 0;font-size:16px}
 .wst{--wz:min(208px,26vh);display:block;width:var(--wz);height:var(--wz);margin:58px auto 0;perspective:900px;isolation:isolate}
 .hero .artwrap.wst::before,.hero .artwrap.wst::after{content:none}
-.wci{--r:0;position:absolute;inset:0;border-radius:6px;overflow:hidden;background:var(--raise2);transform-origin:50% 100%;
+/* SMOOTH 1224 (Roham, Thu 24 Dec 2026: "it needs to look a bit smoother, the animation and timing with the bar thing
+   filling up"): a flip is one long glide (--wt) that fills most of its beat, was a .46 s snap and a second of standing still.
+   Only transform and opacity move, so the phone's compositor carries it: the covers behind are dimmed by a dark layer's
+   opacity, was filter:brightness, repainted on every frame of all four covers */
+.wci{--r:0;--wt:.94s;position:absolute;inset:0;border-radius:6px;overflow:hidden;background:var(--raise2);transform-origin:50% 100%;
   z-index:calc(50 - var(--r));transform:translateY(calc(var(--r)*-25px)) scale(calc(1 - var(--r)*.062));
-  filter:brightness(calc(1 - var(--r)*.27));box-shadow:0 10px 24px rgba(0,0,0,.45);
-  transition:transform .46s cubic-bezier(.65,0,.35,1),filter .46s linear,opacity .3s linear}
+  box-shadow:0 10px 24px rgba(0,0,0,.45);will-change:transform,opacity;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  transition:transform var(--wt) cubic-bezier(.42,0,.32,1),opacity .5s ease}
+.wci::after{content:"";position:absolute;inset:0;border-radius:inherit;background:#0B0911;opacity:calc(var(--r)*.27);will-change:opacity;
+  transition:opacity var(--wt) cubic-bezier(.42,0,.32,1);pointer-events:none}
 .wci.wcin{opacity:0}
-.wci.wcout{z-index:60;transform:translateY(20px) rotateX(-86deg);filter:brightness(.55);opacity:0;
-  transition:transform .46s cubic-bezier(.65,0,.35,1),filter .46s linear,opacity .1s linear .36s}
+.wci.wcout{z-index:60;transform:translateY(8px) rotateX(-84deg);opacity:0;
+  transition:transform var(--wt) cubic-bezier(.42,0,.4,1),opacity .24s linear calc(var(--wt)*.5)}
+.wci.wcout::after{opacity:.5}
 .wci>img,.hero .wci>.art{display:block;width:100%;height:100%;max-width:none;margin:0;object-fit:cover;border-radius:6px;box-shadow:none;animation:none}
 .wci>img.wcyt{transform:scale(1.34)}   /* hqdefault carries black bars above and below a 16:9 cover */
-.wcline{width:100%;height:42px;margin:18px 0 0;padding:0 18px;box-sizing:border-box;text-align:center}
+.wcline{width:100%;height:42px;margin:18px 0 0;padding:0 18px;box-sizing:border-box;text-align:center;transition:opacity .24s ease}
+.wcline.wcsw{opacity:0;transition-duration:.15s}
 .wcline b{display:block;font-size:15.5px;line-height:20px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wcline span{display:block;margin-top:2px;font-size:14px;line-height:18px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wbest{display:flex;align-items:center;gap:12px;width:100%;height:46px;margin:14px 0 0;padding:0 22px;box-sizing:border-box;text-align:left;
@@ -2176,8 +2184,13 @@ a.clippill{text-decoration:none;color:var(--muted);cursor:pointer;transition:fil
 .wbest>span{min-width:0}
 .wbest i{display:block;font-style:normal;font-size:13px;line-height:17px;font-weight:600;color:var(--good)}
 .wbest b{display:block;font-size:15px;line-height:20px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wcard.won .wbest,.wcard.won .hleave{opacity:0;transition:opacity .2s linear}
-@media (prefers-reduced-motion:reduce){.wci,.wci.wcout,.wbest{transition:opacity .3s linear}.wci.wcout{transform:none}}
+.wcard.won .wbest,.wcard.won .hleave{opacity:0;transition:opacity .45s ease}
+/* SMOOTH 1224: the bar's run to 100 is longer here (WC_FIN), so its three ticks follow closer behind (WC_HOLD) */
+.wcard .htrack.hdone .wv2-c{transition-delay:.12s}
+.wcard .htrack.hdone .hbar.b2::after{transition-delay:.42s}
+.wcard .htrack.hdone .hs.s3 .hc3{transition-delay:.78s}
+.wcard .htrack.hdone .hs.s3 .hl{transition-delay:.78s}
+@media (prefers-reduced-motion:reduce){.wci,.wci.wcout,.wbest{transition:opacity .3s linear}.wci::after{transition:none}.wci.wcout{transform:none}}
 .htrack.eoq{align-items:center;gap:8px;margin:12px auto 2px}   /* EARLY ORIGINAL: one quiet line, not the tracker */
 .htrack.eoq .eot{font-size:12px;font-weight:600;color:var(--muted);line-height:1.3;text-align:center}
 .htrack.eoq .eod{flex:none;width:7px;height:7px;border-radius:50%;background:var(--good);animation:eoPulse 1.6s ease-in-out infinite}
@@ -3997,9 +4010,9 @@ function dvStep(s,now){
 /* the answer: a run to 100 over 460 ms + 3.8 ms a point (at most 650 ms, so the eased needle lands inside 800 ms of the answer arriving;
    at least 460 ms so a run of under a point, a very long scan's, still lands inside 400-800 ms, FIX 2026-09-29) that leaves at the dial's
    own speed and lands softly (cubic Hermite, monotone: the start slope is capped at 3x the gap) */
-function dvFinish(s,now){
+function dvFinish(s,now,T){
   if(s.fin) return s.fin;
-  var span=Math.max(0,100-s.val), T=Math.min(DVP.fmax,DVP.fmin+DVP.fper*span);
+  var span=Math.max(0,100-s.val); T=T||Math.min(DVP.fmax,DVP.fmin+DVP.fper*span);   // T: SMOOTH 1224, the wait card's own
   s.t=now; s.fin={t0:now,T:T,p0:s.val,m0:Math.min(Math.max(0,s.sp)*T,3*span)}; return s.fin; }
 /* the hunt's /progress counts (server.py _hunt_view) as a hunt-dial value, for dvAhead */
 function dvHuntE(h){
@@ -4055,8 +4068,10 @@ function pgTick(){
   else if(!pgS&&!pgLock&&!pgFrozen&&!ZERO_HOLD&&!why&&pgNow<pgCap-0.4){ pgNow+=Math.max(0.25,(pgCap-pgNow)*0.09); pgPaint(); }  // listen mode: setProg's cap creep
   // ROUND 5B (BAD-NETWORK-R4-6): the tracker's dial holds too while its /progress poll gets no answer at all
   // ROUND 5E (BAD-NETWORK-A-R5-01): and while the hunt itself is not moving (hgStill)
-  if(hgS&&!hgS.fin){ if((progT!==null&&huntPollU&&Date.now()-NET_HEARD>PG_QUIET)||hgStill()) hgS.t=now;
-    else { v=dvStep(hgS,now); if(v>hgNow){ hgNow=v; hgPaint(); } } }
+  // SMOOTH 1224: it slows to that hold and picks up again over HG_RAMP s (hgRun: its clock's speed, 0 to 1), was a dead stop
+  if(hgS&&!hgS.fin){ var dt=Math.max(0,Math.min(DVP.dtmax,now-hgS.t0r||0)), on=!((progT!==null&&huntPollU&&Date.now()-NET_HEARD>PG_QUIET)||hgStill());
+    hgS.t0r=now; hgRun=on?Math.min(1,hgRun+dt/HG_RAMP):Math.max(0,hgRun-dt/HG_RAMP);
+    hgS.t=now-dt*hgRun; v=dvStep(hgS,now); if(v>hgNow){ hgNow=v; hgPaint(); } }
 }
 // 100 ms ticks; the dial's CSS eases each step over 300 ms linear, so the sweep is continuous
 function pgTickOn(){ if(pgTimer) return; pgTimer=setInterval(pgTick,100); }
@@ -4072,7 +4087,8 @@ function hgSeen(p){
   if(s!==HG_SIG){ HG_SIG=s; HG_ADV=Date.now(); }}
 function hgStill(){ return !!huntPollU&&!HG_GOT&&Date.now()-HG_ADV>PG_STILL; }
 /* the tracker's dial starts when the card with the tracker takes the screen */
-function hgStart(){ hgS=dvNew(DVP.hunt,pgClock()); dvAhead(hgS,hgE); if(hgW) dvWrap(hgS); hgNow=0; wvJump(wvH,0); pgTickOn(); }
+var hgRun=1, HG_RAMP=.7;
+function hgStart(){ hgRun=1; hgS=dvNew(DVP.hunt,pgClock()); hgS.t0r=hgS.t; dvAhead(hgS,hgE); if(hgW) dvWrap(hgS); hgNow=0; wvJump(wvH,0); pgTickOn(); }
 /* APPLYALL 2026-09-29 (review finding 16): a hunt that ends without an answer takes its
    "still working" line off the card. finalize() cancels the 90 s re-render, the only thing
    that used to remove it, so it stayed for good. `.htrack` is the three-step tracker the
@@ -4429,7 +4445,7 @@ function hgShowWait(){ return hgShown?Promise.resolve():new Promise(function(r){
   setTimeout(function(){ if(!hgShown&&hgShowQ===q) hgShow(); },2000); }); }
 function hgLand(){ return (hgHandP||Promise.resolve()).then(hgDone).then(function(){
   if(!hgS) return;
-  return wvReach(wvH).then(hgShowWait).then(function(){ return wlSleep(wvReduced()?300:WL_HOLD*1000); }); }); }
+  return wvReach(wvH).then(hgShowWait).then(function(){ return wlSleep(wvReduced()?300:(waitCard()?WC_HOLD:WL_HOLD)*1000); }); }); }
 /* the hunt's counts only ever speed the tracker's dial up (dvAhead), kept until it starts */
 function pgHunt(h){ pgHuntNow=h; var E=dvHuntE(h); if(E>hgE) hgE=E; if(hgS) dvAhead(hgS,hgE);
   if(h&&h.wr){ hgW=1; if(hgS) dvWrap(hgS); } }   // HUNT BUDGET: the engine is wrapping up
@@ -4548,7 +4564,7 @@ function hgDone(){
   var tok=++hgFinTok, now=pgClock(), guard=null, f;
   dvStep(hgS,now); if(hgS.val>hgNow) hgNow=hgS.val;
   if(100-hgNow<0.05){ hgNow=100; hgPaint(); hgFinP=Promise.resolve(); return hgFinP; }
-  f=dvFinish(hgS,now);
+  f=dvFinish(hgS,now,waitCard()&&!wvReduced()?WC_FIN:0);   // SMOOTH 1224: beside the winning cover's flip, in its time
   hgFinP=new Promise(function(done){
     var end=function(){
       if(hgFin){clearInterval(hgFin); hgFin=null;}
@@ -5333,10 +5349,14 @@ function livePaint(freshURL){
    Off unless the server says so (/onb/flags wait_card, CRATE_WAIT_CARD; "owner" = owner mode only). Never on: the locked last
    free scan (it would name the edit held back), Early Original's quiet line, a song-less answer, or with no hunt.
    A hunt that ends without an answer puts the normal card back first (waitOff), so nothing it carries is lost. */
+/* SMOOTH 1224: a beat is one flip. WC_FLIP is the glide (the css --wt); the beat eases from one pace to the next, at most an
+   eighth a flip, so the covers never change speed in one jump. The answer: its cover and the bar's run to 100 start together
+   and take WC_FIN; the bar's ticks and the card after them follow over WC_HOLD (together as long as before). */
+var WC_FLIP=940, WC_FIN=1.0, WC_HOLD=1.4;
 var WAIT_ON=false, WC_TTL='Finding the exact edit', WC={n:0,q:[],seen:{},t:null,d:null,skip:false,ev:false};
 function waitSet(f){WAIT_ON=!f?false:(f.wait_card===true?'all':f.wait_card==='owner'?'owner':false);}
 function waitWho(){return WAIT_ON==='all'||(WAIT_ON==='owner'&&OWN);}
-function waitReset(){clearTimeout(WC.t); WC={n:0,q:[],seen:{},t:null,d:null,skip:false,ev:false};}
+function waitReset(){clearTimeout(WC.t); clearTimeout(WC.st); WC={n:0,q:[],seen:{},t:null,d:null,skip:false,ev:false};}
 function waitCardOn(d,partial){return waitWho()&&!WC.skip&&(partial||HUNT_ON)&&!EO_ON&&!!(d&&d.base_song)&&!d.demo&&!d.listen&&!d.base_uncertain&&!lockCand(d);}
 function waitKey(d){return (d.base_song||'')+'|'+(d.base_artist||'');}
 function waitCard(){return document.querySelector('#result .wcard');}
@@ -5355,20 +5375,29 @@ function waitRows(d){ if(!waitWho()||!d||lockCand(d)) return;   // a replay has 
   var n=WC.n; waitFeed({ln:n+L.length,looks:L}); WC.n=n; }
 function waitImg(r,done){var im=new Image(); im.alt=''; im.decoding='async'; im.draggable=false; r.st=1; r.im=im;
   if(/ytimg/.test(r.a)) im.className='wcyt';
-  im.onload=function(){ r.st=(im.naturalWidth<=120&&/ytimg/.test(r.a))?-1:2; if(done) done(); };   // YouTube's grey stand-in is 120 wide
+  im.onload=function(){ var ok=function(){ if(r.st!==1) return; r.st=(im.naturalWidth<=120&&/ytimg/.test(r.a))?-1:2; if(done) done(); };   // YouTube's grey stand-in is 120 wide
+    if(im.decode) im.decode().then(ok,ok); else ok(); };                 // SMOOTH 1224: decoded before it is shown, never mid-flip
   im.onerror=function(){ r.st=-1; if(done) done(); }; im.src=r.a;}
 function waitLoad(){ WC.q=WC.q.filter(function(r){return r.st!==-1;}); WC.q.slice(0,5).forEach(function(r){ if(!r.st) waitImg(r); }); }
 function waitTake(){   // the next cover that has loaded; five load ahead, a dead one is dropped
-  var i; waitLoad(); for(i=0;i<Math.min(5,WC.q.length);i++) if(WC.q[i].st===2) return WC.q.splice(i,1)[0];
-  return null;}
+  var i, same=-1; waitLoad();
+  for(i=0;i<Math.min(5,WC.q.length);i++) if(WC.q[i].st===2){ if(waitPic(WC.q[i].a)!==WC.last) return waitGot(i); if(same<0) same=i; }
+  return same<0||WC.q.some(function(r,k){return k<5&&r.st===1;})?null:waitGot(same);}   // SMOOTH 1224: never the same picture twice in a row while another is on its way
+function waitPic(a){return String(a||'').replace(/-t\d+x\d+(?=\.|$)|\/[a-z]*default\.jpg.*$/,'');}
+function waitGot(i){var r=WC.q.splice(i,1)[0]; WC.last=waitPic(r.a); return r;}
 function waitEl(r,rank){var e=document.createElement('span'); e.className='wci wcin'; e._r=r; e.style.setProperty('--r',rank+1); e.appendChild(r.im); return e;}
 function waitStack(S){return [].slice.call(S.querySelectorAll('.wci:not(.wcout)'));}
 function waitSay(r){var l=document.querySelector('#result .wcline'); if(!l||!r) return;
-  var on=waitOnTxt(r.s); l.children[0].textContent=r.t; l.children[1].textContent=(r.b||'')+(on?(r.b?' on ':'')+on:'');}
+  var on=waitOnTxt(r.s), put=function(){ l.children[0].textContent=r.t; l.children[1].textContent=(r.b||'')+(on?(r.b?' on ':'')+on:''); l.classList.remove('wcsw'); };
+  clearTimeout(WC.st); if(!l.children[0].textContent) return put();
+  if(wvReduced()) return put();                       // SMOOTH 1224: the words change as the next cover comes clear, .15 s dark
+  WC.st=setTimeout(function(){ l.classList.add('wcsw'); WC.st=setTimeout(put,160); },WC_FLIP*.2);}
 function waitFill(S){var c=waitStack(S), r;
   while(c.length<4&&(r=waitTake())){ var e=waitEl(r,c.length); S.appendChild(e); void e.offsetWidth; e.classList.remove('wcin'); e.style.setProperty('--r',c.length); c.push(e); }
   return c;}
-function waitFlip(S,c){var f=c.shift(); f.classList.add('wcout'); setTimeout(function(){f.remove();},500);
+// SMOOTH 1224: a cover still falling stays over the one that falls after it (the answer can land mid-flip)
+function waitDrop(f){ WC.z=(WC.z||999)-1; f.style.zIndex=WC.z; f.classList.add('wcout'); }
+function waitFlip(S,c){var f=c.shift(); waitDrop(f); setTimeout(function(){f.remove();},WC_FLIP+60);
   c.forEach(function(e,i){e.style.setProperty('--r',i);}); if(c[0]) waitSay(c[0]._r); waitFill(S);}
 function waitStep(){
   var S=document.getElementById('wst'); if(!S||!waitCard()||WC.won) return;
@@ -5378,7 +5407,8 @@ function waitStep(){
   if(busyIn||document.hidden){ WC.in=0; waitLoad(); }                  // the scan screen's wave is still landing in the cover slot
   else if(!WC.in){ WC.in=1; ms=HG_GOT?350:900; waitFill(S); }
   else { var c=waitFill(S), left=c.length-1+WC.q.length;
-    if(c.length>1){ waitFlip(S,c); ms=wvReduced()?2200:left>14?800:left>7?1000:left>3?1400:2100; } }
+    if(c.length>1){ waitFlip(S,c); ms=wvReduced()?2200:left>14?1100:left>7?1220:left>3?1450:1900;
+      if(WC.ms&&!wvReduced()) ms=Math.max(WC.ms*.88,Math.min(WC.ms*1.125,ms)); WC.ms=ms; } }
   WC.t=setTimeout(waitStep,ms);}
 function waitHTML(d,top,title,artist,art){
   return '<div class="card wcard" data-k="'+esc(waitKey(d))+'">'+top+'<div class="hero wchero"><h2 class="rtitle">'+esc(title)+'</h2>'+
@@ -5389,6 +5419,7 @@ function waitStart(d){WC.d=d; clearTimeout(WC.t);
   var t=result.querySelector('.wcard .htrack'), b=result.querySelector('.wbest');
   if(t&&!b){ b=document.createElement('div'); b.className='wbest'; b.innerHTML='<img alt=""><span><i>Best so far</i><b></b></span>'; t.parentNode.insertBefore(b,t.nextSibling); }
   if(!WC.ev){ WC.ev=true; onbEv('wait_card'); }
+  var f=result.querySelector('.wst img'); if(f&&!WC.last) WC.last=waitPic(f.getAttribute('src'));
   waitBest(); waitStep();}
 // the best version the engine has verified so far: the row the final list would put first, at the figure it calls a match
 function waitBest(){var w=waitCard(), b=w&&w.querySelector('.wbest'), c=LIVE[0], m=c&&vmatch(c); if(!b||!m||WC.won) return;
@@ -5402,7 +5433,7 @@ function waitWin(full){var S=document.getElementById('wst'), w=waitCard(), x=ful
   var r={t:x.title,b:x.uploader||'',s:/soundcloud/.test(x.url)?'soundcloud':/youtu/.test(x.url)?'youtube':'',a:a,st:0};
   waitImg(r,function(){ if(r.st!==2) return; WC.art=r.a; if(!S.isConnected) return; var c=waitStack(S), e=waitEl(r,0); if(!c.length) return;
     e.style.setProperty('--r',1); S.insertBefore(e,c[0].nextSibling); void e.offsetWidth; e.classList.remove('wcin'); c.splice(1,0,e);
-    var f=c.shift(); f.classList.add('wcout'); c.forEach(function(k,i){k.style.setProperty('--r',i);}); waitSay(r); });}
+    waitDrop(c.shift()); c.forEach(function(k,i){k.style.setProperty('--r',i);}); waitSay(r); });}   // the same glide as every flip
 // no answer (a failed check, the 90 s cap): the normal card back, tracker and all, then the caller does what it always did
 function waitOff(){var d=WC.d; clearTimeout(WC.t); if(!d||!waitCard()) return;
   var h=HUNT_ON; WC.skip=true; HUNT_ON=true; try{ renderResult(d,false); }catch(e){} HUNT_ON=h; WC.skip=false; WC.d=null;}
