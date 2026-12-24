@@ -5548,6 +5548,51 @@ def _vote_alias(k, known):
     return k
 
 
+# CRATE_POSTED_WHOLE (whole-title-1224, Thursday 24 December 2026), default OFF. Reel DhLab-hAS1o: all three as-posted
+# windows named "LET THE WORLD BURN x you broke my heart" at no skew, two of them at one place because the clip repeats a
+# section, so CRATE_POSTED_HOLD3 (three at one place) let the vote decide. The 14-rate sweep then heard "Let The World Burn -
+# PHONK REMIX", another act's remix of the first half, at three rates, and it took the name. ON: when the as-posted title
+# holds every song word of the rival's title and at least one more (brackets, edit words and joiners aside, _song_words),
+# and POSTED_WHOLE_N or more as-posted windows answered its own track at no skew, the longer title keeps the name. Anywhere
+# in the track: the title itself is the second piece of evidence. It never saves a probe (the tie's sweep still runs), so no
+# hunt starts sooner. Beside another scan it stands aside, as the short hold does (TWO SCANS AT ONCE). When the comments name
+# the rival (its artist or its treatment, and none of the longer title's extra words) the vote decides, as today. Replayed
+# on 573 named scans of 17 to 24 December and the 75 recorded tables: 3 names fixed, 2 the same song under its own title, 1
+# can't tell, no known-right name changed (references/findings/whole-title-2026-12-24.md in the addify-engine skill).
+POSTED_WHOLE = _speed_flag("CRATE_POSTED_WHOLE", False)
+POSTED_WHOLE_N = 2
+
+
+def _song_words(title):
+    """A title's own words: no brackets, no edit words (EDIT_WORDS, _TEMPO_WORDS), no joiners. Read by _posted_whole only."""
+    t = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", _ascii_fold(title or ""))
+    t = _TEMPO_WORDS.sub(" ", EDIT_WORDS.sub(" ", t))
+    return {w for w in (_title_key(t) or "").split() if w not in ("x", "vs", "feat", "ft", "prod", "and", "up", "super", "ultra")}
+
+
+def _posted_whole(posted_hit, raw, rival_hits, hw=None):
+    """CRATE_POSTED_WHOLE (see the flag). `raw` = every as-posted window's hit carrying the posted key, `rival_hits` = the
+    hits the vote keyed to the rival. -> a dict for the tlog when the as-posted title keeps the name, else None. Pure."""
+    if not (POSTED_WHOLE and posted_hit and rival_hits) or _junk_id(posted_hit):
+        return None
+    pw, rw = _song_words(posted_hit.get("title")), _song_words(rival_hits[0].get("title"))
+    if not rw or not rw < pw:
+        return None
+    sid = posted_hit.get("key")
+    n = len({h.get("offset") for h in raw or [] if h and sid and h.get("key") == sid and float(h.get("rate") or 1.0) == 1.0
+             and h.get("timeskew") is not None and abs(float(h["timeskew"])) <= POSTED_EXACT_SKEW})
+    if n < POSTED_WHOLE_N:
+        return None
+    if hw:
+        # _hint_support can't tell these two apart (it counts any shared word): the crowd named the rival when the
+        # comments hold a word only the rival has, its artist's or its treatment's, and none of the longer title's own
+        def own(h):
+            return {w for w in (_title_key("%s %s" % (h.get("title"), h.get("artist") or "")) or "").split() if len(w) >= 4}
+        if any(w in hw for w in own(rival_hits[0]) - own(posted_hit)) and not any(w in hw for w in pw - rw if len(w) >= 4):
+            return None
+    return {"n": n, "more": sorted(pw - rw)[:6]}
+
+
 def _vk(title, known=()):
     """THE base-song vote's title key. Exactly _title_key unless CRATE_VOTE_ALIAS is on."""
     if not VOTE_ALIAS:
@@ -7003,6 +7048,25 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 tlog("posted_reup", 0.0, posted=(hits[0].get("title") or "")[:80],
                      rival=((rival_hits or [{}])[0].get("title") or "")[:80], **_rp)
             return bool(_rp)
+        def _whole_block(rival_hits):
+            # CRATE_POSTED_WHOLE: a rival named by part of the as-posted title does not take the name from it
+            try:
+                _w = _posted_whole(hits[0], _posted_raw, rival_hits, hw)
+            except Exception:
+                _w = None                # never fatal: the vote runs as before
+            if _w and scans_near():
+                tlog("posted_whole_near", 0.0, posted=(hits[0].get("title") or "")[:80])
+                _w = None
+            if _w:
+                tlog("posted_whole", 0.0, posted=(hits[0].get("title") or "")[:80],
+                     rival=((rival_hits or [{}])[0].get("title") or "")[:80], **_w)
+                # the hunt keeps what the overruled title had: a hunt at all on a licensed Instagram sound
+                # (server._edit_worthy) and its own search lane (as for CRATE_POSTED_HOLD3)
+                hits[0]["held_short"] = True
+                _pr = _posted_rival(hits[0], rival_hits[0], raw=_posted_raw)
+                if _pr:
+                    hits[0]["posted_rival"] = _pr
+            return bool(_w)
         if groups:
             key_posted = _key(posted)
             # NEVER use max(groups, key=_key) to find a rival - on a tie it silently
@@ -7041,7 +7105,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                     best = posted
                 elif _reup_block(groups.get(best)):
                     best = posted
-            if best != posted and _key(best) > key_posted:
+            if best != posted and _key(best) > key_posted and not _whole_block(groups.get(best)):
                 win = dict(_consensus_id(groups[best], hints) or groups[best][0])
                 win["at"] = off0
                 rest = [h for h in hits
@@ -7076,7 +7140,7 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                     tlog("tie_confirm", time.time() - _hc0,
                          broke=bool(_key(best) != key_posted))
                 if (best != posted and _key(best) > key_posted
-                        and not _reup_block(groups.get(best))):
+                        and not _reup_block(groups.get(best)) and not _whole_block(groups.get(best))):
                     win = dict(_consensus_id(groups[best], hints) or groups[best][0])
                     win["at"] = off0
                     rest = [h for h in hits
@@ -7101,8 +7165,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
                 # agreement can never credit (see the note in _vote_key)
                 pick = _consensus_id(clean or pool, hints, offset=False)
                 pk = _vk(pick.get("title"), groups) if pick else None
-                if pick and pk and pk != posted and not _reup_block(
-                        [h for h in (clean or pool) if _vk(h.get("title"), [pk]) == pk]):
+                _pg = [h for h in (clean or pool) if _vk(h.get("title"), [pk]) == pk] if pk else []
+                if pick and pk and pk != posted and not _reup_block(_pg) and not _whole_block(_pg):
                     win = dict(pick); win["at"] = off0
                     rest = [h for h in hits
                             if _vk(h.get("title"), groups) not in (posted, pk)]
