@@ -456,7 +456,7 @@ html.native .app[data-state="trending"],html.native .app[data-state="search"]{he
 @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--wvink:23,20,31;--wvmute:var(--muted)}}
 .wv{position:relative;display:flex;flex-direction:column;align-items:center;flex:none;width:100%}
 .wv-stage{position:relative;width:calc(380*var(--u));height:calc(380*var(--u));flex:none}
-.wv-g{position:absolute;inset:0;border-radius:calc(92*var(--u));pointer-events:none}
+.wv-g{position:absolute;inset:0;border-radius:calc(92*var(--u));pointer-events:none;will-change:opacity}   /* PACE 1224: its own layer, or the 100 px glow is repainted on every frame */
 .wv-g0{box-shadow:0 0 calc(60*var(--u)) 0 #7F77DD;opacity:.18}
 .wv-g1{box-shadow:0 0 calc(100*var(--u)) calc(6*var(--u)) #7F77DD;opacity:0}
 .wv-tile{position:absolute;inset:0;border-radius:calc(92*var(--u));overflow:hidden;color:#FFFFFF;
@@ -3943,8 +3943,14 @@ var DVP={
   // hunt 21.04 s after the card takes the screen, the p77.5 of 558 real hunts (BUILD.md). Past 90:
   // the ease (tau) into the creep c, which keeps its speed until the dial reaches `top`; past `top`
   // (longer than any recorded scan) it slows over tau2 to the crawl cf, and stops only at `lim`
-  scan:{v:7.84, e:90, c:.13, tau:.45, tau2:6, cf:.02},
-  hunt:{v:4.28, e:90, c:.13, tau:.8, tau2:6, cf:.02},
+  /* PACE 1224 (Roham, Thu 24 Dec 2026: "struggling a bit with its animations for the scan ... from share until the covers").
+     Live, 17 to 24 Dec: naming p50 10.1 s, p75 14.5, p90 21.0 (572 scans); card to answer p50 39.1 s, p75 46.5, p90 54.4
+     (449). On the old times 231 of 572 namings and 429 of 449 hunts outlived the 90, so the number stood at 90 to 93 for a
+     median 18 s of the hunt. Now each dial runs steadily to `e`, then slows a little all the way (tau, the same speed at the
+     join), so it is still moving when the answer lands: naming 67 at p50, 83 at p75, 92 at p90; hunt 89, 93, 95.
+     we / wtop / wtau: naming's own final stretch, from the moment the song is known (pgMark 'named'). */
+  scan:{v:6.2, e:62, c:.1, tau:5, tau2:6, cf:.02, we:0, wtop:95, wtau:4},
+  hunt:{v:2.7, e:62, c:.08, tau:12, tau2:6, cf:.02},
   top:97, lim:99.8, kmax:1.10, kramp:.3, fmin:.46, fmax:.65, fper:.0038, dtmax:.25,
   // where a milestone typically lands on the naming dial: 90 x its median share of the naming
   // time (audio in 0.22, early name 0.75)
@@ -4002,10 +4008,11 @@ function dvStep(s,now){
   if(s.wend){ f=(DVP.wto-s.wv0)/Math.max(1,s.wend-s.wt0);   // FIX 4 round 3: a long scan's line
     u=s.wv0+f*Math.max(0,now-s.wt0); if(u<c[0]){ c=[Math.min(u,DVP.wto),f]; s.sp=Math.min(s.sp,f); } }
   if(c[0]>s.val) s.val=c[0];
-  if(s.w&&s.val>=s.P.e&&s.val<DVP.wtop){       // the final stretch (dvWrap), never backwards
+  var wt=s.P.wtop||DVP.wtop, wu=s.P.wtau||DVP.wtau;        // PACE 1224: per dial
+  if(s.w&&s.val>=(s.P.we!=null?s.P.we:s.P.e)&&s.val<wt){       // the final stretch (dvWrap), never backwards
     s.wk=Math.min(1,s.wk+dt/DVP.kramp);
-    s.val+=(DVP.wtop-s.val)*(1-Math.exp(-dt/DVP.wtau))*s.wk;
-    s.sp=Math.max(s.sp,(DVP.wtop-s.val)/DVP.wtau*s.wk); }
+    s.val+=(wt-s.val)*(1-Math.exp(-dt/wu))*s.wk;
+    s.sp=Math.max(s.sp,(wt-s.val)/wu*s.wk); }
   return s.val; }
 /* the answer: a run to 100 over 460 ms + 3.8 ms a point (at most 650 ms, so the eased needle lands inside 800 ms of the answer arriving;
    at least 460 ms so a run of under a point, a very long scan's, still lands inside 400-800 ms, FIX 2026-09-29) that leaves at the dial's
@@ -4033,10 +4040,11 @@ function pgClock(){return ((window.performance&&performance.now)?performance.now
    starts the naming dial; the rest only feed its catch-up (dvAhead), and name the stage word. */
 function pgMark(name){
   var i=PG_ORDER.indexOf(name), now=pgClock();
-  if(name==='tap'){ if(pgLock) return; pgS=dvNew(DVP.scan,now); pgStg='tap'; pgTickOn(); return; }
+  if(name==='tap'){ if(pgLock) return; pgS=dvNew(DVP.scan,now); pgS.t0r=now; pgRun=1; pgStg='tap'; pgTickOn(); return; }
   if(i<0||i<=PG_ORDER.indexOf(pgStg)) return;
   pgStg=name;
-  if(pgS&&!pgLock&&DVP.ahead[name]!=null) dvAhead(pgS,DVP.ahead[name]); }
+  if(pgS&&!pgLock&&DVP.ahead[name]!=null) dvAhead(pgS,DVP.ahead[name]);
+  if(name==='named'&&pgS&&!pgLock) dvWrap(pgS); }   // PACE 1224: the song is known, the card is a second or two away
 function pgStageAt(name){return PG_ORDER.indexOf(pgStg)>=PG_ORDER.indexOf(name);}
 /* FIX 4 round 3: a long scan. The engine has waited PG_WAIT_SW s or more for Shazam's room
    (/progress "sw"), or the page is about to ask again quietly after a busy answer (`secs`: its
@@ -4064,7 +4072,10 @@ function pgTick(){
   if(why!==pgWaitK){ pgWaitK=why; pgWaitAt=Date.now(); }
   pgWaitSay();
   // ZERO ERRORS 2026-12-16: the dial also holds through the quiet asks again (ZERO_HOLD), not only between them
-  if(pgS&&!pgLock){ if(pgFrozen||why||ZERO_HOLD) pgS.t=now; else { v=dvStep(pgS,now); if(v>pgNow){ pgNow=v; pgPaint(); } } }
+  // PACE 1224: it slows to a hold and picks up again (pgRun), as the tracker's does (hgRun)
+  if(pgS&&!pgLock){ var pt=Math.max(0,Math.min(DVP.dtmax,now-pgS.t0r||0)), go=!(pgFrozen||why||ZERO_HOLD); pgS.t0r=now;
+    pgRun=go?Math.min(1,pgRun+pt/HG_RAMP):Math.max(0,pgRun-pt/HG_RAMP);
+    pgS.t=now-pt*pgRun; v=dvStep(pgS,now); if(v>pgNow){ pgNow=v; pgPaint(); } }
   else if(!pgS&&!pgLock&&!pgFrozen&&!ZERO_HOLD&&!why&&pgNow<pgCap-0.4){ pgNow+=Math.max(0.25,(pgCap-pgNow)*0.09); pgPaint(); }  // listen mode: setProg's cap creep
   // ROUND 5B (BAD-NETWORK-R4-6): the tracker's dial holds too while its /progress poll gets no answer at all
   // ROUND 5E (BAD-NETWORK-A-R5-01): and while the hunt itself is not moving (hgStill)
@@ -4087,7 +4098,7 @@ function hgSeen(p){
   if(s!==HG_SIG){ HG_SIG=s; HG_ADV=Date.now(); }}
 function hgStill(){ return !!huntPollU&&!HG_GOT&&Date.now()-HG_ADV>PG_STILL; }
 /* the tracker's dial starts when the card with the tracker takes the screen */
-var hgRun=1, HG_RAMP=.7;
+var hgRun=1, pgRun=1, HG_RAMP=.7;
 function hgStart(){ hgRun=1; hgS=dvNew(DVP.hunt,pgClock()); hgS.t0r=hgS.t; dvAhead(hgS,hgE); if(hgW) dvWrap(hgS); hgNow=0; wvJump(wvH,0); pgTickOn(); }
 /* APPLYALL 2026-09-29 (review finding 16): a hunt that ends without an answer takes its
    "still working" line off the card. finalize() cancels the 90 s re-render, the only thing
@@ -4539,7 +4550,7 @@ function pgDone(){
   // only a dial already at 100 skips the run (FIX 2026-09-29: was < 0.5, and the long-scan crawl can
   // now sit above 99.5, which would have snapped)
   if(100-pgNow<0.05){ pgNow=100; pgPaint(); pgFinP=Promise.resolve(); return pgFinP; }
-  f=dvFinish(pgS,now);
+  f=dvFinish(pgS,now,.46+.0085*Math.min(50,Math.max(0,100-pgS.val)));   // PACE 1224: .46 to .89 s, a longer run gets longer
   pgFinP=new Promise(function(done){
     var end=function(){
       if(pgFin){clearInterval(pgFin); pgFin=null;}
