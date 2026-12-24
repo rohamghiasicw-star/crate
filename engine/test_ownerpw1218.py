@@ -22,7 +22,7 @@ YEARLY, MONTHLY = "com.addify.app.unlimited.yearly", "com.addify.app.unlimited.m
 STORE = r"""window.ADDIFY_NATIVE={platform:'ios',version:'1.1',share:true,store:true};
 window.__calls=[]; window.__opened=[];
 (function(){var C=window.__pwm||{};
- var rows=function(){return [{id:'%(M)s',name:'Addify Plus Monthly',price:'$4.99',amount:4.99,period:'month'},
+ var rows=function(){return [{id:'%(M)s',name:'Addify Plus Monthly',price:'$4.99',amount:4.99,period:'month',trial:'3 days free',trialValue:3,trialUnit:'day'},
    {id:'%(Y)s',name:'Addify Plus Yearly',price:'$24.99',amount:24.99,period:'year',trial:'3 days free',trialValue:3,trialUnit:'day'}];};
  window.webkit={messageHandlers:{addify:{postMessage:function(m){window.__opened.push(JSON.stringify(m).slice(0,200));}},
   addifyStore:{postMessage:function(m){m=m||{}; window.__calls.push(m.op);
@@ -77,6 +77,7 @@ async def main():
         async def st(pg): return await pg.evaluate(PW)
         async def you(pg): await pg.click("#tb-prof"); await pg.wait_for_timeout(700)
         async def section(name, fn):
+            if os.environ.get("SEC") and name not in os.environ["SEC"].split(","): return   # run part of the file
             try: await fn()
             except Exception as e: check("X-" + name, "section ran to the end", False, str(e)[:300])
 
@@ -107,21 +108,21 @@ async def main():
             await pg.click("#pfpw"); await pg.wait_for_timeout(900)
             s = await st(pg)
             await pg.screenshot(path=OUT + "/2-paywall-from-owner-row.png")
-            check("P1", "Owner mode (PRO true): Show paywall opens #paywall (E2), Roham's title, both plans (Yearly first and selected), Continue on",
+            check("P1", "Owner mode (PRO true): Show paywall opens #paywall (E2), Roham's title, both plans (Monthly first and selected), Continue on",
                   s0["pro"] is True and s["open"] and s["title"] == "Found the song but not the right version?" and len(s["plans"]) == 2 and
-                  s["plans"][0].startswith("Addify Plus Yearly") and s["plans"][1].startswith("Addify Plus Monthly") and
+                  s["plans"][0].startswith("Addify Plus Monthly") and s["plans"][1].startswith("Addify Plus Yearly") and
                   s["checked"] == ["true", "false"] and s["go"] and s["go"]["vis"] and not s["go"]["disabled"] and
-                  s["go"]["text"] == "Start 3-day free trial" and "$24.99 per year" in s["legal"], [s0, s])
+                  s["go"]["text"] == "Start 3-day free trial" and "$4.99 per month" in s["legal"], [s0, s])
             check("P1b", "Same paywall a free user gets: products asked from the store, Roham's line and the legal line drawn",
                   "products" in s["calls"] and s["sub"] == "Addify searches SoundCloud and YouTube for it." and "Auto-renews until cancelled" in s["legal"], s)
             check("S1", "Opening the preview sends no /ev?e=pw_ request", pwevs(ctx, n0) == [], evs(ctx, n0))
             # pick Monthly, tap Continue: the store answers Plus (as a subscribed Apple ID would), proOn closes the sheet
-            await pg.click(".pwplan[data-i='1']"); await pg.wait_for_timeout(300)
+            await pg.click(".pwplan[data-i='0']"); await pg.wait_for_timeout(300)
             s1 = await st(pg)
             await pg.click("#pwgo"); await pg.wait_for_timeout(900)
             s2 = await st(pg)
             check("B1", "Continue in preview: the buy goes to the store, Plus stays on, the sheet closes, no scan starts, no page error",
-                  s1["checked"] == ["false", "true"] and s2["calls"].count("buy") == 1 and s2["pro"] is True and not s2["open"] and
+                  s1["checked"] == ["true", "false"] and s2["calls"].count("buy") == 1 and s2["pro"] is True and not s2["open"] and
                   s2["after"] == "" and s2["state"] != "scanning" and not pg.errs, [s1, s2, pg.errs])
             # open again, close with X, open again, close with Escape (E2 is full screen: no backdrop)
             await pg.click("#pfpw"); await pg.wait_for_timeout(700); await pg.click("#pwx"); await pg.wait_for_timeout(400)
@@ -198,7 +199,7 @@ async def main():
             s2 = await st(pg)
             check("F3", "Free non-owner: the scan pill (a click passes an event, not true) opens the counted paywall",
                   s2["open"] and s2["preview"] is not True and "pw_open" in evs(ctx, n1), [s2, evs(ctx, n1)])
-            await pg.click(".pwplan[data-i='1']"); await pg.wait_for_timeout(200); await pg.click("#pwgo"); await pg.wait_for_timeout(800)
+            await pg.click(".pwplan[data-i='0']"); await pg.wait_for_timeout(200); await pg.click("#pwgo"); await pg.wait_for_timeout(800)
             check("F4", "Free non-owner: Continue still counts pw_buy, pw_buy_monthly and pw_paid_monthly",
                   all(e in evs(ctx, n1) for e in ("pw_buy", "pw_buy_monthly", "pw_paid_monthly")), evs(ctx, n1))
             check("E6", "No page errors on the free user's paywall", not pg.errs, pg.errs)

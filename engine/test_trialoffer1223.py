@@ -27,9 +27,9 @@ def scen(i, **kw):
 for i in (51, 52, 53): scen(i)
 LG.SCEN[54] = {"final": T.bare_as(54, "Bare Trial Song"), "hold": 300}
 LG.SCEN[55] = {"final": {"result": "no_match", "base_song": "", "platform": "tiktok", "handle": "x", "url": LG.CLIP % 55, "secs": 5.0}, "hold": 300}
-BOTH = T.STORE.replace("price:'$4.99',amount:4.99,period:'month'}", "price:'$4.99',amount:4.99,period:'month',trial:'3 days free',trialValue:3,trialUnit:'day'}")
+BOTH = T.STORE   # both plans carry the trial, as in the App Store
 NONE = T.STORE.replace(",trial:'3 days free',trialValue:3,trialUnit:'day'", "")
-assert BOTH != T.STORE != NONE
+assert BOTH.count("trial:'3 days free'") == 2 and "trial:'3" not in NONE
 ST = """()=>{var p=document.getElementById('paywall'), o=!!p&&!p.hidden, x=document.getElementById('pwx'), r=x&&x.getBoundingClientRect(), t=function(s){var e=p&&p.querySelector(s); return e?e.textContent.replace(/\\u00a0/g,' ').replace(/\\s+/g,' ').trim():'';};
  return {open:o, h:o?t('#pwh'):'', edit:o?t('.pwe-edit'):'', by:o?t('.pwe-by'):'', lock:o&&!!p.querySelector('.pwelock'), go:o?t('#pwgo'):'', legal:o?t('#pwlegal'):'',
   x:!!(r&&r.width>=36&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)&&x.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))),
@@ -93,11 +93,11 @@ async def main():
             ctx, pg = await fresh(size=size); await scan(pg, 51); await pg.wait_for_timeout(3500); s = await st(pg)
             check(size + " the answer is theirs first: nothing for 3.5 s", not s["open"] and s["armed"], s); await shot(pg, "answer-" + size)
             s = await opened(pg, 9000)
-            check(size + " then the offer, with approved words and an X", s["open"] and s["h"] == "Shazam not finding that edit from Instagram?" and s["x"] and s["go"] == "Start 3-day free trial", s)
+            check(size + " then the offer, with approved words and an X", s["open"] and s["h"] == "Shazam not finding that edit from Instagram?" and s["x"] and s["go"] == "Start 3-day free trial" and s["legal"].startswith("3 days free, then $4.99 per month."), s)
             check(size + " the proof is their own find, open, not blurred", NAME in s["edit"] and BY in s["by"] and not s["lock"], s)
             check(size + " it fits the screen", s["over"] <= 0, s["over"]); await pg.wait_for_timeout(1600); await shot(pg, "offer-" + size)
             await pg.click('.pwplan[data-i="1"]'); await pg.wait_for_timeout(200); s = await st(pg)
-            check(size + " monthly offers the trial too", s["go"] == "Start 3-day free trial" and s["legal"].startswith("3 days free, then $4.99 per month."), s); await shot(pg, "offer-monthly-" + size)
+            check(size + " yearly offers the trial too", s["go"] == "Start 3-day free trial" and s["legal"].startswith("3 days free, then $24.99 per year."), s); await shot(pg, "offer-yearly-" + size)
             await pg.click("#pwx"); await pg.wait_for_timeout(400); s = await st(pg)
             check(size + " the X goes back to the answer", not s["open"] and s["state"] == "locked" and s["seen"] == "1", s)
             check(size + " counted once", [ctx.evs.count(e) for e in ("trial_open", "trial_close", "pw_open", "pw_close")] == [1, 1, 1, 1], ctx.evs)
