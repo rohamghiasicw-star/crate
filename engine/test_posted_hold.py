@@ -6,6 +6,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.pop("CRATE_POSTED_HOLD", None)
 os.environ.pop("CRATE_POSTED_HOLD_N", None)
+os.environ.pop("CRATE_POSTED_HOLD3", None)      # its own test: test_posted_hold3.py
 import crate_engine as E
 
 PASS = FAIL = 0

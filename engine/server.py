@@ -2456,6 +2456,11 @@ def _edit_worthy(src, fp):
         return True
     if fp and fp.get("rate", 1.0) != 1.0:
         return True
+    # CRATE_POSTED_HOLD3 kept the as-posted name against a counter-speed rival. The rival's rate is
+    # what started the hunt on a licensed Instagram sound; without this, two reels on the box came
+    # back named right in 6 s with no upload, where the wrong name had led to an exact one.
+    if fp and fp.get("held_short"):
+        return True
     # A credit that NAMES AN EDIT ("... (slowed + reverb)", "hoodtrap remix") is worth
     # hunting. A credit that merely names a real licensed track is NOT: Shazam already
     # gave the exact answer, and hunting it anyway is how a plain "Crave You - Flight
@@ -3471,12 +3476,18 @@ def _tt_unreadable_res(e, key, t0):
             "secs": round(time.time() - t0, 1)}
 
 
+def _scans_near(key):
+    """CRATE_POSTED_HOLD3: -> a callable counting the other clips' scans running now, or None."""
+    return (lambda: GATE.others(key)) if E.POSTED_HOLD3 and GATE is not None else None
+
+
 def _phase1(url, key, t0):
     """NAME THE SONG - the fast half. Fetch the clip, Shazam it, read the comments.
     Deliberately stops before the SoundCloud/YouTube hunt, which is what actually costs
     30-60s: the user shouldn't wait on the edit search to learn what the song is.
     Returns (res, ctx); ctx is None when there's no edit hunt worth running."""
     E.tlog("request_start", 0.0, url=key)
+    E.SCANS_NEAR.set(_scans_near(key))        # set on every scan: request threads are reused
     # server-kit: every Shazam probe of this scan counts into this record (find_song.SCAN).
     _scan = _FS.scan_begin() if _FS.PACE else None
     _qtry = (_REQ_QR.get() or 0) >= 1                  # FIX 4: the page's quiet retry
@@ -8989,7 +9000,8 @@ def _phase2(ctx, on_cand=None):
             if hasattr(E, "hunt_budget_arm"):
                 # CRATE_HUNT_EXTEND: an extended cap still ends inside the scan's deadline
                 E.hunt_budget_arm(_t, deadline=(t0 + SCAN_DEADLINE_S
-                                                - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)))
+                                                - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)),
+                                  near=_scans_near(key))
             if getattr(E, "SEEK_MOFF", False):
                 E.seek_plan_arm(ctx.get("seek_plan"))      # CRATE_SEEK_MOFF (flag-gated)
             if getattr(E, "SETTLE_SHADOW", False):
@@ -13652,6 +13664,12 @@ class _ScanGate(object):
 
     def busy(self):
         return len(self.holders) + len(self.reserved)
+
+    def others(self, key):
+        """CRATE_POSTED_HOLD3: how many other clips have a scan running or a hunt parked."""
+        with self.cv:
+            self._reap()
+            return len(({h[2] for h in self.holders.values()} | set(self.reserved)) - {key})
 
     def _reap(self):
         now = time.time()
