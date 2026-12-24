@@ -37,7 +37,7 @@ window.__calls=[];
   addifyStore:{postMessage:function(m){m=m||{}; window.__calls.push(m.op);
    if(m.op==='status') return C.status==='never'?new Promise(function(){}):C.statusMs?new Promise(function(r){setTimeout(function(){r({pro:!!C.pro});},C.statusMs);}):Promise.resolve({pro:!!C.pro});
    if(m.op==='products') return Promise.resolve(rows());
-   if(m.op==='buy') return Promise.resolve(C.buy==='success'?{pro:true,error:''}:{pro:!!C.pro,error:'cancelled'});
+   if(m.op==='buy') return C.buy==='reject'?Promise.reject(new Error('gone')):Promise.resolve(C.buy==='success'?{pro:true,error:''}:{pro:!!C.pro,error:C.buy||'cancelled'});
    if(m.op==='restore') return Promise.resolve({pro:!!C.pro,error:''});
    return Promise.resolve({});}}}};})();"""
 NOSTORE = r"""window.ADDIFY_NATIVE={platform:'ios',version:'1.1',share:true}; window.__calls=[];
@@ -343,6 +343,18 @@ async def main():
             check("S4", "/ev counts pw_buy, pw_buy_monthly, onb_pw_buy and pw_cancel_monthly", 
                   all(e in evs(ctx, n0) for e in ("pw_buy", "pw_buy_monthly", "onb_pw_buy", "pw_cancel_monthly")) and "onb_pw_paid" not in evs(ctx, n0), evs(ctx, n0))
             await ctx.close()
+            # PAYLOG 1224: every way a buy can end leaves one step name, and none of them reads as a paid or cancelled one
+            for ans, ev in (("failed", "pw_fail_monthly"), ("pending", "pw_pend_monthly"), ("unverified", "pw_unver_monthly"),
+                            ("busy", "pw_busy_monthly"), ("reject", "pw_err_monthly")):
+                ctx, pg = await fresh(pwm={"pro": False, "buy": ans})
+                await to_share(pg); await tap_try(pg, 900)
+                await pg.click("#ob-pwb .pwplan[data-i='1']"); await pg.wait_for_timeout(250)
+                n0 = len(ctx.reqs)
+                await pg.click("#ob-pwgo"); await pg.wait_for_timeout(700)
+                got = [e for e in evs(ctx, n0) if e.startswith("pw_")]
+                check("L-" + ans, "A buy that ends '" + ans + "' logs " + ev + " once and no paid or cancel",
+                      sorted(got) == sorted(["pw_buy", "pw_buy_monthly", ev]) and not pg.errs, [got, pg.errs])
+                await ctx.close()
         await section("s2", _s2)
 
         # ---- 3. phones that skip the step
@@ -494,7 +506,7 @@ async def main():
 
         # ---- 8. the event names fit the stats log (stats.py keeps the first 24 characters of ?e=)
         names = ["onb_pw_open", "onb_pw_not_now", "onb_pw_buy", "onb_pw_paid", "pw_buy", "pw_buy_yearly", "pw_buy_monthly",
-                 "pw_paid_yearly", "pw_paid_monthly", "pw_cancel_yearly", "pw_cancel_monthly", "pw_fail_yearly", "pw_fail_monthly", "pw_open", "pw_close"]
+                 "pw_paid_yearly", "pw_paid_monthly", "pw_cancel_yearly", "pw_cancel_monthly", "pw_fail_yearly", "pw_fail_monthly", "pw_unver_monthly", "pw_busy_monthly", "pw_pend_monthly", "pw_err_monthly", "pw_open", "pw_close"]
         check("S7", "Every paywall event name is 24 characters or fewer, and each new one is in the page",
               all(len(n) <= 24 for n in names) and all(("'" + n + "'") in HTML for n in ("onb_pw_not_now", "onb_pw_open")) and
               "tag:'onb_pw_'" in HTML and "onbEv(o.tag+'buy')" in HTML and "onbEv(o.tag+'paid')" in HTML,   # onb_pw_buy / onb_pw_paid

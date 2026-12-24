@@ -7801,6 +7801,9 @@ function pwCore(o){
     var done=pwDone, hold=pwHold, paid=function(){onbEv('pw_paid_'+pk); if(o.tag) onbEv(o.tag+'paid'); lockClear();};   // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
     storeCall('buy',{id:q.id}).then(function(r){
       var e=(r&&r.error)||'';
+      // PAYLOG 1224: the answers that leave the buy waiting are counted too (step names only), so a tap never ends without
+      // a trace: busy (an earlier buy still open), unver (bought, not verified yet), pend (Ask to Buy or the bank's check)
+      if(e==='busy'||e==='unverified'||e==='pending') onbEv('pw_'+(e==='busy'?'busy_':e==='pending'?'pend_':'unver_')+pk);
       // build 28: the app answers 'busy' while an earlier purchase (say, from before a reload) is still on
       // Apple's sheet. Keep the button off with its reason (ROUND 7, IAP-R7-02); the entitlement check turns Plus on
       // when it lands, and the button comes back after 30 s if it never does.
@@ -7815,7 +7818,7 @@ function pwCore(o){
       if(e==='pending'){pendKeep(q.id,Date.now()+PW_PEND_WAIT); hold(PW_PEND_WAIT,PW_PEND); return;}
       done(); onbEv(e==='cancelled'?'pw_cancel_'+pk:'pw_fail_'+pk);
       if(e!=='cancelled') pwMsg('The purchase did not go through. Try again.');
-    },function(){done(); pwMsg('The purchase did not go through. Try again.');});};
+    },function(){done(); onbEv('pw_err_'+pk); pwMsg('The purchase did not go through. Try again.');});};
   PW_REPAINT=function(){if(live()&&plans.length&&sel>=0) paint();};
   // No products, a refusal or a plan without a price: say so, and the button asks StoreKit again.
   // While it asks, the tiles' place reads "Loading prices..." and the button can't be pressed.
