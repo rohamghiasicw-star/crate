@@ -649,6 +649,54 @@ try:
     POSTED_HOLD_N = max(3, int(os.environ.get("CRATE_POSTED_HOLD_N") or 5))
 except ValueError:
     POSTED_HOLD_N = 5
+# CRATE_POSTED_HOLD3 (probename 2026-12-23), default OFF. An 18 s clip has 3 as-posted windows, so
+# POSTED_HOLD's 5 can never be met there and the vote decides. The vote counts RATES: every as-posted
+# window of a song together is one rate, so a single counter-speed answer ties it, the tie runs the
+# FINE_SWEEP (counter-speeds only, all on the same 20 s of audio), and any song that sweep repeats at
+# two or three rates takes the name from three separate as-posted windows. ON: 3 exact as-posted
+# windows at one place (_posted_agree) hold the name too, with one more condition below
+# POSTED_HOLD_N: NO hit of the rival carries a tempo word (POSTED_HOLD reads its first hit only). A
+# rival the catalogue sells in several speeds ("X" and "X (SPEED UP)") is the edit itself, and the
+# vote names it. And the rival must be ONE Shazam track: two different recordings of a song answering
+# at two rates are two reads ("We are Gonna Die Young" at 1.12, "Die Young (Remix)" at 1.2 on a voted
+# mashup whose as-posted entry is a mislabelled re-upload). Every other POSTED_HOLD test is unchanged. The hunt itself still runs, with the
+# as-posted title's own lane (held_short, posted_rival). Replayed offline on the live probe rows
+# of 12-16..12-23: references/findings/probename-2026-12-23.md in the addify-engine skill.
+POSTED_HOLD3 = _speed_flag("CRATE_POSTED_HOLD3", False)
+POSTED_HOLD3_N = 3
+# A held name skips the sweep, so its hunt starts sooner: about 8 s with one scan running, 11 to 15 s
+# with two (Buy It, box, 2026-12-23). The hunt budget counts from the hunt's start, so with a second
+# scan running the cap fell before the right upload was proven: exact 0 times of 3 where 096863a had
+# 3 of 3, and with 8 s added it was still 1 to 2 s short twice. 12 s puts the cap back where 096863a's
+# falls when two scans run. It counts only while nothing is proven.
+POSTED_HOLD3_HUNT_S = 12.0
+# TWO SCANS AT ONCE: no hold. When another scan is running as the name is decided, the vote runs as it
+# does with the switch off. Box, 2026-12-23, Buy It with a second scan started 0 or 5 s apart: 096863a
+# kept its exact upload 16 times of 16, held builds 13 of 33. Keeping the name but running the sweep and
+# hunting on 096863a's clock was no better (3 of those 14): 096863a hunts the wrong name there, with
+# the right song as a side lane, and its searches end about 4 s sooner than a hunt for the right, popular
+# name on the 4 cores two scans share. Why that decides it was not isolated.
+# A SECOND SCAN THAT STARTS LATER. Skipping the sweep starts the held hunt's first wave 4 to 8 s after a scan
+# that came in 12 s behind it, on top of that scan's searches (15 to 24 s after it without the hold). Its
+# searches then ran into SEARCH_TIMEOUT, its right upload was first in one finished search and not two
+# (RECALL_TOP_MIN), and the recall lane never took it: 8 pairs of 28, all held (test box, 2026-12-23 and 24). So a held
+# hunt with another scan beside it lets go of the box: it checks the first POSTED_HOLD3_LIGHT_N uploads alone,
+# and when one of them settles the clip (recall_settles) it downloads nothing more. The right upload was among
+# the first five on six of the seven held reels that have one. Nothing settled: the hunt goes on as always.
+POSTED_HOLD3_LIGHT_N = 6
+HELD_FILE_BASE = 950            # its file names (c950.wav...), clear of every wave's and EARLY_W1_BASE's
+# server._phase1 sets it: a callable -> is another clip's scan running now (server._ScanGate.others)
+SCANS_NEAR = _contextvars.ContextVar("addify_scans_near", default=None)
+
+
+def scans_near(fn=None):
+    fn = fn or SCANS_NEAR.get()
+    try:
+        return bool(fn is not None and fn())
+    except Exception:
+        return False
+
+
 # CRATE_POSTED_REUP (acc-1217, reel DhBDMZoyB9R). The as-posted read named TXKUMOON "Moonlight
 # #jerseyclub" on all 6 windows (0-54 s, |timeskew| <= 0.0008) but Shazam gave no track offset for
 # that entry, so POSTED_HOLD's exactness test (_posted_agree) had nothing to count, and the rival,
@@ -5563,7 +5611,21 @@ def _posted_agree(posted_hit, raw):
         return None
 
 
-def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
+def _two_recordings(rival_hits, heard=None):
+    """CRATE_POSTED_HOLD3: did a second Shazam track of the rival's song answer? Same title group, or
+    a counter-speed hit in `heard` whose title words hold the rival's, or the other way round."""
+    def words(h):
+        return {w for w in (_title_key(h.get("title") or "") or "").split() if len(w) >= 3}
+    keys = {h.get("key") for h in rival_hits if h.get("key")}
+    rw = words(rival_hits[0])
+    for h in heard or []:
+        w = words(h) if h and float(h.get("rate") or 1.0) != 1.0 else None
+        if w and rw and h.get("key") and (w <= rw or rw <= w):
+            keys.add(h["key"])
+    return len(keys) > 1
+
+
+def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None, heard=None):
     """CRATE_POSTED_HOLD (see the flag). `raw` = every as-posted window's hit carrying the posted
     key, `rival_hits` = the hits the vote keyed to the rival, `scan_raw` = every window's 1.0x
     hit (a rival heard as posted on other windows counts those too). -> a dict for the tlog
@@ -5571,8 +5633,13 @@ def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
     if not (POSTED_HOLD and posted_hit and rival_hits) or _junk_id(posted_hit):
         return None
     ag = _posted_agree(posted_hit, raw)
-    if not ag or ag["n"] < POSTED_HOLD_N:
+    if not ag or ag["n"] < (min(POSTED_HOLD3_N, POSTED_HOLD_N) if POSTED_HOLD3 else POSTED_HOLD_N):
         return None
+    short = ag["n"] < POSTED_HOLD_N       # only CRATE_POSTED_HOLD3 gets here with fewer windows
+    if short and any(_TEMPO_WORDS.search(_ascii_fold(h.get("title") or "")) for h in rival_hits):
+        return None                       # the rival is sold in several speeds: the vote decides
+    if short and _two_recordings(rival_hits, heard):
+        return None                       # two different recordings of the rival answered: real evidence
     pk = _vk(posted_hit.get("title"))
     rk = _vk(rival_hits[0].get("title"))
     if not pk or not rk or pk == rk:
@@ -5595,7 +5662,8 @@ def _posted_hold(posted_hit, raw, rival_hits, hw=None, scan_raw=None):
     if len(offs) >= ag["n"]:
         return None                       # the rival holds as many windows: the vote decides
     return {"n": ag["n"], "m0": ag["m0"], "rival_windows": len(offs),
-            "rival_rates": len({round(float(h.get("rate", 1.0)), 3) for h in rival_hits})}
+            "rival_rates": len({round(float(h.get("rate", 1.0)), 3) for h in rival_hits}),
+            **({"short": True} if short else {})}
 
 
 def _posted_reup(posted_hit, raw, rival_hits):
@@ -6859,12 +6927,26 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             if best != posted and _key(best) >= key_posted:
                 # CRATE_POSTED_HOLD: an exact multi-window as-posted read keeps the name
                 try:
-                    _hold = _posted_hold(hits[0], _posted_raw, groups.get(best), hw, res)
+                    _hold = _posted_hold(hits[0], _posted_raw, groups.get(best), hw, res,
+                                         [h for k, g in groups.items() if k != posted for h in g])
                 except Exception:
                     _hold = None             # never fatal: the vote runs as before
+                if _hold and _hold.get("short") and scans_near():
+                    tlog("posted_hold_near", 0.0, posted=(hits[0].get("title") or "")[:80])
+                    _hold = None             # see TWO SCANS AT ONCE
                 if _hold:
                     tlog("posted_hold", 0.0, posted=(hits[0].get("title") or "")[:80],
                          rival=((groups.get(best) or [{}])[0].get("title") or "")[:80], **_hold)
+                    if _hold.get("short"):
+                        # the hunt keeps what the overruled title had before the hold: a hunt at all
+                        # on a licensed Instagram sound (server._edit_worthy) and its own search lane,
+                        # whose artist-upload rows are downloaded first (box, 2026-12-23: three reels
+                        # got the right name and lost their exact upload without the two)
+                        hits[0]["held_short"] = True
+                        _pr = _posted_rival(hits[0], groups[best][0], raw=_posted_raw)
+                        if _pr:
+                            _pr["held"] = True     # find_edit: plain uploads of it download early
+                            hits[0]["posted_rival"] = _pr
                     best = posted
                 elif _reup_block(groups.get(best)):
                     best = posted
@@ -9024,6 +9106,18 @@ def _title_is_song(c, song_terms):
         if words and words == want:
             return True
     return False
+
+
+def held_plain_row(c, posted_rival, song_terms):
+    """CRATE_POSTED_HOLD3. Three exact windows say the clip IS a catalogue recording as posted, so an
+    upload titled as the song alone, first for one of our SoundCloud searches, downloads ahead of the
+    edits. DhB4SA-OeME (box, 2026-12-23): Shazam credits "Buy It" to a re-uploader, every "x Buy It"
+    mashup outranked the artist's own upload (fp 0.90) and it was not downloaded in time. False
+    unless the name was held."""
+    return bool(posted_rival and posted_rival.get("held") and c.get("source") == "soundcloud"
+                and (c.get("sc_top") or 0) >= 1
+                and not EDIT_WORDS.search(_ascii_fold(c.get("title") or ""))
+                and _title_is_song(c, song_terms))
 
 
 def recall_rows(pool, skip, clip_secs, known_dir, song_terms, artist_toks=None):
@@ -15898,15 +15992,34 @@ HUNT_EVID_FP = 0.62        # raw fp strictly above: all 504 false matcher pairs 
 _HB_TLS = threading.local()
 
 
-def hunt_budget_arm(t0=None, deadline=None):
+def held_light(posted_rival, hb):
+    """CRATE_POSTED_HOLD3: a held name's hunt with another scan running beside it (see A SECOND SCAN THAT
+    STARTS LATER)?"""
+    near = getattr(hb, "near", None)
+    return bool(POSTED_HOLD3 and near is not None and (posted_rival or {}).get("held") and scans_near(near))
+
+
+def hunt_budget_arm(t0=None, deadline=None, near=None):
     """server._phase2, right before its find_edit call: that call is the scan's hunt, its
     clock started at t0 (the `_t` the find_edit tlog row is measured from). No-op when off.
     Honoured only by a find_edit entered within 5 s on this thread, then cleared.
-    `deadline` (epoch s): HUNT_EXTEND never moves the cap past it."""
+    `deadline` (epoch s): HUNT_EXTEND never moves the cap past it. `near`: as SCANS_NEAR."""
     if HUNT_BUDGET > 0:
+        _HB_TLS.near = near
         _HB_TLS.t0 = time.time() if t0 is None else float(t0)
         _HB_TLS.armed_at = time.time()
         _HB_TLS.deadline = None if deadline is None else float(deadline)
+
+
+def held_hunt_s(posted_rival, t0, deadline=None):
+    """CRATE_POSTED_HOLD3: the seconds a held name's hunt gets on top of T and C (see
+    POSTED_HOLD3_HUNT_S), never past the scan's own deadline. 0.0 unless the name was held."""
+    if not (posted_rival and posted_rival.get("held")):
+        return 0.0
+    x = POSTED_HOLD3_HUNT_S
+    if deadline is not None:
+        x = min(x, float(deadline) - float(t0) - HUNT_CAP)
+    return max(0.0, x)
 
 
 def _hunt_budget():
@@ -17276,10 +17389,13 @@ async def find_edit(*args, **kwargs):
     _hb = None
     _hbd = getattr(_HB_TLS, "deadline", None)
     _HB_TLS.deadline = None
+    _hbn, _HB_TLS.near = getattr(_HB_TLS, "near", None), None
     if (HUNT_BUDGET > 0 and _t0 is not None and _armed is not None
             and time.time() - _armed < 5.0):
-        _hb = _HuntBudget(HUNT_BUDGET, HUNT_CAP, t0=_t0, hook=_hunt_hook(),
+        _hbx = held_hunt_s(kwargs.get("posted_rival"), _t0, _hbd)
+        _hb = _HuntBudget(HUNT_BUDGET + _hbx, HUNT_CAP + _hbx, t0=_t0, hook=_hunt_hook(),
                           deadline=_hbd)
+        _hb.near = _hbn
     _HB_TLS.hb = _hb
     # YOUTUBE COOKIE FILE: a fresh per-scan budget, read by _download_and_score (None = off)
     _YTCKF_TLS.scan = _ytckf_arm()
@@ -17998,6 +18114,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                          or genre_hit)
         return (-(c["title_hits"] >= 1),   # is this the right song at all
                 -_artist_hit(c),            # the CONFIRMED artist's own upload
+                -held_plain_row(c, posted_rival, song_terms),   # a held name's plain upload (else a no-op)
                 int(_is_compilation(c)),    # a mix CONTAINING the song isn't the edit
                 -creator_hit,               # the credited creator's OWN upload = the source
                 -edit_titled,               # a real edit upload before the plain original
@@ -18156,6 +18273,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_lane = _hd_launch = None    # ...and the late lane, when the search came back after wave 1
     _so_lane = None                 # CRATE_SONG_SLOTS: its own downloads, beside wave 1
     _pk_lane = None                 # CRATE_PAIR_PICKS: the same, for the songs of a two-song clip
+    _light = False                  # CRATE_POSTED_HOLD3: the first uploads settled it, another scan needs the box
 
     def _so_start(rows, where):
         """CRATE_SONG_SLOTS: start these rows on the slot lane (made on first use)."""
@@ -18176,11 +18294,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # one every clip without hints is scored on.
         wave1 = _head_quota(sorted([c for c in cands if not c.get("fast_carry")],
                                    key=_dl_priority), max_dl, "wave1")[:max_dl]
+        if held_light(posted_rival, _hb):
+            _tl, _lw = time.time(), wave1[:POSTED_HOLD3_LIGHT_N]
+            _ln = _download_and_score(_lw, clip_audio, tmp, HELD_FILE_BASE, len(_lw), clip_ctx=clip_ctx,
+                                      on_scored=_hit, wave="dl_held")
+            _light = recall_settled(cands)
+            tlog("held_light", time.time() - _tl, n=_ln, settled=_light)
+            if _light:
+                wave1 = _lw
         # style rows ride wave 1 so they cost no extra wall time; they are re-listed in
         # the WAVE 2 appended block so the parity strip keeps their scores. Only when the
         # genre is unknown (when it is known, genre_hit already puts them in the head) and
         # only on evidence the clip is an edit (_style_evidence).
-        if not credit_toks and base_title and shazam_reliable:
+        if not credit_toks and base_title and shazam_reliable and not _light:
             _style_pool = [c for c in cands if not c.get("fast_carry")]
             _style_why = _style_evidence(_style_pool, artist_toks, edit_label)
             if _style_why:
@@ -18189,7 +18315,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                  titles=[(c.get("title") or "")[:60] for c in _style_x])
         # CRATE_HEARD_LINE: the heard line's rows (and the lone pair's) go to the HEAD of wave 1 when
         # their search is back, waited for HEARD_W1_WAIT at most; a later search gets the "hd" lane
-        if _hd_search is not None:
+        if _hd_search is not None and not _light:
             try:                    # NEVER FATAL: no rows = the hunt exactly as without them
                 _hdw = time.time()
                 _hd_all = _hd_search.wait(_hdw + max(0.0, _hb_left(_hb, HEARD_W1_WAIT) or 0.0))
@@ -18221,7 +18347,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # lane reads the song's own title words, which mean nothing under a suspect name. Its
         # jobs read snapshots; no row changes until the ranking pass.
         _w1_hit, _rc_x, _rc_why, _rc_len = _hit, [], "", 0
-        if RECALL_LANE and base_title and shazam_reliable:
+        if RECALL_LANE and base_title and shazam_reliable and not _light:
             try:
                 _rc_len = duration_of(clip_audio) or 0
             except Exception:
@@ -18303,7 +18429,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # whisper first), picks its rows from a snapshot of the pool and starts the downloads.
         # CRATE_LYRIC_PLUS: the lane starts whenever the hunt is alive, not only before T (wave 1
         # always gets one look since CRATE_HUNT_W1, and the lane's rows ride their own slots)
-        if _tg_search is not None and (_hb is None or _hb.evidence
+        if _tg_search is not None and not _light and (_hb is None or _hb.evidence
                                        or (not _hb.dead and (_hb.elapsed() <= _hb.T or LYRIC_PLUS))):
             try:
                 _tg_lane = _RecallLane(clip_audio, clip_ctx, tmp, _hb, prefix="tg")
@@ -18653,6 +18779,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_app = [c for c in _hd_x if id(c) not in _seen_head]
     _seen_head.update(id(c) for c in _hd_app)
     head = head + _appended + _hd_app
+    if _light:                      # settled beside another scan: nothing more is downloaded
+        head = [c for c in head if c.get("_done")]
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),
                              clip_ctx=clip_ctx, on_scored=_hit, wave="dl_main")
