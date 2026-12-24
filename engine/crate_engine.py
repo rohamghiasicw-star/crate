@@ -14927,7 +14927,7 @@ class _SeekRun(object):
         sl = self.slide
         hc, hf = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
         title = c.get("title") or ""
-        a_hit = self._names_slide(title)
+        a_hit = self._names_slide(title) or bool(c.get("_named_up"))      # CRATE_NAMED_UPLOAD
         b_hit = SLIDE_CORE_LO <= hc < CORE_KEEP
         named = a_hit
         a_hit = a_hit and (b_hit or hf >= SLIDE_TITLE_FP or (hc >= CORE_EDIT and hf >= SEEK_FP_OK))
@@ -15829,6 +15829,157 @@ def song_slot_rows(cands, wave, skip=(), own=False):
     room = max(0, SONG_SLOTS_N - len(mine) - sum(1 for c in wave if c.get("_slot")))
     return mine + sorted((c for c in want if not any(c is o for o in mine)),
                          key=lambda c: c["_slot_x"])[:room]
+
+
+# CRATE_NAMED_UPLOAD (credit-1224, Thursday 24 December 2026), default OFF. THE REEL'S OWN TEXT NAMED THE
+# UPLOAD AND NOTHING DOWNLOADED IT (findings/daily-2026-12-24.md, "Patterns"). In _dl_priority title_hits
+# is yes or no, so an upload carrying every word of the credit ties with one that shares a single word, and
+# then the artist's name, a "slowed" in the title and the plays decide. Three reels, three ways to lose it:
+#   - the credit is the upload's own title, the first SoundCloud row of the hunt's first search, and
+#     fourteen "slowed + reverb" uploads of other songs went ahead of it;
+#   - the caption is "A x B" and so is the upload, first on YouTube for the pair searches, below every
+#     row that names A's artist;
+#   - the caption is the title of the poster's own upload, and no search ever put the two together.
+# With the flag on, up to NAMED_UPLOAD_N rows whose title carries EVERY word the text names (of an "Artist -
+# Title" credit, the artist may be the channel) go first in wave 1. They take places in the head, they
+# add none: a download beside wave 1 costs landed ones elsewhere (onesong-2026-12-21.md, CRATE_SONG_SLOTS).
+# They are picked once, before wave 1: picked again before dl_main they would push out, and so strip, a row
+# wave 1 has already scored. A caption that passes also gets one YouTube search with the poster's name,
+# beside the broad search and never waited for; only rows that qualify join the pool. A picked SoundCloud
+# row may be read past its first 20 s like one that names Shazam's song (slide_rescore), at the same bars.
+# What does not count (nu_words, nu_phrase): one word, the poster's name alone, a list of three or more
+# songs, more than NAMED_WORDS_MAX words, and text that says nothing Shazam did not. A caption also has to
+# name part of the song Shazam heard, and is believed when it is a pair or the upload is the poster's.
+NAMED_UPLOAD = _speed_flag("CRATE_NAMED_UPLOAD", False)
+NAMED_UPLOAD_N = 2
+NAMED_WORDS_MAX = 6
+NAMED_ROW_EXTRA = 2             # words an upload's title may carry besides the text's
+_NU_STOP = _LANE_STOP | set("""official audio video music song songs sound sounds original track lyrics lyric tiktok
+reel reels edits viral trend trending fyp foryou new best part hour full free download visualizer single records
+unreleased snippet copyright intended credit credits name""".split())
+_NU_JOIN = re.compile(r"\s+(?:x|vs\.?|versus)\s+|\s*[/|,+&;]\s*", re.I)
+_NU_PAIR = re.compile(r"\s(?:x|vs\.?|versus)\s", re.I)
+_NU_LEAD = re.compile(r"^\W*(?:song|track|audio|sound|music)\s*(?:name|id)?\s*[:=]\s*", re.I)
+_NU_FEAT = re.compile(r"[\(\[]\s*(?:feat|ft|featuring|prod)\b[^\)\]]*[\)\]]|\b(?:feat|ft|featuring|prod)\b.*$", re.I)
+
+
+def _nu_text(s):
+    s = re.sub("[\u2018\u2019\u00b4'`]", "", s or "").replace("\u00d7", " x ")
+    return fold_name(re.sub("[\u2190-\u2bff\ufe0f\U0001f000-\U0001faff]", " ", s))       # an emoji is a gap
+
+
+def nu_words(s):
+    """The words of a credit, caption or title that name something, in order: 3 letters or more, no
+    treatment words ("slowed", "remix"), no channel words."""
+    out = []
+    for w in re.findall(r"[a-z0-9]+", EDIT_WORDS.sub(" ", _nu_text(s).lower().replace("_", " "))):
+        if len(w) >= 3 and w not in _NU_STOP and w not in out:
+            out.append(w)
+    return out
+
+
+def _nu_handles(*names):
+    """The part of each poster name an upload's channel would share ("some.name_01" -> "some", "name")."""
+    return {w for n in names for w in re.findall(r"[a-z0-9]+", _nu_text(n).lower().replace("_", " "))
+            if len(w) >= 5 and w not in _NU_STOP and not EDIT_WORDS.search(w)}
+
+
+def nu_phrase(text, base_title, base_artist, posters=()):
+    """-> the words an upload has to carry to be the one `text` names, or None (see CRATE_NAMED_UPLOAD)."""
+    t = _NU_FEAT.sub(" ", _nu_text(text))
+    w = nu_words(t)
+    if not 2 <= len(w) <= NAMED_WORDS_MAX or sum(1 for p in _NU_JOIN.split(t) if nu_words(p)) > 2:
+        return None
+    if any(all(x in _norm_name(p) for x in w) for p in posters if p):
+        return None
+    if set(w) <= set(nu_words(base_title)) | set(nu_words(base_artist)):
+        return None
+    return w
+
+
+def nu_caption(caption, base_title, base_artist, posters=()):
+    """-> (words, text, pair) for a caption that names an upload, or None. Its first line up to the first
+    @name, #tag or link; "Title - chatter" is read up to the dash first, then "Artist - Title" whole."""
+    line = next((x for x in re.split(r"[\r\n]+", caption or "") if nu_words(x)), "")
+    line = re.split(r"[@#]|https?:|www\.", re.sub(r"^\s*(?:[@#]\S+\s+)+", "", _NU_LEAD.sub("", line)))[0]
+    parts = [p for p in re.split(r"\s+[-\u2013\u2014|~]\s+", line) if p.strip()]
+    song = set(nu_words(re.sub(r"[\(\[].*?[\)\]]", " ", base_title or "")))
+    for t in [parts[0], " ".join(parts[:2])] if parts else []:
+        w = nu_phrase(t, base_title, base_artist, posters)
+        if w and song & set(w):
+            return w, _clean(_nu_text(t)), bool(_NU_PAIR.search(_nu_text(t)))
+    return None
+
+
+class _NamedUpload(object):
+    """CRATE_NAMED_UPLOAD for one hunt: what the reel's text names, the caption's search, and the rows
+    marked `_named_up`, which _dl_priority puts first."""
+
+    def __init__(self, credit_title, credit_author, caption, base_title, base_artist, handle):
+        posters = [p for p in (credit_author, handle) if p]
+        self.t0, self.own, self.want = time.time(), _nu_handles(*posters), []
+        self.artist = set(nu_words(base_artist)) | set(nu_words(base_title))
+        self.q, self.fut = None, None
+        if _is_named_credit(credit_title):
+            w = nu_phrase(credit_title, base_title, base_artist, posters)
+            if w:
+                # "Artist - Title": the artist may be the channel's name instead (`chan`)
+                self.want.append(("credit", w, True, bool(re.search(r"[-\u2013\u2014]\s", credit_title))))
+        cap = nu_caption(caption, base_title, base_artist, posters) if base_title else None
+        if cap:
+            self.want.append(("caption", cap[0], cap[2], False))
+            name = max(_nu_handles(handle or credit_author) or [""], key=len)
+            self.q = ("%s %s" % (cap[1], name)).strip()
+            ex = ThreadPoolExecutor(max_workers=1)
+            self.fut = ex.submit(_run_search, ("ytsearch8:", "youtube", self.q))
+            ex.shutdown(wait=False)
+
+    def fits(self, c):
+        """How this row answers the text: (not the poster's own, words to spare), or None."""
+        have = nu_words(c.get("title"))
+        up = _norm_name(c.get("uploader"))
+        own = any(h in up for h in self.own)
+        best = None
+        for _via, w, sure, chan in self.want:
+            miss = [y for y in w if y not in have]
+            if not (sure or own) or (miss and not (chan and len(w) - len(miss) >= 2 and all(y in up for y in miss))):
+                continue
+            x = sum(1 for y in have if y not in w and y not in self.artist and y not in up)
+            if x <= NAMED_ROW_EXTRA and (best is None or x < best):
+                best = x
+        if (best is None or _is_compilation(c) or OTHER_RENDITION.search(_ascii_fold(c.get("title") or ""))
+                or (c.get("source") == "soundcloud" and abs(_dur_s(c) - 30.0) < 0.01)):
+            return None                 # a 30.0 s SoundCloud row is a snippet
+        return (not own, best)
+
+    def mark(self, cands, term_hits, priority):
+        """Mark up to NAMED_UPLOAD_N rows, the caption search's own included when it has answered."""
+        new, back = [], self.fut is not None and self.fut.done() and not self.fut.exception()
+        if back:
+            have = {c.get("url") for c in cands}
+            new = [c for c in self.fut.result() if c.get("url") not in have and self.fits(c)][:NAMED_UPLOAD_N]
+            term_hits(new)
+            cands.extend(new)
+        ok = sorted((self.fits(c), priority(c), i) for i, c in enumerate(cands)
+                    if not c.get("fast_carry") and self.fits(c))
+        for _f, _p, i in ok[:NAMED_UPLOAD_N]:
+            cands[i]["_named_up"] = True
+        tlog("named_upload", time.time() - self.t0, want=[x[:2] for x in self.want], q=self.q,
+             searched=back, new=len(new), fit=len(ok),
+             rows=[[(cands[i].get("title") or "")[:60], (cands[i].get("url") or "")[:120]]
+                   for _f, _p, i in ok[:NAMED_UPLOAD_N]])
+
+
+def named_upload(*args):
+    """-> _NamedUpload, or None when the flag is off or the text names nothing. Never raises."""
+    if not NAMED_UPLOAD:
+        return None
+    try:
+        nu = _NamedUpload(*args)
+        return nu if nu.want else None
+    except Exception as e:
+        tlog("named_upload", 0.0, setup_error=type(e).__name__)
+        return None
 
 
 def _head_quota(cands, max_dl, where="head"):
@@ -17588,6 +17739,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             f_sc = _sc_ex.submit(search_edits, queries, 8)
             _sc_ex.shutdown(wait=False)
 
+    _nu = named_upload(credit_title, credit_author, caption, base_title if shazam_reliable else None,
+                       base_artist, handle)     # CRATE_NAMED_UPLOAD: None unless on
+
     # ------------------------------------------- THE CREATOR LANE STARTS NOW TOO
     # It used to be submitted after the fast path, next to the web search, and read on
     # the web search's clock. On a fast-path miss that start came late by the whole fast
@@ -18112,7 +18266,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # "Moonlight #jerseyclub" (TXKUMOON) get downloaded, never buried by plays.
         edit_char = bool((dir_word and dir_word in t) or "bass" in t or "reverb" in t
                          or genre_hit)
-        return (-(c["title_hits"] >= 1),   # is this the right song at all
+        return (-bool(c.get("_named_up")),  # CRATE_NAMED_UPLOAD: the reel's own text names it
+                -(c["title_hits"] >= 1),   # is this the right song at all
                 -_artist_hit(c),            # the CONFIRMED artist's own upload
                 -held_plain_row(c, posted_rival, song_terms),   # a held name's plain upload (else a no-op)
                 int(_is_compilation(c)),    # a mix CONTAINING the song isn't the edit
@@ -18202,6 +18357,11 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # moved. The final scored pool is kept byte-identical to the serial version's (see
     # the parity strip below), so this changes WHEN work happens, never WHAT is scored.
     _term_hits(cands)
+    if _nu is not None:
+        try:                            # NEVER FATAL: no mark = the hunt exactly as without the flag
+            _nu.mark(cands, _term_hits, _dl_priority)
+        except Exception as e:
+            tlog("named_upload", 0.0, error=type(e).__name__)
 
     # ---- STREAMING HOOK (read-only). Decides whether a just-verified candidate is
     # solid enough to show the user NOW, using the same `keep` admission and the same
