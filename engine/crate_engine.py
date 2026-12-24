@@ -676,12 +676,21 @@ POSTED_HOLD3_HUNT_S = 12.0
 # hunting on 096863a's clock was no better (3 of those 14): 096863a hunts the wrong name there, with
 # the right song as a side lane, and its searches end about 4 s sooner than a hunt for the right, popular
 # name on the 4 cores two scans share. Why that decides it was not isolated.
+# A SECOND SCAN THAT STARTS LATER. Skipping the sweep starts the held hunt's first wave 4 to 8 s after a scan
+# that came in 12 s behind it, on top of that scan's searches (15 to 24 s after it without the hold). Its
+# searches then ran into SEARCH_TIMEOUT, its right upload was first in one finished search and not two
+# (RECALL_TOP_MIN), and the recall lane never took it: 8 pairs of 28, all held (test box, 2026-12-23 and 24). So a held
+# hunt with another scan beside it lets go of the box: it checks the first POSTED_HOLD3_LIGHT_N uploads alone,
+# and when one of them settles the clip (recall_settles) it downloads nothing more. The right upload was among
+# the first five on six of the seven held reels that have one. Nothing settled: the hunt goes on as always.
+POSTED_HOLD3_LIGHT_N = 6
+HELD_FILE_BASE = 950            # its file names (c950.wav...), clear of every wave's and EARLY_W1_BASE's
 # server._phase1 sets it: a callable -> is another clip's scan running now (server._ScanGate.others)
 SCANS_NEAR = _contextvars.ContextVar("addify_scans_near", default=None)
 
 
-def scans_near():
-    fn = SCANS_NEAR.get()
+def scans_near(fn=None):
+    fn = fn or SCANS_NEAR.get()
     try:
         return bool(fn is not None and fn())
     except Exception:
@@ -15860,12 +15869,20 @@ HUNT_EVID_FP = 0.62        # raw fp strictly above: all 504 false matcher pairs 
 _HB_TLS = threading.local()
 
 
-def hunt_budget_arm(t0=None, deadline=None):
+def held_light(posted_rival, hb):
+    """CRATE_POSTED_HOLD3: a held name's hunt with another scan running beside it (see A SECOND SCAN THAT
+    STARTS LATER)?"""
+    near = getattr(hb, "near", None)
+    return bool(POSTED_HOLD3 and near is not None and (posted_rival or {}).get("held") and scans_near(near))
+
+
+def hunt_budget_arm(t0=None, deadline=None, near=None):
     """server._phase2, right before its find_edit call: that call is the scan's hunt, its
     clock started at t0 (the `_t` the find_edit tlog row is measured from). No-op when off.
     Honoured only by a find_edit entered within 5 s on this thread, then cleared.
-    `deadline` (epoch s): HUNT_EXTEND never moves the cap past it."""
+    `deadline` (epoch s): HUNT_EXTEND never moves the cap past it. `near`: as SCANS_NEAR."""
     if HUNT_BUDGET > 0:
+        _HB_TLS.near = near
         _HB_TLS.t0 = time.time() if t0 is None else float(t0)
         _HB_TLS.armed_at = time.time()
         _HB_TLS.deadline = None if deadline is None else float(deadline)
@@ -17248,11 +17265,13 @@ async def find_edit(*args, **kwargs):
     _hb = None
     _hbd = getattr(_HB_TLS, "deadline", None)
     _HB_TLS.deadline = None
+    _hbn, _HB_TLS.near = getattr(_HB_TLS, "near", None), None
     if (HUNT_BUDGET > 0 and _t0 is not None and _armed is not None
             and time.time() - _armed < 5.0):
         _hbx = held_hunt_s(kwargs.get("posted_rival"), _t0, _hbd)
         _hb = _HuntBudget(HUNT_BUDGET + _hbx, HUNT_CAP + _hbx, t0=_t0, hook=_hunt_hook(),
                           deadline=_hbd)
+        _hb.near = _hbn
     _HB_TLS.hb = _hb
     # YOUTUBE COOKIE FILE: a fresh per-scan budget, read by _download_and_score (None = off)
     _YTCKF_TLS.scan = _ytckf_arm()
@@ -18120,6 +18139,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_lane = _hd_launch = None    # ...and the late lane, when the search came back after wave 1
     _so_lane = None                 # CRATE_SONG_SLOTS: its own downloads, beside wave 1
     _pk_lane = None                 # CRATE_PAIR_PICKS: the same, for the songs of a two-song clip
+    _light = False                  # CRATE_POSTED_HOLD3: the first uploads settled it, another scan needs the box
 
     def _so_start(rows, where):
         """CRATE_SONG_SLOTS: start these rows on the slot lane (made on first use)."""
@@ -18140,11 +18160,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # one every clip without hints is scored on.
         wave1 = _head_quota(sorted([c for c in cands if not c.get("fast_carry")],
                                    key=_dl_priority), max_dl, "wave1")[:max_dl]
+        if held_light(posted_rival, _hb):
+            _tl, _lw = time.time(), wave1[:POSTED_HOLD3_LIGHT_N]
+            _ln = _download_and_score(_lw, clip_audio, tmp, HELD_FILE_BASE, len(_lw), clip_ctx=clip_ctx,
+                                      on_scored=_hit, wave="dl_held")
+            _light = recall_settled(cands)
+            tlog("held_light", time.time() - _tl, n=_ln, settled=_light)
+            if _light:
+                wave1 = _lw
         # style rows ride wave 1 so they cost no extra wall time; they are re-listed in
         # the WAVE 2 appended block so the parity strip keeps their scores. Only when the
         # genre is unknown (when it is known, genre_hit already puts them in the head) and
         # only on evidence the clip is an edit (_style_evidence).
-        if not credit_toks and base_title and shazam_reliable:
+        if not credit_toks and base_title and shazam_reliable and not _light:
             _style_pool = [c for c in cands if not c.get("fast_carry")]
             _style_why = _style_evidence(_style_pool, artist_toks, edit_label)
             if _style_why:
@@ -18153,7 +18181,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                  titles=[(c.get("title") or "")[:60] for c in _style_x])
         # CRATE_HEARD_LINE: the heard line's rows (and the lone pair's) go to the HEAD of wave 1 when
         # their search is back, waited for HEARD_W1_WAIT at most; a later search gets the "hd" lane
-        if _hd_search is not None:
+        if _hd_search is not None and not _light:
             try:                    # NEVER FATAL: no rows = the hunt exactly as without them
                 _hdw = time.time()
                 _hd_all = _hd_search.wait(_hdw + max(0.0, _hb_left(_hb, HEARD_W1_WAIT) or 0.0))
@@ -18185,7 +18213,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # lane reads the song's own title words, which mean nothing under a suspect name. Its
         # jobs read snapshots; no row changes until the ranking pass.
         _w1_hit, _rc_x, _rc_why, _rc_len = _hit, [], "", 0
-        if RECALL_LANE and base_title and shazam_reliable:
+        if RECALL_LANE and base_title and shazam_reliable and not _light:
             try:
                 _rc_len = duration_of(clip_audio) or 0
             except Exception:
@@ -18267,7 +18295,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         # whisper first), picks its rows from a snapshot of the pool and starts the downloads.
         # CRATE_LYRIC_PLUS: the lane starts whenever the hunt is alive, not only before T (wave 1
         # always gets one look since CRATE_HUNT_W1, and the lane's rows ride their own slots)
-        if _tg_search is not None and (_hb is None or _hb.evidence
+        if _tg_search is not None and not _light and (_hb is None or _hb.evidence
                                        or (not _hb.dead and (_hb.elapsed() <= _hb.T or LYRIC_PLUS))):
             try:
                 _tg_lane = _RecallLane(clip_audio, clip_ctx, tmp, _hb, prefix="tg")
@@ -18617,6 +18645,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_app = [c for c in _hd_x if id(c) not in _seen_head]
     _seen_head.update(id(c) for c in _hd_app)
     head = head + _appended + _hd_app
+    if _light:                      # settled beside another scan: nothing more is downloaded
+        head = [c for c in head if c.get("_done")]
     _hb_sk = len(_hb.skipped) if _hb is not None else 0
     n2 = _download_and_score(head, clip_audio, tmp, n, max_dl + len(_appended),
                              clip_ctx=clip_ctx, on_scored=_hit, wave="dl_main")
