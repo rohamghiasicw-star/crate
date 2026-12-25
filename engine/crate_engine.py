@@ -6647,6 +6647,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             elif SEEK_MOFF and hit.get("offset_in_master") is not None:
                 _st.setdefault("seek_hits", []).append(seek_hit_row(hit))   # CRATE_SEEK_MOFF
             _st.setdefault("ohits", []).append(probe_hit_row(hit, kept))    # SPEED FIX 2
+            if RIVAL_READ and _st.get("rival"):
+                _st["rival"](hit)
         return hit
 
     async def _probe_serial(off, rate, label, span=20, t_sink=None, timeout=None, kept=False):
@@ -6699,6 +6701,8 @@ async def _fingerprint_core_body(audio, hints=None, _scan_out=None, hints_fn=Non
             elif SEEK_MOFF and hit.get("offset_in_master") is not None:
                 _st.setdefault("seek_hits", []).append(seek_hit_row(hit))   # CRATE_SEEK_MOFF
             _st.setdefault("ohits", []).append(probe_hit_row(hit, kept))    # SPEED FIX 2
+            if RIVAL_READ and _st.get("rival"):
+                _st["rival"](hit)
         return hit
 
     async def sweep_rates(off, rates, t_sink=None, need=None, budget=SWEEP_BUDGET):
@@ -7733,6 +7737,419 @@ async def annotate_mashup(audio, fp, scan, dur=None):
     return fp
 
 
+# =========================================================================== CRATE_RIVAL_READ
+# TWO SONGS, EACH HEARD AT ONE STEADY SPEED, AND NOBODY LISTENED TO EITHER (rival-1225, Friday 25 December 2026),
+# default OFF. ZGdV6ASRc: the sweep answered "A Heart Remembering" at 4 rates and Kodak Black's "Already" at 3, both
+# steady, and the vote counts rates. The clip is "Already" at 0.800x: its own upload reads fp 0.857 at the place Shazam
+# gave (time-reversed 0.671), the other one 0.636 (0.633). Agreement proves nothing by itself, the audio does.
+# With the flag on, a scan where two songs are steady reads each one's uploads on SoundCloud, at the place and speed
+# Shazam gave, and its two 30 s store previews (Apple, Deezer) at that speed. The reads start on the second song's second answer, so they run beside the rest of the sweep, and the
+# name waits RIVAL_WAIT s for them at most. A scan with one steady song starts nothing and waits for nothing.
+# The name moves only when a rival is proven and the song that has it is not (rival_choice).
+RIVAL_READ = _speed_flag("CRATE_RIVAL_READ", False)
+RIVAL_SPEED = 0.006          # two answers at one speed
+RIVAL_PLACE = 1.5            # ...and one place in the song, s
+RIVAL_SONGS = 4              # songs read a scan, the most answers first
+RIVAL_UPS = 4                # uploads read a song
+RIVAL_SPAN = 100.0           # seconds fetched of an upload at most
+RIVAL_FP = 0.75              # a song the audio proves: this agreement...
+RIVAL_GAP = 0.12             # ...and this much over the same stretch played backwards
+RIVAL_LEAD_FP = 0.66         # a leading song that reads this well may be the clip: the name stays
+RIVAL_LEAD_GAP = 0.06
+RIVAL_POSTED = 3             # windows heard as posted, for a rival of a song that may be the clip too...
+RIVAL_OVER = 0.05            # ...and how much better it must read
+RIVAL_SURE = 0.85            # a rival this good is not compared with one still being read
+RIVAL_WAIT = float(os.environ.get("CRATE_RIVAL_WAIT", 3.0))     # the name waits this long for the reads, at most
+RIVAL_FETCH = 8.0            # one upload's fetch
+RIVAL_STORE_LEAST = 65       # ...and on a store preview, which starts and ends anywhere (8 s of prints)
+RIVAL_LEAST = 48             # chromaprint items of clip that must lie on the upload (8.5 s of audio)
+
+
+def rival_songs(hits):
+    """The songs Shazam placed at least twice at one speed (RIVAL_SPEED) and one place in the song (RIVAL_PLACE s), the
+    most answers first. -> [{"title", "artist", "sid", "s", "m0", "n", "off", "hits"}]. `hits`: the scan's answers as they
+    came. s = song seconds per clip second, m0 = the song's second under the clip's start (None: Shazam gave no place)."""
+    fams = []
+    for h in hits or []:
+        if not h or h.get("pitch_kept") or not _title_key(h.get("title")) or _junk_id(h):
+            continue
+        try:
+            r = float(h.get("rate") or 1.0)
+            sk = h.get("freqskew") if h.get("freqskew") is not None else h.get("timeskew")
+            sp = (1.0 + float(sk)) / r
+            off = float(h.get("offset") or 0.0)
+            m0 = None if h.get("offset_in_master") is None else float(h["offset_in_master"]) - off * sp
+        except (TypeError, ValueError, ZeroDivisionError):
+            continue
+        x = {"h": h, "s": sp, "m0": m0, "off": off, "p": (round(off, 2), round(r, 3))}
+        f = next((f for f in fams if _title_key(f[0]["h"].get("title")) == _title_key(h.get("title"))
+                  or _pair_same(f[0]["h"].get("title"), h.get("title"))), None)
+        if f is None:
+            fams.append([x])
+        else:
+            f.append(x)
+    out = []
+    for f in fams:
+        best = []
+        for a in f:
+            cl = {}
+            for b in f:
+                if (b["h"].get("key") == a["h"].get("key") and abs(b["s"] / a["s"] - 1.0) <= RIVAL_SPEED
+                        and (a["m0"] is None or b["m0"] is None or abs(b["m0"] - a["m0"]) <= RIVAL_PLACE)):
+                    cl.setdefault(b["p"], b)
+            if len(cl) > len(best):
+                best = list(cl.values())
+        if len(best) < 2:
+            continue
+        m0s = [b["m0"] for b in best if b["m0"] is not None]
+        out.append({"title": best[0]["h"].get("title"), "artist": best[0]["h"].get("artist") or "", "sid": best[0]["h"].get("key"),
+                    "s": round(float(statistics.median([b["s"] for b in best])), 5),
+                    "m0": round(float(statistics.median(m0s)), 2) if m0s else None, "n": len(best),
+                    "off": min(b["off"] for b in best), "hits": [b["h"] for b in best]})
+    return sorted(out, key=lambda s: -s["n"])
+
+
+def _rival_rows(rows, title, artist):
+    """The uploads of a song to read, out of one SoundCloud search: its own record first (_own_record), then the rows whose
+    title says the song, the artist's name before a bare title, then the search's own order. No mashup, cover or set."""
+    want, by, out = _seek_words(title), {w for w in _own_words(artist) if len(w) > 2} - _OWN_PLAIN, []
+    raw = re.sub(r"\W+", "", re.sub(r"[\(\[].*?[\)\]]", " ", title or "").lower())
+    for i, c in enumerate(rows or []):
+        t, d = c.get("title") or "", _dur_s(c)
+        if (d and (d < 15 or d > 900)) or OTHER_RENDITION.search(_ascii_fold(t)) or _seek_is_mix(c):
+            continue
+        words = _seek_words(t, strip_tags=False, want=want)
+        if want:
+            hit = sum(1 for w in want if _pair_has(w, words)) >= (len(want) if len(want) <= 2 else len(want) - 1)
+        else:                       # a title the fold leaves nothing of
+            hit = len(raw) >= 4 and raw in re.sub(r"\W+", "", t.lower())
+        if not hit:
+            continue
+        who = bool(by & set(_own_words(t + " " + (c.get("uploader") or "") + " " + (c.get("url") or "").replace("-", " "))))
+        out.append((0 if _own_record(c, title, artist) else 1 if who else 2, i, c))
+    return [x[2] for x in sorted(out, key=lambda x: x[:2])]
+
+
+_FEAT_TAG = re.compile(r"[\(\[]\s*(feat|ft|with)\b[^\)\]]*[\)\]]", re.I)
+
+
+def _rival_record(t, a, title, artist):
+    """Is the store's `t` by `a` the record Shazam named? The same words, brackets included, and a word of the artist."""
+    def words(x):
+        return set(_own_words(_FEAT_TAG.sub(" ", x or ""))) - _OWN_PLAIN
+
+    def raw(x):
+        return re.sub(r"\W+", "", (x or "").lower())
+    x, y = words(t), words(title)
+    p, q = ({w for w in _own_words(z) if len(w) > 1} for z in (a, artist))
+    return (x == y if x and y else bool(raw(t)) and raw(t) == raw(title)) and (bool(p & q) if p and q else raw(a) == raw(artist))
+
+
+def _rival_line(cf, xs, at, v, tmp, least=None):
+    """The clip's chromaprint `cf` over `xs` (mono, _verify.SR) played at `v`, near second `at` (None: anywhere).
+    -> (agreement, the same with that stretch reversed). The reversed one gets as many tries. `least`: the items of the
+    clip that must lie on `xs` (None: seven tenths of it)."""
+    sr = _verify.SR
+    if at is not None:
+        n = len(cf) * _FP_DT + 3.0
+        xs = xs[int(max(0.0, at - 6.0) * sr):int(max(0.0, at + n * v + 6.0) * sr)]
+    if len(xs) < 10 * sr * v:
+        return 0.0, 0.0
+
+    def best(x):
+        b = 0.0
+        for k in (1.0, 0.996, 1.004):
+            y = _verify._resample_by(x, v * k)
+            w = os.path.join(tmp, "rv%d_%d.wav" % (threading.get_ident(), int(k * 1000)))
+            try:
+                _verify._write_wav(y, w)
+                b = max(b, _fp_line(cf, _verify._fp_raw(w, length=int(len(y) / sr) + 2),
+                                    0.7 if least is None else min(1.0, least / float(len(cf))))[0])
+            finally:
+                try:
+                    os.remove(w)
+                except OSError:
+                    pass
+            if b < 0.60:
+                break               # 0.4% of speed does not turn an unrelated stretch into the clip
+        return b
+    f = best(xs)
+    return (f, best(np.ascontiguousarray(xs[::-1]))) if f >= RIVAL_LEAD_FP else (f, f)
+
+
+def rival_proven(r):
+    """`r`: a song's best reading (agreement, reversed) or None"""
+    return bool(r) and r[0] >= RIVAL_FP and r[0] - r[1] >= RIVAL_GAP
+
+
+def rival_holds(r):
+    """May the clip be this song, on its best reading? Asks less than rival_proven: the name it has stays on this."""
+    return bool(r) and r[0] >= RIVAL_LEAD_FP and r[0] - r[1] >= RIVAL_LEAD_GAP
+
+
+def rival_windows(hits):
+    """How many windows of the clip heard this song exactly as posted (speed 1.0, no skew)."""
+    return len({h.get("offset") for h in hits or [] if float(h.get("rate") or 1.0) == 1.0
+                and h.get("freqskew") is not None and abs(float(h["freqskew"])) <= POSTED_EXACT_SKEW})
+
+
+class _RivalRead(object):
+    """CRATE_RIVAL_READ's reads for one scan. note() is called on the scan's own loop with every Shazam answer; the
+    reads run on threads of their own; settle() hands back the fp, led by the proven song or as it came."""
+
+    def __init__(self, audio):
+        self.audio, self.hits, self.songs = audio, [], []
+        self.lock, self.ex, self.t0, self.closed, self._clip = threading.Lock(), None, None, False, {}
+
+    @staticmethod
+    def _same(a, b):
+        return bool(a and b) and (_title_key(a) == _title_key(b) or _pair_same(a, b))
+
+    def note(self, hit):
+        try:
+            if self.closed or not hit:
+                return
+            self.hits.append(hit)
+            got = rival_songs(self.hits) if len(self.hits) >= 4 else []
+            for s in got[:RIVAL_SONGS] if len(got) >= 2 else []:
+                st = next((x for x in self.songs if self._same(x["title"], s["title"])), None)
+                if st is not None:
+                    st.update(n=s["n"], hits=s["hits"])
+                    if abs(st["s"] / s["s"] - 1.0) <= RIVAL_SPEED and (st["m0"] is None or s["m0"] is None
+                                                                       or abs(st["m0"] - s["m0"]) <= RIVAL_PLACE):
+                        continue
+                    st.update(s=s["s"], m0=s["m0"], off=s["off"])       # more answers agree on another place: read that
+                else:
+                    if len(self.songs) >= RIVAL_SONGS:
+                        continue
+                    st = dict(s, read=None, url=None, left=0, ups=0, err={})
+                    self.songs.append(st)
+                self._start(st)
+        except Exception as ex:
+            tlog("rival_read_failed", 0.0, at="note", err=type(ex).__name__)
+
+    def _start(self, st):
+        s = {k: st[k] for k in ("title", "artist", "s", "m0", "off")}
+        self._go(st, self._find, s)
+        for shop in ("apple", "deezer"):
+            self._go(st, self._store, s, shop)
+
+    def _go(self, st, fn, *a):
+        with self.lock:
+            if self.closed:
+                return
+            if self.ex is None:
+                self.t0 = time.time()
+                self.ex = ThreadPoolExecutor(max_workers=6, thread_name_prefix="rival")
+            st["left"] += 1
+            self.ex.submit(_contextvars.copy_context().run, self._job, st, fn, *a)
+
+    def _job(self, st, fn, *a):
+        try:
+            if not self.closed:
+                fn(st, *a)
+        except Exception as ex:
+            k = type(ex).__name__
+            st["err"][k] = st["err"].get(k, 0) + 1
+        finally:
+            with self.lock:
+                st["left"] -= 1
+                if not st["left"]:
+                    st["t"] = round(time.time() - self.t0, 2)
+
+    def _find(self, st, s):
+        """The song's uploads: a search for artist and title, and one for the title alone when that brings under two."""
+        t = _FEAT_TAG.sub(" ", s["title"])
+        rows = _rival_rows(_sc_api_search(("%s %s" % (s["artist"], t)).strip(), limit=30, timeout=6), s["title"], s["artist"])
+        if len(rows) < 2 and s["artist"]:
+            have = {c["url"] for c in rows}
+            rows += [c for c in _rival_rows(_sc_api_search(t.strip(), limit=30, timeout=6), s["title"], s["artist"])
+                     if c["url"] not in have]
+        for c in rows[:RIVAL_UPS]:
+            self._go(st, self._upload, s, c)
+
+    def _store(self, st, s, shop):
+        """The song's 30 s store preview, wherever in the song it was cut, at the speed Shazam gave."""
+        import links as _links
+        q = urllib.parse.quote(("%s %s" % (s["artist"], _FEAT_TAG.sub(" ", s["title"]))).strip())
+        if shop == "apple":
+            got = [(r.get("trackName"), r.get("artistName"), r.get("previewUrl"))
+                   for r in _links._get("https://itunes.apple.com/search?term=%s&entity=song&limit=15" % q).get("results") or []]
+        else:
+            got = [(r.get("title"), (r.get("artist") or {}).get("name"), r.get("preview"))
+                   for r in _links._get("https://api.deezer.com/search?limit=15&q=" + q).get("data") or []]
+        u = next((u for t, a, u in got if u and _rival_record(t, a, s["title"], s["artist"])), None)
+        host = urllib.parse.urlparse(u or "").hostname or ""
+        if not (host == "audio-ssl.itunes.apple.com" or host.endswith(".dzcdn.net")) or not u.startswith("https://"):
+            return
+        a = 0.0 if s["off"] < 8.0 else float(s["off"])
+        tmp = tempfile.mkdtemp(prefix="rival_")
+        try:
+            cf = self.clip_fp(a, tmp)
+            if cf is None or len(cf) < RIVAL_LEAST or self.closed:
+                return
+            w = os.path.join(tmp, "pv.m4a")
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": _links.UA}), timeout=5) as r:
+                with open(w, "wb") as f:
+                    f.write(r.read(4_000_000))
+            xs = _verify._decode(w, 40)
+            os.remove(w)
+            self._took(st, _rival_line(cf, xs, None, s["s"], tmp, least=RIVAL_STORE_LEAST), shop, "store")
+        finally:
+            _cleanup_dir(tmp)
+
+    def _took(self, st, r, url, how):
+        with self.lock:
+            st["ups"] += 1
+            old = st["read"]
+            if old is None or (rival_proven(r), rival_holds(r), r[0]) > (rival_proven(old), rival_holds(old), old[0]):
+                st["read"], st["url"], st["as"] = (round(r[0], 4), round(r[1], 4)), url, how
+
+    def clip_fp(self, a, tmp):
+        """The chromaprint of 24 s of the clip from second `a`, once a scan."""
+        with self.lock:
+            f = self._clip.get(a)
+            if f is None:
+                f = self._clip[a] = concurrent.futures.Future()
+                mine = True
+            else:
+                mine = False
+        if mine:
+            w = os.path.join(tmp, "rvclip.wav")
+            try:
+                cut(self.audio, w, a, 1.0, span=24)
+                f.set_result(_verify._fp_raw(w))
+            except Exception:
+                f.set_result(None)
+            finally:
+                try:
+                    os.remove(w)
+                except OSError:
+                    pass
+        return f.result(timeout=10)
+
+    def _upload(self, st, s, c):
+        """One upload: a plain copy plays the song at its own speed, an edit of it at the clip's. Both are tried."""
+        if rival_proven(st["read"]):
+            return
+        v, m0, d = s["s"], s["m0"], _dur_s(c)
+        a = 0.0 if s["off"] < 8.0 else float(s["off"])
+        if m0 is not None and m0 + a * v < 0:
+            a = round(-m0 / v + 0.2, 1)                 # the clip starts before the song does
+        hyps = [(v, None if m0 is None else m0 + a * v)]
+        if abs(np.log2(v)) >= 0.01:
+            hyps.append((1.0, None if m0 is None else m0 / v + a))
+        if m0 is None:
+            lo, hi = 0.0, RIVAL_SPAN
+        else:
+            if max(p for _v, p in hyps) - min(p for _v, p in hyps) > RIVAL_SPAN - 45.0:
+                hyps = hyps[1:] if EDIT_WORDS.search(_ascii_fold(c.get("title") or "")) else hyps[:1]
+            lo = max(0.0, min(p for _v, p in hyps) - 7.0)
+            hi = max(p + 27.0 * w for w, p in hyps) + 7.0
+        if d and lo + 12.0 > d:
+            return
+        tmp = tempfile.mkdtemp(prefix="rival_")
+        try:
+            cf = self.clip_fp(a, tmp)
+            if cf is None or len(cf) < RIVAL_LEAST:
+                return
+            w = os.path.join(tmp, "up.wav")
+            if not dl_section(c["url"], w, lo, min(hi, d or hi) - lo, timeout=RIVAL_FETCH, direct_only=True) or self.closed:
+                return
+            xs = _verify._decode(w, hi - lo + 1.0)
+            os.remove(w)
+            for sp, p in hyps:
+                r = _rival_line(cf, xs, None if p is None else p - lo, sp, tmp)
+                self._took(st, r, c["url"], "copy" if sp == v else "edit")
+                if sp == v and m0 is not None and _own_record(c, s["title"], s["artist"]):
+                    st["own"] = max(st.get("own") or 0.0, round(r[0], 4))   # the record itself, where Shazam placed the clip
+                if rival_proven(st["read"]):
+                    return
+        finally:
+            _cleanup_dir(tmp)                           # RETENTION: nothing outlives the read
+
+    def choice(self, title, late=False):
+        """-> the song that takes the name, False when the name stays, None while a read could still change that.
+        The name goes to the rival that reads best among the proven, unless
+          - the song that has it may be the clip too (rival_holds). Then only a rival heard as posted takes it, one that
+            RIVAL_POSTED windows place exactly and that reads RIVAL_OVER better ("BEHEMOTH", 0.992, is built on "MAN IN THE
+            SKY", 0.701 at 1.27x);
+          - the song that has it is a mashup, or two windows place it exactly as posted. Then its own record must have been
+            read where Shazam placed the clip and not be there: no upload of it that matches proves nothing."""
+        lead = next((s for s in self.songs if self._same(s["title"], title)), None)
+        riv = [s for s in self.songs if s is not lead and s["n"] >= 2]
+        held = lead is not None and rival_holds(lead["read"])
+        if lead is not None and not held and (rival_windows(lead["hits"]) >= 2 or len(split_mashup(lead["title"])) >= 2):
+            if not lead["left"] and lead.get("own") is None:
+                return False
+        if held:
+            riv = [s for s in riv if rival_windows(s["hits"]) >= RIVAL_POSTED]
+        won = [s for s in riv if rival_proven(s["read"]) and (not held or s["read"][0] >= lead["read"][0] + RIVAL_OVER)]
+        if won and not (lead is not None and lead["left"]) and (late or not any(s["left"] for s in riv)
+                                                                or max(s["read"][0] for s in won) >= RIVAL_SURE):
+            return max(won, key=lambda s: s["read"][0])
+        return False if late or not any(s["left"] for s in riv + ([lead] if lead is not None and not held else [])) else None
+
+    def _lead_once(self, fp):
+        """The song that has the name answered once only (a window's first answer, a comment's pick): read it too."""
+        sk = fp.get("freqskew") if fp.get("freqskew") is not None else fp.get("timeskew")
+        r, off = float(fp.get("rate") or 1.0), float(fp.get("offset") or 0.0)
+        v = (1.0 + float(sk or 0.0)) / r
+        st = {"title": fp.get("title"), "artist": fp.get("artist") or "", "sid": fp.get("key"), "s": round(v, 5), "n": 1, "off": off,
+              "m0": None if fp.get("offset_in_master") is None else round(float(fp["offset_in_master"]) - off * v, 2),
+              "hits": [fp], "read": None, "url": None, "left": 0, "ups": 0, "err": {}}
+        self.songs.append(st)
+        self._start(st)
+
+    async def settle(self, fp):
+        """The scan's fp with the proven song in front, or `fp` itself. Never raises."""
+        t0 = time.time()
+        try:
+            if not fp or not self.songs:
+                return fp
+            if not any(self._same(s["title"], fp.get("title")) for s in self.songs):
+                self._lead_once(fp)
+            while True:
+                late = time.time() - t0 >= RIVAL_WAIT
+                got = self.choice(fp.get("title"), late)
+                if got is not None:
+                    break
+                await asyncio.sleep(0.04)
+            tlog("rival_read", time.time() - t0, moved=bool(got), late=late, lead=(fp.get("title") or "")[:80],
+                 to=(got["title"] or "")[:80] if got else None, ran=round(time.time() - self.t0, 2) if self.t0 else None,
+                 songs=[[(s["title"] or "")[:50], s["n"], s["s"], s["m0"], s["ups"], s["read"], s["url"], s.get("as"), s.get("t"), s["err"]]
+                        for s in self.songs])
+            return self.lead(fp, got) if got else fp
+        except Exception as ex:
+            tlog("rival_read_failed", time.time() - t0, at="settle", err=type(ex).__name__)
+            return fp
+
+    def lead(self, fp, s):
+        """`fp` led by `s`, in the shape the sweep's own winner has. Pure: `fp` is not modified."""
+        out = dict(min(s["hits"], key=lambda h: (abs(float(h.get("rate") or 1.0) - 1.0), float(h.get("offset") or 0.0))))
+        out["at"] = float(out.get("offset") or 0.0)
+        out["probes"] = fp.get("probes")
+        _apply_skew_speed(out, s["hits"])
+        rest = [h for h in fp.get("songs") or [] if fp.get("multi") and not self._same(h.get("title"), out.get("title"))]
+        out["songs"] = [dict(out)] + rest
+        out["multi"] = bool(rest)
+        out["rival_over"] = {"title": fp.get("title"), "artist": fp.get("artist"), "read": s["read"], "url": s["url"]}
+        if float(out.get("rate") or 1.0) == 1.0:
+            # heard as posted: it is hunted as a held name is (CRATE_POSTED_HOLD3)
+            out["held_short"] = True
+            pr = _posted_rival(out, fp, raw=[h for h in s["hits"] if float(h.get("rate") or 1.0) == 1.0])
+            if pr:
+                out["posted_rival"] = dict(pr, held=True)
+        return out
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            ex, self.ex = self.ex, None
+        if ex is not None:
+            ex.shutdown(wait=False, cancel_futures=True)
+
+
 async def fingerprint(audio, hints=None, hints_fn=None, stats=None, named_fn=None,
                       hints_ready=None, decided_fn=None):
     """Name the song(s). Thin wrapper: the Shazam work is _fingerprint_core, then the
@@ -7747,12 +8164,21 @@ async def fingerprint(audio, hints=None, hints_fn=None, stats=None, named_fn=Non
     scan = []
     _heard = []
     _heard_tok = _HEARD.set(_heard) if TARGET_LANE else None
+    _rival = _RivalRead(audio) if RIVAL_READ else None
+    if _rival is not None:
+        stats = {} if stats is None else stats
+        stats["rival"] = _rival.note
     try:
         fp = await _fingerprint_core(audio, hints=hints, _scan_out=scan, hints_fn=hints_fn,
                                      stats=stats, named_fn=named_fn, hints_ready=hints_ready)
+        if _rival is not None:
+            fp = await _rival.settle(fp)
     finally:
         if _heard_tok is not None:
             _HEARD.reset(_heard_tok)
+        if _rival is not None:
+            stats.pop("rival", None)
+            _rival.close()
     if fp and _heard_tok is not None:
         _hs, _hd = {}, []
         for h in _heard:
