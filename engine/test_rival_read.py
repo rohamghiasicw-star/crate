@@ -67,7 +67,7 @@ def run(reads, title=None, left=(), late=False, windows=None, own=None):
 
 NO, OK, WEAK = (0.61, 0.61), (0.86, 0.66), (0.69, 0.60)
 check("the lead reads as noise, the rival is proven: the rival", run([(LEAD, NO), (RIVAL, OK)]), RIVAL[0])
-check("the lead has no upload to read, the rival is proven: the rival", run([(LEAD, None), (RIVAL, OK)]), RIVAL[0])
+check("nothing of the lead could be read: the name stays, however good the rival", run([(LEAD, None), (RIVAL, (0.97, 0.62))]), False)
 check("neither is proven: the name stays", run([(LEAD, NO), (RIVAL, WEAK)]), False)
 check("both are proven: the name stays", run([(LEAD, OK), (RIVAL, OK)]), False)
 check("the lead reads well enough to be the clip: the name stays", run([(LEAD, WEAK), (RIVAL, OK)]), False)
@@ -77,10 +77,23 @@ check("the lead is still being read: wait", run([(LEAD, None), (RIVAL, OK)], lef
 check("...and out of time: the name stays when nobody is proven", run([(LEAD, None), (RIVAL, NO)], left=(RIVAL[0],), late=True), False)
 check("...and out of time with the lead unread: the name stays", run([(LEAD, None), (RIVAL, OK)], left=(LEAD[0],), late=True), False)
 check("the lead is proven while the rival is still read: no wait", run([(LEAD, OK), (RIVAL, None)], left=(RIVAL[0],)), False)
+
+
+def beside(lead_read, rival_read, **k):
+    rr = E._RivalRead("clip")
+    for sg, rd in ((LEAD, lead_read), (RIVAL, rival_read)):
+        rr.songs.append({"title": sg[0], "artist": sg[1], "read": rd, "left": 0, "n": 2, "hits": [H(sg, 0.0, x, 0.8, 9.0) for x in (1.2, 1.25)]})
+    return (rr.beside(dict({"title": LEAD[0]}, **k)) or {}).get("title")
+
+
+check("nothing of the lead could be read: the proven rival gets a lane beside it", beside(None, OK), RIVAL[0] if E.POSTED_LANE else None)
+check("...not a rival that is not proven, not when the lead was read, not over a lane that is there",
+      (beside(None, WEAK), beside(NO, OK), beside(None, OK, posted_rival={"title": THIRD[0]})), (None, None, None))
 W3, W2 = {RIVAL[0]: 3}, {LEAD[0]: 2}
 check("a rival three windows heard as posted takes the name from a song that may be the clip too", run([(LEAD, (0.70, 0.62)), (RIVAL, (0.99, 0.69))], windows=W3), RIVAL[0])
 check("...not when it reads about the same", run([(LEAD, (0.84, 0.62)), (RIVAL, OK)], windows=W3), False)
 check("...and it is waited for", run([(LEAD, (0.70, 0.62)), (RIVAL, None)], windows=W3, left=(RIVAL[0],)), None)
+check("...and it waits for the last of the lead's own reads", run([(LEAD, (0.70, 0.62)), (RIVAL, (0.99, 0.69))], windows=W3, left=(LEAD[0],)), None)
 check("two windows heard the lead as posted, its record was not read: the name stays", run([(LEAD, NO), (RIVAL, OK)], windows=W2), False)
 check("...its record was read there and is not the clip: the rival", run([(LEAD, NO), (RIVAL, OK)], windows=W2, own=0.60), RIVAL[0])
 rr = E._RivalRead("clip")
@@ -111,6 +124,9 @@ check("the rival leads in the shape the sweep's winner has",
       (out["title"], out["artist"], [h["title"] for h in out["songs"]], out["multi"], out["probes"], out["at"], out["rival_over"]["title"]),
       (RIVAL[0], RIVAL[1], [RIVAL[0]], False, 9, 0.0, LEAD[0]))
 check("...at its own speed", (out.get("edit_label"), "held_short" in out), ("slowed ~0.80x", False))
+check("...and the name it displaced keeps a search lane", (out.get("posted_rival") or {}).get("title"), LEAD[0] if E.POSTED_LANE else None)
+out3 = rr.lead(dict(fp, posted_rival={"title": THIRD[0], "artist": THIRD[1], "held": True}), dict(E.rival_songs(rival)[0], read=OK, url="u"))
+check("an as-posted song the vote overruled keeps the lane it had", out3.get("posted_rival"), {"title": THIRD[0], "artist": THIRD[1]} if E.POSTED_LANE else None)
 check("the scan's fp is not touched", fp, keep)
 posted = [H(RIVAL, o, 1.0, 1.0, 12.0) for o in (0.0, 6.0)]
 out = rr.lead(dict(fp, multi=True, songs=[dict(lead[0]), dict(posted[0])]), dict(E.rival_songs(posted)[0], read=OK, url="u"))

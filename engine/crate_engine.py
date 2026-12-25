@@ -7746,8 +7746,8 @@ async def annotate_mashup(audio, fp, scan, dur=None):
 # Shazam gave, and its two 30 s store previews (Apple, Deezer) at that speed. The reads start on the second song's second
 # answer, so they run beside the rest of the sweep, and the name waits RIVAL_WAIT s for them at most. A scan with one
 # steady song starts nothing and waits for nothing. The name moves only to a song the audio proves (_RivalRead.choice).
-# Live, 17 to 25 December, 458 scans that ran alone, read again offline: 60 start a read, 12 names move, and
-# none of the 12 was right before (references/findings/rival-names-2026-12-25.md in the addify-engine skill).
+# Live, 17 to 25 December, 458 scans that ran alone, read again offline: 60 start a read, 10 names move, and
+# none of the 10 was right before (references/findings/rival-names-2026-12-25.md in the addify-engine skill).
 RIVAL_READ = _speed_flag("CRATE_RIVAL_READ", False)
 RIVAL_SPEED = 0.006          # two answers at one speed
 RIVAL_PLACE = 1.5            # ...and one place in the song, s
@@ -7963,13 +7963,14 @@ class _RivalRead(object):
                     st["t"] = round(time.time() - self.t0, 2)
 
     def _find(self, st, s):
-        """The song's uploads: a search for artist and title, and one for the title alone when that brings under two."""
+        """The song's uploads: a search for artist and title, and one for the bare title when that brings under two (Shazam's
+        "Swag Like Its 2014 (feat. margielawarrior) [Instrumental + Sped Up]" is nobody's upload title)."""
         t = _FEAT_TAG.sub(" ", s["title"])
         rows = _rival_rows(_sc_api_search(("%s %s" % (s["artist"], t)).strip(), limit=30, timeout=6), s["title"], s["artist"])
         if len(rows) < 2 and s["artist"]:
             have = {c["url"] for c in rows}
-            rows += [c for c in _rival_rows(_sc_api_search(t.strip(), limit=30, timeout=6), s["title"], s["artist"])
-                     if c["url"] not in have]
+            t = re.sub(r"[\(\[].*?[\)\]]", " ", t).strip() or t.strip()
+            rows += [c for c in _rival_rows(_sc_api_search(t, limit=30, timeout=6), s["title"], s["artist"]) if c["url"] not in have]
         for c in rows[:RIVAL_UPS]:
             self._go(st, self._upload, s, c)
 
@@ -8051,8 +8052,9 @@ class _RivalRead(object):
                 hyps = hyps[1:] if EDIT_WORDS.search(_ascii_fold(c.get("title") or "")) else hyps[:1]
             lo = max(0.0, min(p for _v, p in hyps) - 7.0)
             hi = max(p + 27.0 * w for w, p in hyps) + 7.0
-        if d and lo + 12.0 > d:
-            return
+        if d and lo + 12.0 > d:                         # it ends before the place Shazam gave: a cut of the song, read from its start
+            hyps, lo, hi = [(w, None) for w, _p in hyps], 0.0, RIVAL_SPAN
+        placed = m0 is not None and hyps[0][1] is not None
         tmp = tempfile.mkdtemp(prefix="rival_")
         try:
             cf = self.clip_fp(a, tmp)
@@ -8066,12 +8068,19 @@ class _RivalRead(object):
             for sp, p in hyps:
                 r = _rival_line(cf, xs, None if p is None else p - lo, sp, tmp)
                 self._took(st, r, c["url"], "copy" if sp == v else "edit")
-                if sp == v and m0 is not None and _own_record(c, s["title"], s["artist"]):
+                if sp == v and placed and _own_record(c, s["title"], s["artist"]):
                     st["own"] = max(st.get("own") or 0.0, round(r[0], 4))   # the record itself, where Shazam placed the clip
                 if rival_proven(st["read"]):
                     return
         finally:
             _cleanup_dir(tmp)                           # RETENTION: nothing outlives the read
+
+    def _rivals(self, lead):
+        """-> (every answer of `lead`, the steady songs that answered in a window where it did)"""
+        mine = [h for h in self.hits if self._same(h.get("title"), lead["title"])] or lead["hits"]
+        at = {round(float(h.get("offset") or 0.0), 1) for h in mine}
+        return mine, [s for s in self.songs if s is not lead and s["n"] >= 2
+                      and any(round(float(h.get("offset") or 0.0), 1) in at for h in s["hits"])]
 
     def choice(self, title, late=False):
         """-> the song that takes the name, False when the name stays, None while a read could still change that.
@@ -8081,15 +8090,13 @@ class _RivalRead(object):
           - the song that has it may be the clip too (rival_holds). Then only a rival heard as posted takes it, one that
             RIVAL_POSTED windows place exactly and that reads RIVAL_OVER better ("BEHEMOTH", 0.992, is built on "MAN IN THE
             SKY", 0.701 at 1.27x);
-          - the song that has it is a mashup, or two windows heard it exactly as posted. Then its own record must have been
-            read where Shazam placed the clip and not be there: no upload of it that matches proves nothing."""
+          - nothing of the song that has it could be read (then see beside());
+          - it is a mashup, or two windows heard it exactly as posted. Then its own record must have been read where Shazam
+            placed the clip and not be there: no upload of it that matches proves nothing."""
         lead = next((s for s in self.songs if self._same(s["title"], title)), None)
         if lead is None:
             return False
-        mine = [h for h in self.hits if self._same(h.get("title"), lead["title"])] or lead["hits"]
-        at = {round(float(h.get("offset") or 0.0), 1) for h in mine}
-        riv = [s for s in self.songs if s is not lead and s["n"] >= 2
-               and any(round(float(h.get("offset") or 0.0), 1) in at for h in s["hits"])]
+        mine, riv = self._rivals(lead)
         held = rival_holds(lead["read"])
         if not held and (len(split_mashup(lead["title"])) >= 2 or rival_windows(mine) >= 2):
             if not lead["left"] and lead.get("own") is None:
@@ -8097,10 +8104,24 @@ class _RivalRead(object):
         if held:
             riv = [s for s in riv if rival_windows(s["hits"]) >= RIVAL_POSTED]
         won = [s for s in riv if rival_proven(s["read"]) and (not held or s["read"][0] >= lead["read"][0] + RIVAL_OVER)]
+        if won and not lead["left"] and lead["read"] is None:
+            return False
         if won and not lead["left"] and (late or not any(s["left"] for s in riv)
                                          or max(s["read"][0] for s in won) >= RIVAL_SURE):
             return max(won, key=lambda s: s["read"][0])
-        return False if late or not riv or not any(s["left"] for s in riv + ([] if held else [lead])) else None
+        # a rival that has won waits for the last of the lead's own reads, which may still be the better one
+        return False if late or not riv or not any(s["left"] for s in riv + ([lead] if won or not held else [])) else None
+
+    def beside(self, fp):
+        """The proven rival of a song nothing could be read of, for a search lane of its own beside the name's hunt
+        (posted_rival), or None. One beat is sold under many names: SWAG LIKE ITS 2014 reads 0.960 on ZSGcKooXR, and "One
+        More Take" (0.975) and "SOS HEMORRHAGE" (0.932) prove out on it too. The hunt's crown tells them apart."""
+        lead = next((s for s in self.songs if self._same(s["title"], fp.get("title"))), None)
+        if not POSTED_LANE or fp.get("posted_rival") or lead is None or lead["left"] or lead["read"] is not None:
+            return None
+        won = [s for s in self._rivals(lead)[1] if rival_proven(s["read"])]
+        b = max(won, key=lambda s: s["read"][0]) if won else None
+        return b and {"title": b["title"], "artist": b["artist"], "url": b["hits"][0].get("url"), "rate": b["hits"][0].get("rate", 1.0)}
 
     def _lead_once(self, fp):
         """The song that has the name answered once only (a window's first answer, a comment's pick): read it too."""
@@ -8127,11 +8148,12 @@ class _RivalRead(object):
                 if got is not None:
                     break
                 await asyncio.sleep(0.04)
+            lane = None if got else self.beside(fp)
             tlog("rival_read", time.time() - t0, moved=bool(got), late=late, lead=(fp.get("title") or "")[:80],
-                 to=(got["title"] or "")[:80] if got else None, ran=round(time.time() - self.t0, 2) if self.t0 else None,
+                 to=(got["title"] or "")[:80] if got else None, lane=lane and (lane["title"] or "")[:80], ran=round(time.time() - self.t0, 2) if self.t0 else None,
                  songs=[[(s["title"] or "")[:50], s["n"], s["s"], s["m0"], s["ups"], s["read"], s["url"], s.get("as"), s.get("t"), s["err"]]
                         for s in self.songs])
-            return self.lead(fp, got) if got else fp
+            return self.lead(fp, got) if got else dict(fp, posted_rival=lane) if lane else fp
         except Exception as ex:
             tlog("rival_read_failed", time.time() - t0, at="settle", err=type(ex).__name__)
             return fp
@@ -8146,12 +8168,18 @@ class _RivalRead(object):
         out["songs"] = [dict(out)] + rest
         out["multi"] = bool(rest)
         out["rival_over"] = {"title": fp.get("title"), "artist": fp.get("artist"), "read": s["read"], "url": s["url"]}
+        if POSTED_LANE:
+            # the name it displaces keeps a search lane, so an upload that fits the clip better can still take the card
+            # back (server._proven_name): the as-posted song the vote overruled when there is one, else the old name
+            old = fp.get("posted_rival")
+            if not old or self._same(old.get("title"), out.get("title")):
+                old = {"title": fp.get("title"), "artist": fp.get("artist"), "url": fp.get("url"), "rate": fp.get("rate", 1.0)}
+            out["posted_rival"] = {k: v for k, v in old.items() if k != "held"}
         if float(out.get("rate") or 1.0) == 1.0:
             # heard as posted: it is hunted as a held name is (CRATE_POSTED_HOLD3)
             out["held_short"] = True
-            pr = _posted_rival(out, fp, raw=[h for h in s["hits"] if float(h.get("rate") or 1.0) == 1.0])
-            if pr:
-                out["posted_rival"] = dict(pr, held=True)
+            if out.get("posted_rival"):
+                out["posted_rival"]["held"] = True
         return out
 
     def close(self):
