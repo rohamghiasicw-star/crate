@@ -5848,7 +5848,9 @@ def _proven_name(fp, src, top, exact):
     def words(t):
         return {w for w in (E._title_key(t) or "").split() if len(w) >= 3}
     pr = (fp or {}).get("posted_rival") if E.POSTED_LANE else None
-    if pr:
+    for pr in (pr, pr.get("also")) if pr else ():       # "also": the name CRATE_RIVAL_READ displaced
+        if not pr:
+            continue
         rk = words(E._vote_title_key(pr.get("title")))
         if rk and rk <= ck:
             core_t = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", pr.get("title") or "").strip()

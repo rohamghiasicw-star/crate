@@ -130,9 +130,17 @@ check("an as-posted song the vote overruled keeps the lane it had", out3.get("po
 check("the scan's fp is not touched", fp, keep)
 posted = [H(RIVAL, o, 1.0, 1.0, 12.0) for o in (0.0, 6.0)]
 out = rr.lead(dict(fp, multi=True, songs=[dict(lead[0]), dict(posted[0])]), dict(E.rival_songs(posted)[0], read=OK, url="u"))
+pr = out.get("posted_rival") or {}
 check("a rival heard as posted is hunted as a held name is, the other song stays in the list",
-      (out["held_short"], (out.get("posted_rival") or {}).get("held"), [h["title"] for h in out["songs"]], out["multi"]),
+      (out["held_short"], pr.get("held"), [h["title"] for h in out["songs"]], out["multi"]),
       (True, True if E.POSTED_LANE else None, [RIVAL[0], LEAD[0]], True))
+check("...its lane asks for its plain title, and the displaced name rides beside it",
+      (pr.get("title"), (pr.get("also") or {}).get("title")), (RIVAL[0], LEAD[0]) if E.POSTED_LANE else (None, None))
+q, rel = E._extra_lane_queries(None, "Kettle Funk - Slowed", {"title": "Kettle Funk - Slowed", "artist": "Q", "held": True, "also": {"title": LEAD[0], "artist": LEAD[1]}},
+                               main=["Kettle Funk - Slowed"])
+check("...both are searched", (q[0], LEAD[0] in q, len(rel)), ("Kettle Funk", True, 2) if E.POSTED_LANE else (None, False, 0))
+check("without a second name the lane is today's", E._extra_lane_queries(None, "X y", {"title": LEAD[0], "artist": LEAD[1]}, main=["X y"]),
+      ([LEAD[0], "%s %s" % LEAD[:2]], [{"paper", "lantern"}]))
 
 # ------------------------------------------------------------------ 3. the reading, on audio made here
 SR = E._verify.SR

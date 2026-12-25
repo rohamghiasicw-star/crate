@@ -8174,12 +8174,17 @@ class _RivalRead(object):
             old = fp.get("posted_rival")
             if not old or self._same(old.get("title"), out.get("title")):
                 old = {"title": fp.get("title"), "artist": fp.get("artist"), "url": fp.get("url"), "rate": fp.get("rate", 1.0)}
-            out["posted_rival"] = {k: v for k, v in old.items() if k != "held"}
+            old = {k: v for k, v in old.items() if k != "held"}
+            if float(out.get("rate") or 1.0) == 1.0:
+                # heard as posted: hunted as a held name is (CRATE_POSTED_HOLD3), with a lane that asks for its plain title.
+                # "BEHEMOTH - SLOWED & REVERBED" as the only query brought other people's slowed uploads, not its own
+                own = _posted_rival(out, fp, raw=[h for h in s["hits"] if float(h.get("rate") or 1.0) == 1.0])
+                out["posted_rival"] = dict(own or {"title": out.get("title"), "artist": out.get("artist"), "url": out.get("url"),
+                                                   "rate": 1.0}, held=True, also=old)
+            else:
+                out["posted_rival"] = old
         if float(out.get("rate") or 1.0) == 1.0:
-            # heard as posted: it is hunted as a held name is (CRATE_POSTED_HOLD3)
             out["held_short"] = True
-            if out.get("posted_rival"):
-                out["posted_rival"]["held"] = True
         return out
 
     def close(self):
@@ -18299,14 +18304,17 @@ def _extra_lane_queries(credit_title, base_title, posted_rival=None, main=()):
         if q and len(q) > 2 and q.lower() not in have and q.lower() not in {o.lower() for o in out}:
             out.append(q)
 
-    if POSTED_LANE and posted_rival and posted_rival.get("title"):
-        t = posted_rival["title"]
+    # ("also": CRATE_RIVAL_READ's second name, nothing else sets it)
+    for pr in (posted_rival, posted_rival.get("also")) if POSTED_LANE and posted_rival else ():
+        if not (pr and pr.get("title")):
+            continue
+        t = pr["title"]
         core = re.sub(r"[\(\[].*?[\)\]]", " ", t).strip()
         m = _VOTE_DASH_TAIL.search(core)
         if m and _vote_tail_strippable(m.group(1)):
             core = core[:m.start()].strip()
         add(core)
-        add("%s %s" % (core, posted_rival.get("artist") or ""))
+        add("%s %s" % (core, pr.get("artist") or ""))
         add(t)
         kw = {w for w in (_title_key(core) or "").split() if len(w) >= 3}
         if kw:
