@@ -5511,10 +5511,27 @@ _MILL = re.compile(r"\b(karaoke|orchestra|tribute|made famous by|backing track|"
                    r"cover band|ph\.? ?d|originally performed)\b", re.I)
 
 
+# CRATE_MIX_NAME (Friday 25 December 2026), default OFF. DhYihdtRAGD: two rates answered "HARDLOKERA| 1 aniversario", a
+# 53 minute DJ set, 759 s into it, and that ended the sweep and took the card. The clip is Katy Perry's "I Kissed a Girl"
+# vocal, which the first answer had ("I Kissed a Girl", as posted). A place this deep is inside a set or a compilation,
+# and the set's name is never the song it is playing. It counts as a cover mill does: it holds the name only when
+# nothing else answered. Live, 17 to 25 December: 7 of 2,552 answers, two of them took the card, both wrong.
+MIX_NAME = _speed_flag("CRATE_MIX_NAME", False)
+MIX_DEEP_S = 600.0
+
+
+def _mix_name(h):
+    """Did Shazam place the clip so deep in a recording that it can only be a DJ set or a compilation?"""
+    try:
+        return MIX_NAME and float(h.get("offset_in_master") or 0.0) >= MIX_DEEP_S
+    except (TypeError, ValueError):
+        return False
+
+
 def _junk_id(h):
     """True when a Shazam hit is cover-mill noise rather than a real identification."""
     t, a = (h.get("title") or ""), (h.get("artist") or "")
-    return bool(_MILL.search(t) or _MILL.search(a) or re.search(r"\bcover\b", t, re.I))
+    return bool(_MILL.search(t) or _MILL.search(a) or re.search(r"\bcover\b", t, re.I)) or _mix_name(h)
 
 
 def _title_key(t):
