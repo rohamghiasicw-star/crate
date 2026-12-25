@@ -1,5 +1,6 @@
 """CRATE_SETTLE_PROVEN: a section reading that proves the clip's own audio is used even when another upload of the song
 could not be read (settle-1225, Friday 25 December 2026). No network.   python3 test_settle_proven.py"""
+import concurrent.futures as cf
 import copy
 import unittest
 
@@ -72,6 +73,39 @@ class Settle(unittest.TestCase):
         on = self.states(rows)
         E.SETTLE_PROVEN = False
         self.assertEqual(on, self.states(rows))
+
+
+class Kept(TK.Base):
+    """a set-aside row whose finished read was dropped because another set-aside row looked like an answer"""
+
+    def setUp(self):
+        super().setUp()
+        for k, x in (("SETTLE_PROVEN", True), ("SLIDE_WEAK", True), ("READ_DIR_HOLD", False)):
+            self.addCleanup(setattr, E, k, getattr(E, k))
+            setattr(E, k, x)
+        self.run_.slides_weak = 1
+
+    def late(self, title, url, head, sec, weak=True, done=True, ah=True):
+        c = seek_row(title, url, head)
+        head_ = c.pop("_seek")["head"]
+        c.update(_ah=ah, _slide_head=head_, _slide_fut=cf.Future())
+        c["_slide_fut"]._weak = weak
+        if done:
+            got = dict(seek_row(title, url, head, sec)["_seek"]["sec"], entry="song", meas="section", head_ok=False, adopt=True, weak=weak)
+            c["_slide_fut"].set_result(got)
+        return c
+
+    def rows(self, **kw):
+        return [self.late("never be like you (slowed reverb)", "u1", (.548, .553), (.809, 1.0), **kw),
+                self.late("Never Be Like You feat. Kai", "u2", (.550, .578), (.817, 1.0), weak=False)]
+
+    def test_never_be_like_you(self):
+        self.assertEqual({c["url"]: c["fp"] for c in self.kept(self.rows())}, {"u1": .809, "u2": .817})
+        E.SETTLE_PROVEN = False
+        self.assertNotIn("u1", [c["url"] for c in self.kept(self.rows())])
+
+    def test_a_read_still_running_is_not_waited_for(self):
+        self.assertEqual([c["url"] for c in self.kept(self.rows(done=False), [seek_row("the answer", "u6", (.8, 1.0), entry="other")])], ["u2"])
 
 
 class SameRules(TK.Base):

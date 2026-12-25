@@ -16050,16 +16050,17 @@ class _SeekRun(object):
                 self.whole_drop(c)
             tlog("yt_whole_slide" if self.measure else "seek_slide", time.time() - t0, **info)
 
-    def slide_join(self, rows, hb=None, only_late=False, keep_pending=False, wait=None):
+    def slide_join(self, rows, hb=None, only_late=False, keep_pending=False, wait=None, kept=False):
         """The ranking pass: wait at most SLIDE_JOIN_WAIT (never past a live hunt cap) for the
         reads still running, then hand every finished one to its row as a _seek reading (state
         "head", so seek_settle decides). A read still running is left to close().
         SECT-1218, the fast path's join: `only_late` takes the late / short reads only (a slide
         read pending there is left exactly as before), `keep_pending` leaves a read still running
-        on its row for the ranking pass (it reads "unmeasured" meanwhile), `wait` its own bound."""
+        on its row for the ranking pass (it reads "unmeasured" meanwhile), `wait` its own bound.
+        `kept` (CRATE_SETTLE_PROVEN): set-aside rows, asked for once the scan has no answer: none is moot."""
         pend = [c for c in rows if c.get("_slide_fut") is not None
                 and (not only_late or getattr(c["_slide_fut"], "_sect_meta", None) is not None)]
-        if (SLIDE_WEAK or OWN_READ) and not only_late and _weak_moot(rows):       # never waited for either
+        if (SLIDE_WEAK or OWN_READ) and not only_late and not kept and _weak_moot(rows):       # never waited for either
             for c in [c for c in pend if getattr(c["_slide_fut"], "_weak", False)]:
                 c.pop("_slide_fut")
                 c.pop("_slide_head", None)
@@ -16118,7 +16119,8 @@ class _SeekRun(object):
             if sk.get("own"):
                 c["_seek"]["own"] = True
             n += 1
-        if (SLIDE_WEAK or OWN_READ) and (self.slides_weak or self.slides_own or self.slot_weak) and _weak_moot(rows):
+        if (SLIDE_WEAK or OWN_READ) and not kept \
+                and (self.slides_weak or self.slides_own or self.slot_weak) and _weak_moot(rows):
             for c in rows:
                 if (c.get("_seek") or {}).get("weak"):
                     c.pop("_seek")
@@ -16338,6 +16340,10 @@ def _seek_own_mix(c, name):
 # the clip's own speed (the reversed copy was SEEK_REV_GAP lower, or it would not be stored), and SETTLE_PROVEN_OVER
 # above every unread upload of the song that plays at that speed too. The rule stands for every other row, and a
 # mashup's section is still never used in a blocked song.
+# The same flag, the same fault in CRATE_KEEP_PROVEN: a set-aside row's finished whole-upload read was dropped when
+# another set-aside row "may be the answer" by its first 20 s (ZSGjvcKuv: "never be like you (slowed reverb)" read
+# fp 0.809 / core 1.000 at 124 s against 0.547 reversed, lost to the label's own upload at core 0.578). The server asks
+# for these rows only when the scan has no answer, so nothing is moot by then and a read that is done counts.
 SETTLE_PROVEN = _speed_flag("CRATE_SETTLE_PROVEN", False)
 SETTLE_PROVEN_FP = 0.80
 SETTLE_PROVEN_OVER = 0.05
@@ -16539,13 +16545,14 @@ def kept_proven(kept, rows, run, clip_audio, clip_ctx, tmp, hb=None, wait=0.0):
     for c in kept:
         if c.get("_slide_fut") is not None:
             if moot and (not c["_slide_fut"].done() if READ_DIR_HOLD and c.get("_kept_from") == "fast"
-                         else getattr(c["_slide_fut"], "_weak", False)):
+                         else getattr(c["_slide_fut"], "_weak", False)
+                         and not (SETTLE_PROVEN and c["_slide_fut"].done())):
                 c.pop("_slide_fut")
             else:
                 late.append(c)
     if late and run is not None:
         was = run.slide_waited, run.slide_late
-        run.slide_join(late, hb, wait=wait)
+        run.slide_join(late, hb, wait=wait, kept=SETTLE_PROVEN)
         run.slide_waited, run.slide_late = was
     out, seen = [], set()
     for i, c in enumerate(kept):
