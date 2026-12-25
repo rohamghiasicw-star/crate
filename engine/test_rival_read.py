@@ -96,6 +96,25 @@ check("...and it is waited for", run([(LEAD, (0.70, 0.62)), (RIVAL, None)], wind
 check("...and it waits for the last of the lead's own reads", run([(LEAD, (0.70, 0.62)), (RIVAL, (0.99, 0.69))], windows=W3, left=(LEAD[0],)), None)
 check("two windows heard the lead as posted, its record was not read: the name stays", run([(LEAD, NO), (RIVAL, OK)], windows=W2), False)
 check("...its record was read there and is not the clip: the rival", run([(LEAD, NO), (RIVAL, OK)], windows=W2, own=0.60), RIVAL[0])
+ONCE = H(THIRD, 0.0, 1.0, 1.0, 7.0)
+st = E.rival_songs(lead + rival)
+check("a song heard once exactly as posted is read too", [(s["title"], s["n"], s["posted"]) for s in E.rival_posted([ONCE] + lead + rival, st)], [(THIRD[0], 1, True)])
+check("...not off speed, not at another rate, not in a window of its own, not a steady one again",
+      [E.rival_posted([h] + lead + rival, st) for h in (H(THIRD, 0.0, 1.0, 1.02, 7.0), H(THIRD, 0.0, 1.12, 1.0, 7.0), H(THIRD, 18.0, 1.0, 1.0, 7.0), H(LEAD, 0.0, 1.0, 1.0, 4.9))],
+      [[], [], [], []])
+
+
+def posted_run(pr, left=0, late=False):
+    rr = E._RivalRead("clip")
+    for sg, rd, h, x in ((LEAD, NO, lead, {}), (RIVAL, OK, rival[1:], {}), (THIRD, pr, [ONCE], {"posted": True, "left": left})):
+        rr.songs.append(dict({"title": sg[0], "artist": sg[1], "read": rd, "left": 0, "n": len(h), "hits": h}, **x))
+    c = rr.choice(LEAD[0], late)
+    return c["title"] if c else c
+
+
+check("the song heard as posted is proven: it leads, though the other reads better", posted_run((0.80, 0.62)), THIRD[0])
+check("...it is not proven: the other one", posted_run(NO), RIVAL[0])
+check("...it is still being read: wait, and out of time the name stays", (posted_run(None, 1), posted_run(None, 1, True)), (None, False))
 rr = E._RivalRead("clip")
 for sg, offs, rd in ((LEAD, (0.0, 6.0), NO), (RIVAL, (12.0, 18.0, 24.0), OK)):
     rr.songs.append({"title": sg[0], "artist": sg[1], "read": rd, "left": 0, "n": len(offs), "own": 0.6, "hits": [H(sg, o, 1.0, 1.0, 9.0) for o in offs]})

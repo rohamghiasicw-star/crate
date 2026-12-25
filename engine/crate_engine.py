@@ -7751,7 +7751,8 @@ async def annotate_mashup(audio, fp, scan, dur=None):
 RIVAL_READ = _speed_flag("CRATE_RIVAL_READ", False)
 RIVAL_SPEED = 0.006          # two answers at one speed
 RIVAL_PLACE = 1.5            # ...and one place in the song, s
-RIVAL_SONGS = 4              # songs read a scan, the most answers first
+RIVAL_SONGS = 4              # songs read a scan, one heard as posted first, then the most answers
+RIVAL_EXACT = 0.002          # skew of an answer at 1.0x that heard the song exactly as posted
 RIVAL_UPS = 4                # uploads read a song
 RIVAL_SPAN = 100.0           # seconds fetched of an upload at most
 RIVAL_FP = 0.75              # a song the audio proves: this agreement...
@@ -7809,6 +7810,24 @@ def rival_songs(hits):
                     "m0": round(float(statistics.median(m0s)), 2) if m0s else None, "n": len(best),
                     "off": min(b["off"] for b in best), "hits": [b["h"] for b in best]})
     return sorted(out, key=lambda s: -s["n"])
+
+
+def rival_posted(hits, steady):
+    """The songs heard ONCE, exactly as posted, in a window that heard one of the `steady` ones too, in rival_songs' shape.
+    One such answer cannot hold a name by itself (12 right, 5 wrong, probename-2026-12-23.md), so they start no read. Once
+    a read runs they are read as well: Dfqr4OvAWUT is "Red cum" as posted, "no hands" at 0.83x is only a part of it, and a
+    hunt led by "no hands" lost the exact "red cum" upload 2 times of 2."""
+    at, out = {h.get("offset") for s in steady for h in s["hits"]}, []
+    for h in hits or []:
+        t = h.get("title")
+        if (h.get("pitch_kept") or _junk_id(h) or not _title_key(t) or float(h.get("rate") or 1.0) != 1.0 or h.get("offset") not in at
+                or h.get("freqskew") is None or abs(float(h["freqskew"])) > RIVAL_EXACT
+                or any(_title_key(s["title"]) == _title_key(t) or _pair_same(s["title"], t) for s in steady + out)):
+            continue
+        off, v = float(h.get("offset") or 0.0), 1.0 + float(h["freqskew"])
+        out.append({"title": t, "artist": h.get("artist") or "", "sid": h.get("key"), "s": round(v, 5), "n": 1, "off": off, "posted": True,
+                    "m0": None if h.get("offset_in_master") is None else round(float(h["offset_in_master"]) - off * v, 2), "hits": [h]})
+    return out[:1]
 
 
 def _rival_rows(rows, title, artist):
@@ -7916,7 +7935,7 @@ class _RivalRead(object):
             wins = [{h.get("offset") for h in s["hits"]} for s in got]
             if not any(a & b for i, a in enumerate(wins) for b in wins[i + 1:]):
                 return                          # no window heard two of them: see choice()
-            for s in got[:RIVAL_SONGS]:
+            for s in (rival_posted(self.hits, got) + got)[:RIVAL_SONGS]:
                 st = next((x for x in self.songs if self._same(x["title"], s["title"])), None)
                 if st is not None:
                     st.update(n=s["n"], hits=s["hits"])
@@ -7945,7 +7964,7 @@ class _RivalRead(object):
                 return
             if self.ex is None:
                 self.t0 = time.time()
-                self.ex = ThreadPoolExecutor(max_workers=6, thread_name_prefix="rival")
+                self.ex = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rival")
             st["left"] += 1
             self.ex.submit(_contextvars.copy_context().run, self._job, st, fn, *a)
 
@@ -8076,17 +8095,18 @@ class _RivalRead(object):
             _cleanup_dir(tmp)                           # RETENTION: nothing outlives the read
 
     def _rivals(self, lead):
-        """-> (every answer of `lead`, the steady songs that answered in a window where it did)"""
+        """-> (every answer of `lead`, the songs that answered in a window where it did: steady, or once as posted)"""
         mine = [h for h in self.hits if self._same(h.get("title"), lead["title"])] or lead["hits"]
         at = {round(float(h.get("offset") or 0.0), 1) for h in mine}
-        return mine, [s for s in self.songs if s is not lead and s["n"] >= 2
+        return mine, [s for s in self.songs if s is not lead and (s["n"] >= 2 or s.get("posted"))
                       and any(round(float(h.get("offset") or 0.0), 1) in at for h in s["hits"])]
 
     def choice(self, title, late=False):
         """-> the song that takes the name, False when the name stays, None while a read could still change that.
         A rival is a second name for the same stretch: it answered in a window where the song that has the name did too. A
         song heard only in other windows is the clip's other half (Christmas Kids, then "Caseoh My Dear" from 12 s on).
-        The name goes to the rival that reads best among the proven, unless
+        The name goes to a proven rival: one heard as posted before one heard at another speed, then the one that reads
+        best. A song heard as posted that is still being read is waited for, and out of time the name stays. Unless
           - the song that has it may be the clip too (rival_holds). Then only a rival heard as posted takes it, one that
             RIVAL_POSTED windows place exactly and that reads RIVAL_OVER better ("BEHEMOTH", 0.992, is built on "MAN IN THE
             SKY", 0.701 at 1.27x);
@@ -8106,9 +8126,9 @@ class _RivalRead(object):
         won = [s for s in riv if rival_proven(s["read"]) and (not held or s["read"][0] >= lead["read"][0] + RIVAL_OVER)]
         if won and not lead["left"] and lead["read"] is None:
             return False
-        if won and not lead["left"] and (late or not any(s["left"] for s in riv)
-                                         or max(s["read"][0] for s in won) >= RIVAL_SURE):
-            return max(won, key=lambda s: s["read"][0])
+        if won and not lead["left"] and not any(s["left"] and s.get("posted") and not rival_proven(s["read"]) for s in riv) and (
+                late or not any(s["left"] for s in riv) or max(s["read"][0] for s in won) >= RIVAL_SURE):
+            return max(won, key=lambda s: (rival_windows(s["hits"]) > 0, s["read"][0]))
         # a rival that has won waits for the last of the lead's own reads, which may still be the better one
         return False if late or not riv or not any(s["left"] for s in riv + ([lead] if won or not held else [])) else None
 
