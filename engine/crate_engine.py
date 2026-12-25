@@ -11765,9 +11765,9 @@ MASH_POP_SPEED = 0.03        # |log2|: the clip's own speed
 MASH_POP_ENOUGH = 0.80       # a pick that counts at this fp ends the lane's reading
 MASH_POP_WORKERS = int(os.environ.get("CRATE_MASH_POP_WORKERS", 2))
 MASH_POP_LEAST = 3           # uploaders of the best group: fewer is not what everybody uploads
-# It starts with wave 1 and its ffmpeg and fpcalc run at the recall lane's nice, not at SCHED_IDLE as CRATE_PAIR_READ's:
-# there a pick took 22 to 26 s and the ranking pass came first. Started while the main search still ran, it cost the
-# scans that had picks 1.5 s (22 bench clips, test box, 25 December 2026).
+# It starts with wave 1 and runs at the recall lane's nice, its threads too, not at SCHED_IDLE as CRATE_PAIR_READ's
+# processes: there a pick took 22 to 26 s and the ranking pass came first. Started while the main search still ran it
+# cost the scans that had picks 1.5 s, with only its processes niced about 1 s (test box, 25 December 2026).
 MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 15))
 MASH_POP_WAIT = 2.0          # the ranking pass, at most, and only when the hunt has nothing that might be the answer
 MASH_POP_WAIT_PROVEN = 4.0
@@ -11809,7 +11809,14 @@ class _MashPopLane(_SlotLane):
 
     @staticmethod
     def _yield_cpu(inf, idle=False):
-        _LANE_TL.nice, _LANE_TL.idle = MASH_POP_NICE, False
+        """Every thread that comes here is the lane's own and ends with it, so the thread itself goes to MASH_POP_NICE, as
+        the recall lane's do, and what it starts (a fetch's segment threads, ffmpeg, fpcalc) with it."""
+        _LANE_TL.nice, _LANE_TL.idle = 0, False
+        if sys.platform.startswith("linux"):
+            try:
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), MASH_POP_NICE)
+            except OSError:
+                pass
 
     def __init__(self, clip_audio, clip_ctx, tmp, hb, speeds=()):
         super().__init__(clip_audio, clip_ctx, tmp, hb, prefix="mp", workers=MASH_POP_WORKERS)
