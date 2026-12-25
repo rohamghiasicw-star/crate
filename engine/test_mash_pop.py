@@ -91,7 +91,7 @@ class Lane(unittest.TestCase):
                 f.set_result({"adopt": True, "v": {"fp": fp, "core": core, "speed": sp}, "path": w, "row": {}, "fp": fp, "core": core})
                 r["_pair_fut"] = (f, {}, True)
             return r
-        lane.one, lane._plain_fp, lane.heard = one, lambda: plain, lambda g: heard
+        lane.one, lane._plain_fp, lane.heard, lane._plain_start = one, lambda: plain, lambda g: heard, lambda: None
         lane.begin(picks)
         E.concurrent.futures.wait(lane.futs, timeout=10)
         got, best = lane.take(list(own), None, lambda t: " x " in t)
@@ -131,6 +131,24 @@ class Lane(unittest.TestCase):
                  c["url"]: (.95, 1.0, 1.0, True)}
         got, asked, _l = self.lane(reads, [(a, 0, [b, c]), (x, 1, [])])
         self.assertEqual((got, asked), ([c["url"]], [a["url"], b["url"], c["url"]]))      # and at .80 it stops: x is not read
+
+    def test_the_ones_titled_the_clips_way_are_read_first(self):
+        a, b, c = row("Overboard x Just a dream"), row("Overboard x Just a dream (Remix)", 900), row("Overboard x Just a dream (Slowed)", 10)
+        reads = {a["url"]: (.77, 1.0, .85, False), b["url"]: (.5, .1, 1.0, False), c["url"]: (.95, 1.0, 1.0, False)}
+        self.assertEqual(self.lane(reads, [(a, 0, [b, c])])[1], [a["url"], c["url"]])
+
+    def test_the_wait_at_the_end(self):
+        """nothing in hand: 2 s; an answer that may stand: none; the partner proven: 4 s, but not over a settled clip"""
+        may = {"path": "x", "fp": .66, "core": .7, "vspeed": 1.0, "title": "Gucci x Just a dream"}
+        for own, proven, want in (([], False, 2.0), ([may], False, 0.0), ([may], True, 4.0), ([dict(may, core=1.0)], True, 0.0)):
+            lane, asked = E._MashPopLane("clip.wav", {"fp": [1]}, tempfile.mkdtemp(prefix="mp_"), None), []
+            lane.proven, lane.futs, keep = proven, [E.concurrent.futures.Future()], E.concurrent.futures.wait
+            try:
+                E.concurrent.futures.wait = lambda fs, timeout=None: asked.append(timeout)
+                lane.take(own, None, lambda t: " x " in t)
+            finally:
+                E.concurrent.futures.wait = keep
+            self.assertEqual(sum(asked), want, (own, proven))
 
     def test_nothing_counts_when_the_hunt_ended_before_the_plain_song_was_read(self):
         a, hb = row("Overboard x Just a dream"), type("B", (), {"dead": False})()
