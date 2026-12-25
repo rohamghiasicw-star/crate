@@ -11589,8 +11589,9 @@ class _RecallLane(object):
                        whole and whole[0]}:
                 self._drop(_x)
             return None
+        _no = self.prefix == "mp" and float(v["core"] or 0) < CORE_EDIT     # CRATE_MASH_POP: a head nothing will rank
         try:
-            _sp = _log_spec(_load(got, 20))     # _spec_of on the same 20 s a head row reads
+            _sp = None if _no else _log_spec(_load(got, 20))     # _spec_of on the same 20 s a head row reads
         except Exception:
             _sp = None
         row = dict(_spec=_sp, path=got, spectral=v["spectral"], fp=v["fp"],
@@ -11627,7 +11628,8 @@ class _RecallLane(object):
                                     self.seek._pair_rank(snap.get("title")) > 0)
         if whole:
             self._drop(whole[0])                # the head matched
-        eq_reread(row, self.clip_audio)
+        if not _no:
+            eq_reread(row, self.clip_audio)
         inf["eq"] = [row.get("eq_head"), row.get("eq_window")]
         if self.dead:
             for _x in {_hp, got, ((_sk or {}).get("alt") or {}).get("path"), (_sk or {}).get("path")}:
@@ -11764,14 +11766,14 @@ MASH_POP_SPARE = 3           # locked uploads (no audio in a second) replaced by
 MASH_POP_SPEED = 0.03        # |log2|: the clip's own speed
 MASH_POP_ENOUGH = 0.80       # a pick that counts at this fp ends the lane's reading
 MASH_POP_WORKERS = int(os.environ.get("CRATE_MASH_POP_WORKERS", 2))
-MASH_POP_LEAST = 3           # uploaders of the best group: fewer is not what everybody uploads
-# WHAT IT COSTS THE SCAN (test box, 25 December 2026, voted bench against the live build). It starts with wave 1: started
-# while the main search still ran, scans with picks took 1.5 s longer. What it runs is niced BEHIND the recall lane (15):
-# at the same nice that lane's rows came later and the ranking pass waited for them, 0.8 s a scan. Not SCHED_IDLE, as
-# CRATE_PAIR_READ's: a pick took 22 to 26 s there. Its THREADS keep their priority: niced too, one is parked while it
-# holds the GIL and the hunt took 2.8 s longer in place of 1.6. An upload is fetched by ffmpeg, not by a thread a segment
-# (_mash_get), which took 0.4 to 1.1 s of the server's own CPU.
-MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 19))
+MASH_POP_LEAST = 4           # uploaders of the best group: fewer is not what everybody uploads
+# WHAT IT COSTS THE SCAN (test box, 25 December 2026, voted bench against the live build): about a second where it runs, and
+# it runs on four scans in ten. That is its share of a box wave 1 fills, so every pick is made to cost less: ffmpeg fetches
+# the upload, not a Python thread a segment (_mash_get, 0.4 to 1.1 s of the server's own CPU), and a head that does not
+# match gets no EQ reading. Tried and worse: starting while the main search still ran (1.5 s), its threads niced (one is
+# parked while it holds the GIL, 2.8 s), its processes at nice 19 (picks not read by the end, and no quicker) or at
+# SCHED_IDLE (22 to 26 s a pick).
+MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 15))
 MASH_POP_WAIT = 2.0          # the ranking pass, at most, and only when the hunt has nothing that might be the answer
 MASH_POP_WAIT_PROVEN = 4.0
 _MASH_SLOWER, _MASH_FASTER = re.compile(r"\bslow|\bdaycore", re.I), re.compile(r"\bsped|\bspeed|\bnightcore|\bfast", re.I)
@@ -19538,7 +19540,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                         _l.close()
         # CRATE_MASH_POP: the mashup most people upload, on a lane of its own beside the mashup lane's three. A strong
         # enough match, here already or in wave 1, ends it
-        _mp_sure = lambda c: recall_settles(c) and float(c.get("fp") or 0) >= MASH_POP_ENOUGH + FP_LEAD / 2
+        _mp_sure = lambda c: recall_settles(c) and float(c.get("fp") or 0) >= (
+            MASH_POP_ENOUGH + FP_LEAD / 2 if mashup_kind(c.get("title"), song_terms, artist_toks) == "pair" else 0.70)
         if (MASH_POP and _mx_search is not None and clip_ctx is not None and not _light and not any(map(_mp_sure, cands))
                 and (_hb is None or _hb.evidence or not _hb.dead)):
             try:                    # NEVER FATAL: no lane = the hunt exactly as without the flag
