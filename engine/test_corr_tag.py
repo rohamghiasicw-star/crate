@@ -85,7 +85,7 @@ class Tag(unittest.TestCase):
 class Hunt(unittest.TestCase):
     """The row found by a search, downloaded by a normal wave: head 0.247, section 1.000."""
 
-    def run_wave(self, on):
+    def run_wave(self, on, low=None):
         saved = {k: getattr(E, k) for k in ("CORR_TAG", "dl_clip", "dl_section")}
         ver = E._verify.verify
         t0 = os.path.join(tempfile.mkdtemp(), "x.wav")
@@ -106,7 +106,7 @@ class Hunt(unittest.TestCase):
                 return dst
             E.dl_clip, E.dl_section = dl, sect
             E._verify.verify = lambda clip, cand, seconds=20, clip_ctx=None: dict(FULL, **(
-                HIGH if "_at" in os.path.basename(cand) else LOW))
+                HIGH if "_at" in os.path.basename(cand) else dict(LOW, **(low or {}))))
             with tempfile.TemporaryDirectory() as t:
                 clip = os.path.join(t, "clip.wav")
                 ver_write(NOISE, clip)
@@ -126,6 +126,17 @@ class Hunt(unittest.TestCase):
         self.assertEqual(rows[0].get("seek_at"), 37.5)
         self.assertEqual(rows[0].get("core"), 1.0)
         self.assertNotIn("seek_at", rows[1])
+
+    def test_a_head_between_the_two_bars_is_read_at_its_position(self):
+        """ZSGjvcKuv: head core 0.553 is over CORE_KEEP and under CORE_EDIT, the bar that judges it."""
+        rows, seen = self.run_wave(True, {"core": 0.553})
+        self.assertEqual(seen, [37.5])
+        self.assertEqual(rows[0].get("core"), 1.0)
+
+    def test_a_head_that_already_passes_is_left_alone(self):
+        rows, seen = self.run_wave(True, {"core": 0.63})
+        self.assertEqual(seen, [])
+        self.assertEqual(rows[0].get("core"), 0.63)
 
     def test_off_is_todays_miss(self):
         rows, seen = self.run_wave(False)

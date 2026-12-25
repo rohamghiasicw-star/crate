@@ -17618,7 +17618,11 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         # better than the head. The row then carries seek_at, so the time-reversed null reads the same section.
         # The match is narrow (STRUCT: core 1.000 at 90-92 s, 0.25 at 88 s, 0.10 at 96 s), so a hand-given time
         # is tried at +0, -3, +3, -6, +6 s (one 20 s download each), stopping at the first that verifies.
-        if c.get("correction") and c.get("corr_at") is not None and float(v.get("core") or 0) < CORE_KEEP:
+        # 2026-12-25: the bar is the one the correction is judged by afterwards (CORE_EDIT). At CORE_KEEP a head
+        # between 0.50 and 0.62 was never read at its position and then refused (ZSGjvcKuv: head core 0.553,
+        # core 1.000 fp 0.824 at 124 s).
+        _cbar = CORE_EDIT if CORR_TAG else CORE_KEEP
+        if c.get("correction") and c.get("corr_at") is not None and float(v.get("core") or 0) < _cbar:
             _best, _long = None, None
             # CORR_YT_HEAD: the head already holds the section, so it is cut from there (and the
             # head file is left for the tmp sweep, never removed below: rows still read it)
@@ -17655,7 +17659,7 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                 _sv = _verify.verify(clip_audio, _sp, clip_ctx=clip_ctx) if _sp else None
                 if _sv is not None and (_best is None or float(_sv.get("core") or 0) > float(_best[1].get("core") or 0)):
                     _best = (_at, _sv, _sp)
-                if _best is not None and float(_best[1].get("core") or 0) >= CORE_KEEP:
+                if _best is not None and float(_best[1].get("core") or 0) >= _cbar:
                     break
             if _long and _long is not _headlong:
                 try:
