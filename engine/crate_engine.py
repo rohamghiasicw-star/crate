@@ -7762,7 +7762,9 @@ RIVAL_LEAD_GAP = 0.06
 RIVAL_POSTED = 3             # windows heard as posted, for a rival of a song that may be the clip too...
 RIVAL_OVER = 0.05            # ...and how much better it must read
 RIVAL_SURE = 0.85            # a rival this good is not compared with one still being read
-RIVAL_WAIT = float(os.environ.get("CRATE_RIVAL_WAIT", 3.0))     # the name waits this long for the reads, at most
+# the name waits this long for the reads, at most. Lab, six reads at once: 3.0 was too short in 6 of 15 runs that should have
+# moved a name. Eight at once: every move came inside 3.2 s, and what was unread at 3.5 was still unread at 4.5 (13 runs)
+RIVAL_WAIT = float(os.environ.get("CRATE_RIVAL_WAIT", 3.5))
 RIVAL_FETCH = 8.0            # one upload's fetch
 RIVAL_STORE_LEAST = 65       # ...and on a store preview, which starts and ends anywhere (8 s of prints)
 RIVAL_LEAST = 48             # chromaprint items of clip that must lie on the upload (8.5 s of audio)
