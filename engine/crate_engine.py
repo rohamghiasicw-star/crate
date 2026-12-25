@@ -11765,9 +11765,11 @@ MASH_POP_SPEED = 0.03        # |log2|: the clip's own speed
 MASH_POP_ENOUGH = 0.80       # a pick that counts at this fp ends the lane's reading
 MASH_POP_WORKERS = int(os.environ.get("CRATE_MASH_POP_WORKERS", 2))
 MASH_POP_LEAST = 3           # uploaders of the best group: fewer is not what everybody uploads
-# It starts with wave 1 and runs at the recall lane's nice, its threads too, not at SCHED_IDLE as CRATE_PAIR_READ's
-# processes: there a pick took 22 to 26 s and the ranking pass came first. Started while the main search still ran it
-# cost the scans that had picks 1.5 s, with only its processes niced about 1 s (test box, 25 December 2026).
+# WHAT IT COSTS THE SCAN (test box, 25 December 2026, voted bench against the live build). It starts with wave 1: started
+# while the main search still ran, scans with picks took 1.5 s longer. Its ffmpeg and fpcalc run at the recall lane's
+# nice: at SCHED_IDLE, as CRATE_PAIR_READ's, a pick took 22 to 26 s and the ranking pass came first. Its THREADS keep
+# their priority: niced too, one is parked while it holds the GIL and the hunt took 2.8 s longer in place of 1.6. And an
+# upload is fetched by ffmpeg, not by a thread a segment (_mash_get), which took 0.4 to 1.1 s of the server's own CPU.
 MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 15))
 MASH_POP_WAIT = 2.0          # the ranking pass, at most, and only when the hunt has nothing that might be the answer
 MASH_POP_WAIT_PROVEN = 4.0
@@ -11809,19 +11811,12 @@ class _MashPopLane(_SlotLane):
 
     @staticmethod
     def _yield_cpu(inf, idle=False):
-        """Every thread that comes here is the lane's own and ends with it, so the thread itself goes to MASH_POP_NICE, as
-        the recall lane's do, and what it starts (a fetch's segment threads, ffmpeg, fpcalc) with it."""
-        _LANE_TL.nice, _LANE_TL.idle = 0, False
-        if sys.platform.startswith("linux"):
-            try:
-                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), MASH_POP_NICE)
-            except OSError:
-                pass
+        _LANE_TL.nice, _LANE_TL.idle = MASH_POP_NICE, False
 
     def __init__(self, clip_audio, clip_ctx, tmp, hb, speeds=()):
         super().__init__(clip_audio, clip_ctx, tmp, hb, prefix="mp", workers=MASH_POP_WORKERS)
         self.seek = _SeekRun({"entries": []})       # its own: the scan's run counts and settles its own rows
-        self.seek.tag, self.seek.cpu = "mp", self._yield_cpu
+        self.seek.tag, self.seek.cpu, self.seek.get = "mp", self._yield_cpu, _mash_get
         self.seek.pair, self.seek._pair_rank = [set()], lambda _title: 1       # mashup_kind already read the title
         self.settle = None                          # CRATE_SETTLE_SHADOW counts the hunt as it is without the lane
         self.speeds = []                            # the clip against the named song: as posted, and what Shazam heard
@@ -14818,7 +14813,8 @@ class _SeekRun(object):
         self._px = None             # the reads' own executor
         self._pq = []               # queued reads, taken best title first
         self._pfx = None            # the whole-upload fetches' executor
-        self.tag, self.cpu = "", _RecallLane._yield_cpu     # CRATE_MASH_POP's own run: its file names, its CPU class
+        # CRATE_MASH_POP's own run has its own file names, CPU class and fetch
+        self.tag, self.cpu, self.get = "", _RecallLane._yield_cpu, None
         self.pair_go = None         # CRATE_PAIR_PICKS: starts the picks' downloads (pair_start)
         self._pfq = []              # fetches to start: (-rank, place, future, arguments)
         self.left = set()           # CRATE_READ_DIR_HOLD: folders whose rows are gone, no pair read starts there
@@ -14934,7 +14930,7 @@ class _SeekRun(object):
         try:
             if not self.closed and not (bud is not None and bud.dead) and tmp not in self.left:
                 span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
-                got = _pair_get(u, dst, span, PAIR_FETCH_TIMEOUT, bud, info)
+                got = (self.get or _pair_get)(u, dst, span, PAIR_FETCH_TIMEOUT, bud, info)
         except Exception as ex:
             info["err"] = type(ex).__name__
         if self.closed or (bud is not None and bud.dead):       # RETENTION: nobody will read it
@@ -16137,6 +16133,45 @@ def _pair_get(url, dst, span, timeout, abort, info):
         info["mp3_err"] = type(ex).__name__
     left = timeout - (time.time() - t0)
     return _slide_fetch(url, dst, 0.0, span, left, abort, info) if left >= 3 else None
+
+
+def _mash_get(url, dst, span, timeout, abort, info):
+    """CRATE_MASH_POP's fetch: what _pair_get brings, with one ffmpeg reading the playlist (a child, at the lane's nice, over
+    one connection) in place of a Python thread and a TLS handshake for every segment. The same stream, not decoded."""
+    t0 = time.time()
+    try:
+        _sc_media_url(track_url=url)
+    except _ScNoProgressive as e:
+        j = e.j or {}
+        trans = [t for t in ((j.get("media") or {}).get("transcodings") or [])
+                 if (t.get("format") or {}).get("protocol") == "hls" and t.get("url")]
+        pick = next((t for p in SC_HLS_SECTION_PRESETS for t in trans if t.get("preset") == p), None)
+        dur = float(j.get("duration") or 0) / 1000.0
+        secs = min(span, dur - 0.5) if dur else span
+        if pick is None or pick.get("snipped") or secs < 12:
+            info["hls_err"] = "locked" if pick is None else "preview"
+            return None
+        try:
+            q = "?client_id=" + e.cid
+            if j.get("track_authorization"):
+                q += "&track_authorization=" + urllib.parse.quote(str(j["track_authorization"]), safe="")
+            m3u = json.loads(_cffi_get(pick["url"] + q, timeout=max(0.8, timeout - (time.time() - t0))).text)["url"]
+            if not str(m3u).startswith("https://"):
+                raise RuntimeError("not https")
+            if abort.run(["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", m3u, "-t", "%.1f" % secs, "-vn",
+                          "-c", "copy", "-f", "mp4", dst], max(0.8, timeout - (time.time() - t0))) \
+                    and os.path.getsize(dst) >= 20_000:
+                info.update(via="hls_ffmpeg", len=round(secs, 2))
+                return dst
+            info["hls_err"] = "ffmpeg"
+        except Exception as ex:
+            info["hls_err"] = type(ex).__name__
+        if abort.dead:
+            return None
+    except Exception as ex:
+        info["mp3_err"] = type(ex).__name__
+    left = timeout - (time.time() - t0)                 # the few with an mp3 still, and whatever failed above
+    return _pair_get(url, dst, span, left, abort, info) if left >= 3 else None
 
 
 def _slide_fetch(url, dst, st, span, timeout, abort, info, fast=None):

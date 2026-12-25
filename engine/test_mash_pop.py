@@ -169,6 +169,41 @@ class Lane(unittest.TestCase):
         self.assertEqual((got, asked), ([c["url"]], [a["url"], b["url"], c["url"]]))
 
 
+class Fetch(unittest.TestCase):
+    """_mash_get: one ffmpeg on the lane's own process group; a locked upload and a preview are refused without one"""
+
+    def fetch(self, trans, dur=214.0, ran=True):
+        e, args = E._ScNoProgressive({"duration": dur * 1000, "media": {"transcodings": trans}}, "id"), []
+
+        class Lane:
+            dead = False
+
+            def run(self, a, timeout):
+                args.append(a)
+                with open(a[-1], "wb") as f:
+                    f.write(b"0" * 30000 if ran else b"")
+                return ran
+        saved = E._sc_media_url, E._cffi_get, E._pair_get
+
+        def media(**kw):
+            raise e
+        try:
+            E._sc_media_url, E._pair_get = media, lambda *a: "the old way"
+            E._cffi_get = lambda u, **kw: type("R", (), {"text": '{"url": "https://cdn/x.m3u8"}'})()
+            info, dst = {}, os.path.join(tempfile.mkdtemp(prefix="mg_"), "a")
+            return E._mash_get("https://soundcloud.com/a/b", dst, 240.0, 15, Lane(), info) == dst, args, info
+        finally:
+            E._sc_media_url, E._cffi_get, E._pair_get = saved
+
+    def test_fetch(self):
+        hls = {"preset": "aac_160k", "url": "https://api/x", "format": {"protocol": "hls"}}
+        ok, args, info = self.fetch([hls])
+        self.assertEqual((ok, len(args), args[0][0], info["len"]), (True, 1, "ffmpeg", 213.5))
+        self.assertEqual(self.fetch([dict(hls, format={"protocol": "ctr-encrypted-hls"})])[:2], (False, []))
+        self.assertEqual(self.fetch([dict(hls, snipped=True)])[:2], (False, []))
+        self.assertEqual(self.fetch([hls], ran=False)[0], False)
+
+
 class Gate(unittest.TestCase):
     def test_a_slowed_mashup_on_a_clip_whose_song_plays_as_posted(self):
         import server as S
@@ -190,19 +225,20 @@ class Hunt(P.Hunt):
             slots, pair = rnd.random() < .5, rnd.choice([None, None, P.PAIRS[0]])
             mash = [dict(row("%s x %s" % (rnd.choice(others), T.SONG), rnd.randint(1, 10 ** 6), rnd.choice([14., 31., 95., 214., 604.])),
                          url="https://soundcloud.com/m/%d_%d" % (k, i)) for i in range(rnd.randint(0, 40))]
-            keep = (E._sc_api_search, E._sc_api_search_short, E.MASH_POP)
+            keep = (E._sc_api_search, E._sc_api_search_short, E.MASH_POP, E._mash_get)
 
             def find(q, *a, **kw):
                 r = random.Random(zlib.crc32(q.encode()))
                 return [dict(c, query=q, mashup_rank=i + 1) for i, c in enumerate(mash) if r.random() < .7]
             try:
                 E._sc_api_search, E._sc_api_search_short = find, lambda *a, **kw: []
+                E._mash_get = lambda *a, **kw: E._pair_get(*a, **kw)     # the harness stands in for that one
                 E.MASH_POP = False
                 a, wa, _r, la, A = self.pair_hunt([dict(c) for c in rows], True, slots, pair, good, .01, False)
                 E.MASH_POP = True
                 b, wb, _r, lb, B = self.pair_hunt([dict(c) for c in rows], True, slots, pair, good, .01, False)
             finally:
-                E._sc_api_search, E._sc_api_search_short, E.MASH_POP = keep
+                E._sc_api_search, E._sc_api_search_short, E.MASH_POP, E._mash_get = keep
             why = (k, slots, pair, good, len(mash))
             self.assertFalse([x for x in a if x[0] == "mp"] + [1 for st, _k in la if st.startswith("mash_pop")], why)
             self.assertFalse([(st, kw) for st, kw in lb if st.startswith("mash_pop") and kw.get("error")], why)
