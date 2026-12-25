@@ -11767,13 +11767,13 @@ MASH_POP_SPEED = 0.03        # |log2|: the clip's own speed
 MASH_POP_ENOUGH = 0.80       # a pick that counts at this fp ends the lane's reading
 MASH_POP_WORKERS = int(os.environ.get("CRATE_MASH_POP_WORKERS", 2))
 MASH_POP_LEAST = 4           # uploaders of the best group: fewer is not what everybody uploads
-# WHAT IT COSTS THE SCAN (test box, 25 December 2026, voted bench against the live build): about a second where it runs, and
-# it runs on four scans in ten. That is its share of a box wave 1 fills, so every pick is made to cost less: ffmpeg fetches
-# the upload, not a Python thread a segment (_mash_get, 0.4 to 1.1 s of the server's own CPU), and a head that does not
-# match gets no EQ reading. Tried and worse: starting while the main search still ran (1.5 s), its threads niced (one is
-# parked while it holds the GIL, 2.8 s), its processes at nice 19 (picks not read by the end, and no quicker) or at
-# SCHED_IDLE (22 to 26 s a pick).
-MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 15))
+# IT GETS THE PROCESSOR TIME NOBODY ELSE WANTS (test box, 25 December 2026). What it runs is ffmpeg and fpcalc, at SCHED_IDLE
+# like CRATE_PAIR_READ's. At the recall lane's nice it took that lane's share: "Dancing Nihilist" (DdeksHQxGlP) comes
+# through the recall lane at the last moment the ranking pass waits for it, and with two scans at once it came 0.1 s too
+# late in one run of three. To have time enough the lane starts as soon as the mashup searches are back, some 7 s
+# before wave 1, and an upload is fetched by one ffmpeg and not by a Python thread a segment (_mash_get), which took 0.4
+# to 1.1 s of the server's own processor time a pick. Its threads keep their priority: niced, one is parked while it
+# holds the GIL and the whole hunt waits.
 MASH_POP_WAIT = 2.0          # the ranking pass, at most, and only when the hunt has nothing that might be the answer
 MASH_POP_WAIT_PROVEN = 4.0
 _MASH_SLOWER, _MASH_FASTER = re.compile(r"\bslow|\bdaycore", re.I), re.compile(r"\bsped|\bspeed|\bnightcore|\bfast", re.I)
@@ -11809,12 +11809,12 @@ def mash_plain_rows(rows, song_terms, artist_toks=(), base_title="", most=6):
 
 
 class _MashPopLane(_SlotLane):
-    """CRATE_MASH_POP's own lane ("mp"). It starts with wave 1, on a thread of its own (launch); MASH_POP_WORKERS threads
-    take the picks in order. Nothing of it is seen by the hunt before take()."""
+    """CRATE_MASH_POP's own lane ("mp"). It starts when the mashup searches are back, on a thread of its own (launch);
+    MASH_POP_WORKERS threads take the picks in order. Nothing of it is seen by the hunt before take()."""
 
     @staticmethod
-    def _yield_cpu(inf, idle=False):
-        _LANE_TL.nice, _LANE_TL.idle = MASH_POP_NICE, False
+    def _yield_cpu(inf, idle=True):
+        _RecallLane._yield_cpu(inf, idle=True)
 
     def __init__(self, clip_audio, clip_ctx, tmp, hb, speeds=()):
         super().__init__(clip_audio, clip_ctx, tmp, hb, prefix="mp", workers=MASH_POP_WORKERS)
@@ -11827,7 +11827,7 @@ class _MashPopLane(_SlotLane):
             if all(abs(float(np.log2(s / x))) >= 0.006 for x in self.speeds):
                 self.speeds.append(s)
         self.prints, self.print_lock = {}, threading.Lock()
-        self.pool, self.plain_of = [], lambda rows: []      # rows to look for the plain song in, and how
+        self.pool, self.plain_of = [], lambda rows: []      # rows to look for the plain song in (the hunt adds its own), how
         self.plain, self.plain_ts = None, []                # [fp, title, speed] once read, and who reads
         self.futs = []
         self.plain_lock = threading.Lock()
@@ -11845,13 +11845,14 @@ class _MashPopLane(_SlotLane):
         return bool(whisper_memo_state(self.clip_audio, 30) == "done"
                     and mash_heard(self.names.get(g), _tgt_transcript(self.clip_audio)))
 
-    def launch(self, search, song_terms, artist_toks, base_title, pool=()):
-        """Pick and begin, on a thread of its own: the hunt never waits for it. `pool`: the hunt's rows, for the plain song."""
+    def launch(self, search, song_terms, artist_toks, base_title):
+        """Pick and begin as soon as `search` (a _MashupSearch) is back, on a thread of its own: the hunt never waits for it."""
         self.t_launch = time.time()
         self.plain_of = lambda rows: mash_plain_rows(rows, song_terms, artist_toks, base_title)
 
         def run():
             try:
+                _cf_wait(search.futs, timeout=MASHUP_WAIT + 4.0)
                 found = search.found()
                 groups = mash_pop_groups(found, song_terms, artist_toks)
                 if whisper_memo_state(self.clip_audio, 30) == "done":       # the song the clip is heard to sing first
@@ -11859,7 +11860,7 @@ class _MashPopLane(_SlotLane):
                     groups.sort(key=lambda x: not mash_heard(x[0], text))
                 # one or two uploads of a pair are not what everybody uploads
                 picks = mash_pop_picks(groups) if groups and groups[0][1] >= MASH_POP_LEAST else []
-                self.pool = list(pool) + found
+                self.pool.extend(found)
                 self.begin(picks, [p for p, _n, _r in groups])
                 tlog("mash_pop", time.time() - self.t_launch, groups=[[" ".join(sorted(p))[:40], n, len(r)]
                                                                       for p, n, r in groups],
@@ -19191,6 +19192,23 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                   if (shazam_reliable and base_artist) else [])
     if _nn_song and shazam_reliable and base_artist:
         artist_toks += sorted(nn_words(base_artist))
+    # CRATE_MASH_POP: the mashup most people upload, on a lane of its own from here on. The mashup lane's three are picked
+    # beside wave 1 as without it
+    _mp_lane = None
+    if MASH_POP and _mx_search is not None and clip_ctx is not None and (_hb is None or not _hb.dead):
+        try:                        # NEVER FATAL: no lane = the hunt exactly as without the flag
+            _mp_lane = _MashPopLane(clip_audio, clip_ctx, tmp, _hb,
+                                    [e.get("s") for e in (_seek_run().entries if _seek_run() is not None else [])]
+                                    + [_seek_speed(h) for h in heard or []
+                                       if _title_key(h.get("title")) == _title_key(base_title)])
+            if _closers is not None:
+                _closers.append(_mp_lane)
+            _mp_lane.launch(_mx_search, song_terms, artist_toks, base_title)
+        except Exception as e:
+            tlog("mash_pop", 0.0, setup_error=type(e).__name__)
+            if _mp_lane is not None:
+                _mp_lane.close()
+            _mp_lane = None
     # CRATE_SONG_SLOTS: only with a song and an artist Shazam named (no artist = every row counts)
     _slot_nm = song_slot_name(core_title, artist_toks) if (SONG_SLOTS and artist_toks) else []
 
@@ -19381,7 +19399,6 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_lane = _hd_launch = None    # ...and the late lane, when the search came back after wave 1
     _so_lane = None                 # CRATE_SONG_SLOTS: its own downloads, beside wave 1
     _pk_lane = None                 # CRATE_PAIR_PICKS: the same, for the songs of a two-song clip
-    _mp_lane = None                 # CRATE_MASH_POP: the mashup most people upload
     _light = False                  # CRATE_POSTED_HOLD3: the first uploads settled it, another scan needs the box
 
     def _so_start(rows, where):
@@ -19538,33 +19555,20 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     if not _l.closed and recall_settles(c):
                         _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
                         _l.close()
-        # CRATE_MASH_POP: the mashup most people upload, on a lane of its own beside the mashup lane's three. A strong
-        # enough match, here already or in wave 1, ends it
-        _mp_sure = lambda c: recall_settles(c) and float(c.get("fp") or 0) >= (
-            MASH_POP_ENOUGH + FP_LEAD / 2 if mashup_kind(c.get("title"), song_terms, artist_toks) == "pair" else 0.70)
-        if (MASH_POP and _mx_search is not None and clip_ctx is not None and not _light and not any(map(_mp_sure, cands))
-                and (_hb is None or _hb.evidence or not _hb.dead)):
-            try:                    # NEVER FATAL: no lane = the hunt exactly as without the flag
-                _mp_lane = _MashPopLane(clip_audio, clip_ctx, tmp, _hb,
-                                        [e.get("s") for e in (_seek_run().entries if _seek_run() is not None else [])]
-                                        + [_seek_speed(h) for h in heard or []
-                                           if _title_key(h.get("title")) == _title_key(base_title)])
-                if _closers is not None:
-                    _closers.append(_mp_lane)
-                _mp_lane.launch(_mx_search, song_terms, artist_toks, base_title, cands)
-            except Exception as e:
-                tlog("mash_pop", 0.0, setup_error=type(e).__name__)
-                if _mp_lane is not None:
-                    _mp_lane.close()
-                _mp_lane = None
-            if _mp_lane is not None:
+        # CRATE_MASH_POP: the plain song may be any row of the pool. A strong enough match, here already or in wave 1, ends it
+        if _mp_lane is not None:
+            _mp_lane.pool.extend(cands)
+            _mp_sure = lambda c: recall_settles(c) and float(c.get("fp") or 0) >= (
+                MASH_POP_ENOUGH + FP_LEAD / 2 if mashup_kind(c.get("title"), song_terms, artist_toks) == "pair" else 0.70)
+            if _light or any(map(_mp_sure, cands)):
+                _mp_lane.close()
 
-                def _w1_hit(c, _h=_w1_hit, _l=_mp_lane):
-                    if _h is not None:
-                        _h(c)
-                    if not _l.closed and _mp_sure(c):
-                        _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
-                        _l.close()
+            def _w1_hit(c, _h=_w1_hit, _l=_mp_lane):
+                if _h is not None:
+                    _h(c)
+                if not _l.closed and _mp_sure(c):
+                    _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
+                    _l.close()
         # CRATE_TARGET_LANE: its own slots beside wave 1, never stopped by a settling row. Wave 1
         # never waits on it: a launcher thread waits for the lane's searches (the lyric job runs
         # whisper first), picks its rows from a snapshot of the pool and starts the downloads.
