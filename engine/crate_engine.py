@@ -7743,9 +7743,11 @@ async def annotate_mashup(audio, fp, scan, dur=None):
 # steady, and the vote counts rates. The clip is "Already" at 0.800x: its own upload reads fp 0.857 at the place Shazam
 # gave (time-reversed 0.671), the other one 0.636 (0.633). Agreement proves nothing by itself, the audio does.
 # With the flag on, a scan where two songs are steady reads each one's uploads on SoundCloud, at the place and speed
-# Shazam gave, and its two 30 s store previews (Apple, Deezer) at that speed. The reads start on the second song's second answer, so they run beside the rest of the sweep, and the
-# name waits RIVAL_WAIT s for them at most. A scan with one steady song starts nothing and waits for nothing.
-# The name moves only when a rival is proven and the song that has it is not (rival_choice).
+# Shazam gave, and its two 30 s store previews (Apple, Deezer) at that speed. The reads start on the second song's second
+# answer, so they run beside the rest of the sweep, and the name waits RIVAL_WAIT s for them at most. A scan with one
+# steady song starts nothing and waits for nothing. The name moves only to a song the audio proves (_RivalRead.choice).
+# Live, 17 to 25 December, 458 scans that ran alone, read again offline: 66 have two steady songs, 12 names move, and
+# none of the 12 was right before (references/findings/rival-names-2026-12-25.md in the addify-engine skill).
 RIVAL_READ = _speed_flag("CRATE_RIVAL_READ", False)
 RIVAL_SPEED = 0.006          # two answers at one speed
 RIVAL_PLACE = 1.5            # ...and one place in the song, s
@@ -8074,12 +8076,13 @@ class _RivalRead(object):
           - the song that has it may be the clip too (rival_holds). Then only a rival heard as posted takes it, one that
             RIVAL_POSTED windows place exactly and that reads RIVAL_OVER better ("BEHEMOTH", 0.992, is built on "MAN IN THE
             SKY", 0.701 at 1.27x);
-          - the song that has it is a mashup, or two windows place it exactly as posted. Then its own record must have been
+          - the song that has it is a mashup, or two windows heard it exactly as posted. Then its own record must have been
             read where Shazam placed the clip and not be there: no upload of it that matches proves nothing."""
         lead = next((s for s in self.songs if self._same(s["title"], title)), None)
         riv = [s for s in self.songs if s is not lead and s["n"] >= 2]
         held = lead is not None and rival_holds(lead["read"])
-        if lead is not None and not held and (rival_windows(lead["hits"]) >= 2 or len(split_mashup(lead["title"])) >= 2):
+        if lead is not None and not held and (len(split_mashup(lead["title"])) >= 2 or rival_windows(
+                [h for h in self.hits if self._same(h.get("title"), lead["title"])] or lead["hits"]) >= 2):
             if not lead["left"] and lead.get("own") is None:
                 return False
         if held:
