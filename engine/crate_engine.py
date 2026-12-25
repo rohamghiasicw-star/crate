@@ -8336,6 +8336,8 @@ def _vote_key(k, groups, hw):
     # to My Crib". It ranks the phase-2 sweep instead (_consensus_score), where every hit is
     # a counter-speed probe of one window and the comparison is fair.
     rung, conf = _hint_support(k, hw)
+    if MIX_NAME and groups.get(k) and all(_mix_name(h) for h in groups[k]):
+        rung = -1                       # a DJ set's name, at however many rates, is below any song's
     return (rung, len({round(float(h.get("rate", 1.0)), 3) for h in groups.get(k, [])}),
             any(not _junk_id(h) for h in groups.get(k, [])), conf)
 
