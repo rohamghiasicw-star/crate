@@ -7746,7 +7746,7 @@ async def annotate_mashup(audio, fp, scan, dur=None):
 # Shazam gave, and its two 30 s store previews (Apple, Deezer) at that speed. The reads start on the second song's second
 # answer, so they run beside the rest of the sweep, and the name waits RIVAL_WAIT s for them at most. A scan with one
 # steady song starts nothing and waits for nothing. The name moves only to a song the audio proves (_RivalRead.choice).
-# Live, 17 to 25 December, 458 scans that ran alone, read again offline: 66 have two steady songs, 12 names move, and
+# Live, 17 to 25 December, 458 scans that ran alone, read again offline: 60 start a read, 12 names move, and
 # none of the 12 was right before (references/findings/rival-names-2026-12-25.md in the addify-engine skill).
 RIVAL_READ = _speed_flag("CRATE_RIVAL_READ", False)
 RIVAL_SPEED = 0.006          # two answers at one speed
@@ -7913,7 +7913,10 @@ class _RivalRead(object):
                 return
             self.hits.append(hit)
             got = rival_songs(self.hits) if len(self.hits) >= 4 else []
-            for s in got[:RIVAL_SONGS] if len(got) >= 2 else []:
+            wins = [{h.get("offset") for h in s["hits"]} for s in got]
+            if not any(a & b for i, a in enumerate(wins) for b in wins[i + 1:]):
+                return                          # no window heard two of them: see choice()
+            for s in got[:RIVAL_SONGS]:
                 st = next((x for x in self.songs if self._same(x["title"], s["title"])), None)
                 if st is not None:
                     st.update(n=s["n"], hits=s["hits"])
@@ -8072,6 +8075,8 @@ class _RivalRead(object):
 
     def choice(self, title, late=False):
         """-> the song that takes the name, False when the name stays, None while a read could still change that.
+        A rival is a second name for the same stretch: it answered in a window where the song that has the name did too. A
+        song heard only in other windows is the clip's other half (Christmas Kids, then "Caseoh My Dear" from 12 s on).
         The name goes to the rival that reads best among the proven, unless
           - the song that has it may be the clip too (rival_holds). Then only a rival heard as posted takes it, one that
             RIVAL_POSTED windows place exactly and that reads RIVAL_OVER better ("BEHEMOTH", 0.992, is built on "MAN IN THE
@@ -8079,19 +8084,23 @@ class _RivalRead(object):
           - the song that has it is a mashup, or two windows heard it exactly as posted. Then its own record must have been
             read where Shazam placed the clip and not be there: no upload of it that matches proves nothing."""
         lead = next((s for s in self.songs if self._same(s["title"], title)), None)
-        riv = [s for s in self.songs if s is not lead and s["n"] >= 2]
-        held = lead is not None and rival_holds(lead["read"])
-        if lead is not None and not held and (len(split_mashup(lead["title"])) >= 2 or rival_windows(
-                [h for h in self.hits if self._same(h.get("title"), lead["title"])] or lead["hits"]) >= 2):
+        if lead is None:
+            return False
+        mine = [h for h in self.hits if self._same(h.get("title"), lead["title"])] or lead["hits"]
+        at = {round(float(h.get("offset") or 0.0), 1) for h in mine}
+        riv = [s for s in self.songs if s is not lead and s["n"] >= 2
+               and any(round(float(h.get("offset") or 0.0), 1) in at for h in s["hits"])]
+        held = rival_holds(lead["read"])
+        if not held and (len(split_mashup(lead["title"])) >= 2 or rival_windows(mine) >= 2):
             if not lead["left"] and lead.get("own") is None:
                 return False
         if held:
             riv = [s for s in riv if rival_windows(s["hits"]) >= RIVAL_POSTED]
         won = [s for s in riv if rival_proven(s["read"]) and (not held or s["read"][0] >= lead["read"][0] + RIVAL_OVER)]
-        if won and not (lead is not None and lead["left"]) and (late or not any(s["left"] for s in riv)
-                                                                or max(s["read"][0] for s in won) >= RIVAL_SURE):
+        if won and not lead["left"] and (late or not any(s["left"] for s in riv)
+                                         or max(s["read"][0] for s in won) >= RIVAL_SURE):
             return max(won, key=lambda s: s["read"][0])
-        return False if late or not any(s["left"] for s in riv + ([lead] if lead is not None and not held else [])) else None
+        return False if late or not riv or not any(s["left"] for s in riv + ([] if held else [lead])) else None
 
     def _lead_once(self, fp):
         """The song that has the name answered once only (a window's first answer, a comment's pick): read it too."""

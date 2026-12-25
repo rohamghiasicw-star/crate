@@ -83,6 +83,10 @@ check("...not when it reads about the same", run([(LEAD, (0.84, 0.62)), (RIVAL, 
 check("...and it is waited for", run([(LEAD, (0.70, 0.62)), (RIVAL, None)], windows=W3, left=(RIVAL[0],)), None)
 check("two windows heard the lead as posted, its record was not read: the name stays", run([(LEAD, NO), (RIVAL, OK)], windows=W2), False)
 check("...its record was read there and is not the clip: the rival", run([(LEAD, NO), (RIVAL, OK)], windows=W2, own=0.60), RIVAL[0])
+rr = E._RivalRead("clip")
+for sg, offs, rd in ((LEAD, (0.0, 6.0), NO), (RIVAL, (12.0, 18.0, 24.0), OK)):
+    rr.songs.append({"title": sg[0], "artist": sg[1], "read": rd, "left": 0, "n": len(offs), "own": 0.6, "hits": [H(sg, o, 1.0, 1.0, 9.0) for o in offs]})
+check("a song heard in other windows is the clip's other half, not a rival", rr.choice(LEAD[0]), False)
 MIX = ("Copper Kettle x Blue Door", "DJ", "m")
 check("the lead is a mashup nobody could read: the name stays", run([(MIX, NO), (THIRD, OK)]), False)
 check("a good rival does not wait for a better one", run([(LEAD, NO), (RIVAL, (0.90, 0.66)), (THIRD, None)], left=(THIRD[0],)), RIVAL[0])
@@ -203,6 +207,8 @@ check("on: logged once, with both readings", [(s, k["moved"], len(k["songs"])) f
 check("on: nothing left in the stats", st, {})
 out, st, t = scan(True, hl)
 check("on, one steady song: no search, no row, no wait", (out["title"], CALLS, [r for r in ROWS if r[0].startswith("rival")], t < 0.2), (LEAD[0], [], [], True))
+out, st, t = scan(True, [H(LEAD, o, 1.0, 1.0, 5.0) for o in (0.0, 6.0)] + [H(RIVAL, o, 1.0, 1.0, 5.0) for o in (12.0, 18.0)])
+check("on, two songs one after the other: no search, no wait", (out["title"], CALLS, t < 0.2), (LEAD[0], [], True))
 SLOW = 1.5
 out, st, t = scan(True, hl + hr, wait=0.3)
 check("on, slow downloads: the name waits RIVAL_WAIT and stays", (out["title"], 0.25 < t < 1.2), (LEAD[0], True))
