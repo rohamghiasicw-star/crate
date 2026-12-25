@@ -141,14 +141,12 @@ class Lane(unittest.TestCase):
         """nothing in hand: 2 s; an answer that may stand: none; the partner proven: 4 s, but not over a settled clip"""
         may = {"path": "x", "fp": .66, "core": .7, "vspeed": 1.0, "title": "Gucci x Just a dream"}
         for own, proven, want in (([], False, 2.0), ([may], False, 0.0), ([may], True, 4.0), ([dict(may, core=1.0)], True, 0.0)):
-            lane, asked = E._MashPopLane("clip.wav", {"fp": [1]}, tempfile.mkdtemp(prefix="mp_"), None), []
-            lane.proven, lane.futs, keep = proven, [E.concurrent.futures.Future()], E.concurrent.futures.wait
-            try:
-                E.concurrent.futures.wait = lambda fs, timeout=None: asked.append(timeout)
-                lane.take(own, None, lambda t: " x " in t)
-            finally:
-                E.concurrent.futures.wait = keep
-            self.assertEqual(sum(asked), want, (own, proven))
+            lane = E._MashPopLane("clip.wav", {"fp": [1]}, tempfile.mkdtemp(prefix="mp_"), None)
+            lane.proven = proven
+            self.assertEqual(lane.against(own, lambda t: " x " in t)[1], want, (own, proven))
+        lane.got, lane.futs = [(row("Overboard x Just a dream"), {}, None, .9, 1.0)], [E.concurrent.futures.Future()]
+        got, _own = lane.take([])                           # one counts already: no wait for the rest
+        self.assertTrue(len(got) == 1 and lane.waited < 0.5)
 
     def test_nothing_counts_when_the_hunt_ended_before_the_plain_song_was_read(self):
         a, hb = row("Overboard x Just a dream"), type("B", (), {"dead": False})()

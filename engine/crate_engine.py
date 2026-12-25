@@ -11766,11 +11766,12 @@ MASH_POP_ENOUGH = 0.80       # a pick that counts at this fp ends the lane's rea
 MASH_POP_WORKERS = int(os.environ.get("CRATE_MASH_POP_WORKERS", 2))
 MASH_POP_LEAST = 3           # uploaders of the best group: fewer is not what everybody uploads
 # WHAT IT COSTS THE SCAN (test box, 25 December 2026, voted bench against the live build). It starts with wave 1: started
-# while the main search still ran, scans with picks took 1.5 s longer. Its ffmpeg and fpcalc run at the recall lane's
-# nice: at SCHED_IDLE, as CRATE_PAIR_READ's, a pick took 22 to 26 s and the ranking pass came first. Its THREADS keep
-# their priority: niced too, one is parked while it holds the GIL and the hunt took 2.8 s longer in place of 1.6. And an
-# upload is fetched by ffmpeg, not by a thread a segment (_mash_get), which took 0.4 to 1.1 s of the server's own CPU.
-MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 15))
+# while the main search still ran, scans with picks took 1.5 s longer. What it runs is niced BEHIND the recall lane (15):
+# at the same nice that lane's rows came later and the ranking pass waited for them, 0.8 s a scan. Not SCHED_IDLE, as
+# CRATE_PAIR_READ's: a pick took 22 to 26 s there. Its THREADS keep their priority: niced too, one is parked while it
+# holds the GIL and the hunt took 2.8 s longer in place of 1.6. An upload is fetched by ffmpeg, not by a thread a segment
+# (_mash_get), which took 0.4 to 1.1 s of the server's own CPU.
+MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 19))
 MASH_POP_WAIT = 2.0          # the ranking pass, at most, and only when the hunt has nothing that might be the answer
 MASH_POP_WAIT_PROVEN = 4.0
 _MASH_SLOWER, _MASH_FASTER = re.compile(r"\bslow|\bdaycore", re.I), re.compile(r"\bsped|\bspeed|\bnightcore|\bfast", re.I)
@@ -12015,20 +12016,28 @@ class _MashPopLane(_SlotLane):
                 self._drop(f)
         return best
 
-    def take(self, rows, most=None, pair=lambda _title: False):
-        """The ranking pass: the picks that count beside `rows`, the hunt's own, as [(row, scores, whole read)]. Waits
-        MASH_POP_WAIT at most, and not at all when one of `rows` might be the answer; once a pick has proven the partner,
-        MASH_POP_WAIT_PROVEN, unless one of `rows` settled the clip. `pair`: is this title a mashup's?"""
-        t0, own, settled = time.time(), 0.0, False
+    def against(self, rows, pair=lambda _title: False):
+        """-> (the fp a pick has to beat by FP_LEAD, seconds take() may wait). `rows`: the hunt's own; `pair`: is this title
+        a mashup's? MASH_POP_WAIT, and not at all when one of `rows` might be the answer; once a pick has proven the
+        partner, MASH_POP_WAIT_PROVEN, unless one of `rows` settled the clip."""
+        own, settled = 0.0, False
         for c in rows:
             if c.get("path") and _may_crown(c, c):
-                own, settled = max(own, float(c.get("fp") or 0), 0.01), settled or recall_settles(dict(c, recall_lane=False))
-                if recall_settles(dict(c, recall_lane=False)) and not pair(c.get("title")):
+                own, st = max(own, float(c.get("fp") or 0), 0.01), recall_settles(dict(c, recall_lane=False))
+                settled = settled or st
+                if st and not pair(c.get("title")):
                     own = max(own, float(c.get("fp") or 0) + MASH_POP_SETTLED - FP_LEAD)
-        left = MASH_POP_WAIT_PROVEN if self.proven and not settled else 0.0 if own else MASH_POP_WAIT
+        return own, MASH_POP_WAIT_PROVEN if self.proven and not settled else 0.0 if own else MASH_POP_WAIT
+
+    def take(self, rows, most=None, pair=lambda _title: False):
+        """The ranking pass: the picks that count beside `rows`, as [(row, scores, whole read)]. The wait (against) ends
+        with the first of them."""
+        t0 = time.time()
+        own, left = self.against(rows, pair)
         left = left if most is None else min(left, most)
-        if left > 0 and self.futs:
-            concurrent.futures.wait(self.futs, timeout=left)
+        while self.futs and time.time() - t0 < left and not any(x[3] >= own + FP_LEAD for x in list(self.got)) \
+                and not all(f.done() for f in self.futs):
+            time.sleep(0.05)
         self.waited = round(time.time() - t0, 2)
         self.close()
         out = []
