@@ -777,6 +777,45 @@ def _corr_yt_head_s(c):
     return need if 20 < need <= CORR_YT_HEAD_MAX else None
 
 
+# CRATE_CORR_TAG (corrtag-1224, Thursday 24 December 2026), default OFF. A correction with a position
+# (corrections.py --at) was only read there when the correction's own row was the one downloaded. When the
+# hunt's searches found the same upload first, that row was scored on its first 20 s and _comment_extra
+# tagged it afterwards, too late for the section read (ZT542Bu92: the upload read core 1.000 fp 0.859 at
+# 37.5 s before the hunt, then twice at core 0.247 on its head, refused, no_match on screen). With the
+# switch on, the hunt remembers its corrections' positions from its first line and the row is tagged when
+# its download starts, whichever wave brought it. Nothing changes on a clip with no positioned correction.
+CORR_TAG = _speed_flag("CRATE_CORR_TAG", False)
+_CORR_POS = {}                    # clip path -> {upload url: seconds}; the newest 64 hunts
+_CORR_POS_LOCK = threading.Lock()
+
+
+def _corr_pos_set(clip_audio, rows):
+    """Remember where this hunt's corrections are to be read. -> the map (empty when there are none)."""
+    pos = {c["url"]: float(c["corr_at"]) for c in (rows or [])
+           if c.get("correction") and c.get("corr_at") is not None and c.get("url")}
+    if not CORR_TAG or not pos or not clip_audio:
+        return {}
+    with _CORR_POS_LOCK:
+        _CORR_POS.pop(clip_audio, None)
+        _CORR_POS[clip_audio] = pos
+        while len(_CORR_POS) > 64:
+            _CORR_POS.pop(next(iter(_CORR_POS)))
+    return pos
+
+
+def _corr_pos_tag(clip_audio, c):
+    """A search row that IS one of this hunt's positioned corrections gets the tag before its download."""
+    pos = _CORR_POS.get(clip_audio) if CORR_TAG else None
+    at = (pos or {}).get(c.get("url"))
+    if at is None or (c.get("correction") and c.get("corr_at") is not None):
+        return False
+    c["correction"], c["corr_at"] = True, at
+    hs = _corr_yt_head_s(c)
+    if hs and not c.get("dl_seconds"):
+        c["dl_seconds"] = hs
+    return True
+
+
 # YOUTUBE COOKIE FILE (server, 2026-09-30; ~/addify-harness/server/YOUTUBE.md). OFF unless
 # CRATE_YT_COOKIES_FILE names a file (the server's engine.env: /etc/addify/yt-cookies.txt).
 # YouTube walls the droplet's IP the way it walls the Mac: every player client answers "Sign in
@@ -16953,6 +16992,10 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
     exact-edit decider - where the old averaged-spectrum + raw chromaprint both sat
     at the ~0.5 noise floor and let play counts silently pick the answer."""
     todo = [c for c in cands if not c.get("_done")][:max_dl]
+    if CORR_TAG and _CORR_POS.get(clip_audio):
+        _nt = [c.get("url") for c in todo if _corr_pos_tag(clip_audio, c)]     # CRATE_CORR_TAG
+        if _nt:
+            tlog("corr_tag", 0.0, urls=_nt[:3])
     # HUNT BUDGET: None unless armed (phase-2 hunt, CRATE_HUNT_BUDGET); rule 1 is this line
     _bud = _hunt_budget()
     if todo and _bud is not None and not _bud.may_start(
@@ -18122,6 +18165,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # anything wants to read it, and a row that wins on a comment link then shows the
     # upload's real name instead of its URL slug.
     cm_cands = comment_candidates(comment_urls)
+    _corr_pos_set(clip_audio, cm_cands)        # CRATE_CORR_TAG: before any wave downloads
     f_cm = None
     if cm_cands:
         _cm_ex = ThreadPoolExecutor(max_workers=1)
