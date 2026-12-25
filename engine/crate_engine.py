@@ -9545,6 +9545,92 @@ def mashup_rows(rows, pool, skip, clip_secs, song_terms, artist_toks=(), cap=MAS
     return out, "rows:%d;paired:%d" % (len(seen), len(keep))
 
 
+# CRATE_MASH_POP (mashpop-1224, Thursday 24 December 2026), default OFF. THE MASHUP EVERYBODY UPLOADS.
+# mashup_rows takes the three pair rows whose LENGTH is nearest the clip's. That finds a TikTok sound's own
+# upload and misses the mashup itself: on DhV-gZDOMYX it took a 21 s and a 35 s upload of other pairs while
+# "Overboard x Just a dream" was 1, 2 and 3 of "Just A Dream x", 14 uploaders deep.
+# So up to MASH_POP_N rows are taken BESIDE those three, from the same searches (no new request): the pair
+# rows are grouped by the song on the other side of the "x" (_mash_partner, mash_pop_groups), the group with
+# the most different uploaders wins (their plays break a tie), and its most played uploads are taken.
+# See MASH_POP_FP (_MashPopLane) for how they are read and when one counts.
+MASH_POP = _speed_flag("CRATE_MASH_POP", False)
+MASH_POP_N = int(os.environ.get("CRATE_MASH_POP_N", 3))
+MASH_POP_MAX_S = 900.0       # "roses x be kind" is a 623 s loop: long is not a set when the title is one pair
+_MASH_GEN = frozenset(
+    "the and for you your with that this from feat prod don isn ain won can wanna when what not but are was have "
+    "has audio song songs music type beat tiktok tik tok slow fast best part version short loop looped official "
+    "video lyrics extended full free download ultra super perfect perfectly mix remixed mashed mash final original "
+    "intro outro club techno house jersey drill hardstyle hardtekk tekk dnb trap rmx bootleg vip new edits anime "
+    "gym phonk remix edit boosted bass sped reverbed ver amv transition blend rework viral trend mp3 wav hq".split())
+
+
+def _mash_partner(title, song_terms, artist_toks=()):
+    """The words of the OTHER song in a pair title ("Overboard x Just a dream" -> {"overboard"}): brackets, credits,
+    edit words, the song's own words and its artist's left out. Empty when nothing is left to know it by."""
+    t = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", fold_name((title or "").replace("\u00d7", " x ")).lower())
+    t = EDIT_WORDS.sub(" ", _MASH_CREDIT.sub(" ", " %s " % t))
+    drop = set(song_terms or ()) | set(artist_toks or ()) | _MASH_GEN
+    return frozenset(w for w in re.findall(r"[a-z0-9]+", t) if len(w) >= 3 and w not in drop)
+
+
+def mash_pop_groups(rows, song_terms, artist_toks=(), most=3):
+    """The lane's pair rows by partner song -> [(partner words, uploaders, rows, most played first)], best first. A
+    group is every row whose partner words hold the group's, so "overboard" gathers "overboard justin bieber". An
+    uploader counts once; log10 of the plays breaks a tie."""
+    seen, left = set(), []
+    for c in rows or []:
+        u, d, t = _mash_url(c.get("url")), _dur_s(c), fold_name(c.get("title") or "")
+        if (not u or u in seen or d < MASHUP_MIN_SECS or d > MASH_POP_MAX_S or OTHER_RENDITION.search(t)
+                or (d > 300 and _MIXY.search(t)) or mashup_kind(c.get("title"), song_terms, artist_toks) != "pair"):
+            continue
+        seen.add(u)
+        p = _mash_partner(c.get("title"), song_terms, artist_toks)
+        if p:
+            left.append((p, c))
+    out = []
+    while left and len(out) < most:
+        best = None
+        for p in sorted({q for q, _c in left}, key=lambda q: (len(q), sorted(q))):
+            by = {}
+            for q, c in left:
+                if p <= q:
+                    k = (c.get("uploader") or c.get("url") or "").lower()
+                    by[k] = max(by.get(k, 0.0), float(np.log10(10 + (c.get("plays") or 0))))
+            if best is None or (len(by), sum(by.values())) > best[1]:
+                best = (p, (len(by), sum(by.values())))
+        got = sorted((c for q, c in left if best[0] <= q), key=lambda c: -(c.get("plays") or 0))
+        out.append((best[0], best[1][0], got))
+        left = [x for x in left if not best[0] <= x[0]]
+    return out
+def mash_heard(partner, text):
+    """Does the clip's transcript hold the partner song's name? A word of five letters or more, or, as whisper cuts sung
+    words up ("I'm over boy" for "overboard"), the first six letters of one of eight or more, over two words at most."""
+    toks = re.findall(r"[a-z0-9]+", re.sub(r"['\u2018\u2019`]", "", fold_name(text or "").lower()))
+    runs = set(toks) | {a + b for a, b in zip(toks, toks[1:])}
+    return any((len(w) >= 5 and w in toks) or (len(w) >= 8 and any(r.startswith(w[:6]) for r in runs)) for w in partner or ())
+
+
+def mash_pop_picks(groups, taken=(), cap=None):
+    """CRATE_MASH_POP's rows, in the order they are read -> [(row, group number, the group's next rows)]: the best
+    group's most played uploads, then the next group's. Its own second and third come before another group's first: the
+    most played upload is often another cut or speed of the right pair. Uploads of one length (within 0.6 s) are one file
+    put up again, so a group gives one of them. `taken`: urls CRATE_PAIR_PICKS reads whole itself. One of the mashup
+    lane's three may be taken again: there it is read on its first 20 s only ("if you care x omni man")."""
+    cap = MASH_POP_N if cap is None else cap
+    per = []
+    for _p, _n, rows in groups:
+        own = []
+        for c in rows:
+            if _mash_url(c.get("url")) not in taken and all(abs(_dur_s(c) - _dur_s(x)) > 0.6 for x in own):
+                own.append(c)
+        per.append(own)
+    out = [(g, k) for g in range(len(per)) for k in range(len(per[g]))][:max(0, int(cap))]
+    used = {}
+    for g, k in out:
+        used[g] = max(used.get(g, 0), k + 1)
+    return [(per[g][k], g, per[g][used[g]:]) for g, k in out]
+
+
 class _MashupSearch(object):
     """The mashup lane's searches (see MASHUP_LANE), started now on their own executor (shut
     down at once with wait=False, the _LaneSearch rule) and read when wave 1 starts. Never fatal:
@@ -9558,6 +9644,14 @@ class _MashupSearch(object):
             ex = ThreadPoolExecutor(max_workers=min(8, len(self.queries)), thread_name_prefix="mashup")
             self.futs = [ex.submit(_sc_api_search, q) for q in self.queries]
             ex.shutdown(wait=False)
+
+    def found(self):
+        """Every row of the searches that are back (CRATE_MASH_POP)."""
+        out = []
+        for f in self.futs:
+            if f.done() and not f.cancelled() and f.exception() is None:
+                out.extend(f.result())
+        return out
 
     def rows(self, pool, skip, clip_secs, song_terms, artist_toks=()):
         t0 = time.time()
@@ -11333,7 +11427,8 @@ class _RecallLane(object):
         # see its readings. The run is the find_edit thread's own (captured here, on that thread).
         self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd", "so", "pk"))
                      else None)
-        self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000, "so": 780000, "pk": 800000}.get(prefix, 740000)
+        self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000, "so": 780000, "pk": 800000,
+                     "mp": 820000}.get(prefix, 740000)
         self.settle = _SETTLE.current() if SETTLE_SHADOW else None   # CRATE_SETTLE_SHADOW (read only)
 
     @property
@@ -11417,7 +11512,7 @@ class _RecallLane(object):
         # CRATE_SONG_SLOTS, CRATE_PAIR_PICKS: a download of theirs never uses up one of the scan's own
         # (BUDGET_CAPS, no ceiling on these kinds: the lanes have three rows each at most), nor a warm
         # yt-dlp worker
-        _LANE_TL.dl_kind = {"so": "slot_download", "pk": "pick_download"}.get(self.prefix)
+        _LANE_TL.dl_kind = {"so": "slot_download", "pk": "pick_download", "mp": "pick_download"}.get(self.prefix)
         if self.prefix not in ("hd", "so"):     # CRATE_HEARD_LINE's late rows and CRATE_SONG_SLOTS keep full priority
             self._yield_cpu(inf, idle=self.prefix == "pk")
         _row = None
@@ -11448,7 +11543,7 @@ class _RecallLane(object):
         mx = str(snap.get("recall_why") or "").startswith(("mashup", "target", "heard"))
         # CRATE_PAIR_READ: a pick's whole upload is its one download, and its head is cut from it
         whole = self.seek.pair_whole(snap, self.tmp, self.idx0 + i, self) \
-            if self.prefix == "pk" and PAIR_READ and self.seek is not None else None
+            if self.prefix in ("pk", "mp") and PAIR_READ and self.seek is not None else None
         got = None
         if whole:
             try:                                # every reading of it is 22 kHz mono (_load), like the whole file
@@ -11642,6 +11737,304 @@ class _SlotLane(_RecallLane):
                 self.jobs.append((c, self.ex.submit(self.one, snap, len(self.jobs))))
             if self.settle is not None:
                 self.settle.lane_queued(len(rows))      # CRATE_SETTLE_SHADOW
+
+
+# HOW CRATE_MASH_POP'S ROWS ARE READ, AND WHEN ONE COUNTS. A popular mashup is a full-length upload, so the clip is
+# seldom in its first 20 s: every pick is fetched whole and read as CRATE_PAIR_READ reads one (the switch it needs).
+# Two mashups of one song share half their sound. Over 40 reels with a known answer the wrong partner's upload read
+# fp 0.66 to 0.76 at core up to 1.000, inside the right ones' 0.66 to 0.99, and on a reel that plays the plain song
+# any mashup of it lines up where only that song plays ("ELECTROSOULS x Connor Murphy" 0.952). So a pick counts when
+#   - it reads fp >= MASH_POP_FP and core >= CORE_EDIT at the clip's own speed, or fp >= MASH_POP_HEARD_FP when the
+#     partner's name is in the clip's transcript (mash_heard; DhV-gZDOMYX: 0.698, "I'm over boy"), and
+#   - it beats the PLAIN song, read whole at the clip's speed, by MASH_POP_OVER (LV Sandals: plain 0.860, x Gucci
+#     Flip Flops 0.760, x Softcore 0.935), and
+#   - it beats every row of the hunt's own that might be the answer by FP_LEAD, and by MASH_POP_SETTLED one that settled
+#     the clip (recall_settles) and is no mashup: "Break the rules (TikTok gym audio)" at fp 0.747 stays over "Break The
+#     Rules Hardstyle x Monsterkill" at 0.842, "Here Comes The Boom Bass Boosted" at 0.634 gives way to "Here comes the
+#     boom x Flood" at 0.931.
+# One that does not count never enters the pool. One that is the clip at ANOTHER speed (core >= CORE_SAME, fp >= 0.70)
+# proves the partner, so MASH_POP_MORE more of its group are read: "Imitadora x A New Kind of Love" is up at 0.81x,
+# 0.85x and 0.94x of the clip before the upload that is the clip's (fp 0.955).
+MASH_POP_FP = 0.73
+MASH_POP_HEARD_FP = 0.68
+MASH_POP_OVER = 0.03
+MASH_POP_SETTLED = 0.12
+MASH_POP_MORE = 3
+MASH_POP_SPARE = 3           # locked uploads (no audio in a second) replaced by their group's next
+MASH_POP_SPEED = 0.03        # |log2|: the clip's own speed
+MASH_POP_ENOUGH = 0.80       # a pick that counts at this fp ends the lane's reading
+MASH_POP_WORKERS = 2
+# Its ffmpeg and fpcalc at `nice`, not SCHED_IDLE as CRATE_PAIR_READ's: beside wave 1 an idle-class pick took 22 to 26 s
+# (test box, 25 December 2026) and the ranking pass came first.
+MASH_POP_NICE = int(os.environ.get("CRATE_MASH_POP_NICE", 10))
+MASH_POP_WAIT = 2.0          # the ranking pass, at most, and only when the hunt has nothing that might be the answer
+MASH_POP_PLAINS = 2
+MASH_POP_HEAR = 25.0         # a weaker match waits this long for the transcript, on its own thread
+
+
+def mash_plain_rows(rows, song_terms, artist_toks=(), base_title="", most=6):
+    """The song's own uploads among `rows`, for _MashPopLane._plain_fp: every song word, nothing else but the artist and
+    a featured or producer credit, no join, no other rendition, and no speed or bass word Shazam's own title lacks ("If
+    You Care (Slowed)" is the song of a clip named that). That title's own speed words first, then the artist named, then
+    plays. More rows than are read: most labels' uploads are locked."""
+    def marks(t):
+        return {re.sub(r"\W", "", m.group(0).lower()) for m in _CROWN_SPEED_WORD.finditer(t)} \
+            | set(re.findall(r"\b(?:bass|reverb)", t.lower()))
+    mine, seen, out = marks(fold_name(base_title or "")), set(), []
+    drop = set(song_terms or ()) | set(artist_toks or ()) | _MASH_GEN | {"super", "ultra"}
+    drop -= {"remix", "edit", "edits", "mix", "bootleg", "flip", "house", "techno", "jersey", "drill", "phonk", "dnb", "rmx",
+             "rework", "vip", "hardstyle", "hardtekk", "tekk", "trap", "remixed", "blend"}
+    for c in rows or []:
+        u, t = _mash_url(c.get("url")), fold_name(c.get("title") or "").lower()
+        core = re.sub(r"[\(\[]\s*(?:ft|feat|featuring|with|prod|produced)\b.*?[\)\]]", " ", " %s " % t)
+        if (not u or u in seen or "soundcloud.com" not in u or not 45 <= _dur_s(c) <= 420 or OTHER_RENDITION.search(t)
+                or not marks(t) <= mine or _MASH_JOIN.search(core)):
+            continue
+        seen.add(u)
+        w = set(re.findall(r"[a-z0-9]+", _MASH_CREDIT.sub(" ", core))) | nn_words(c.get("title"), song_terms)
+        left = [x for x in w if len(x) >= 3 and x not in drop and not _CROWN_SPEED_WORD.search(x)]
+        if song_terms and set(song_terms) <= w and len(left) <= 1 and not (set(left) & _MASH_GEN):
+            by = "%s %s" % (t, fold_name(c.get("uploader") or "").lower())
+            out.append(((marks(t) != mine, not any(a in by for a in artist_toks or ()), -(c.get("plays") or 0)), len(out), c))
+    return [c for _k, _n, c in sorted(out, key=lambda x: x[:2])[:most]]
+
+
+class _MashPopLane(_SlotLane):
+    """CRATE_MASH_POP's own lane ("mp"). It starts when the mashup searches are back, some 7 s before wave 1 does, on a
+    thread of its own (launch); MASH_POP_WORKERS threads take the picks in order. Nothing of it is seen by the hunt before
+    take()."""
+
+    @staticmethod
+    def _yield_cpu(inf, idle=False):
+        _LANE_TL.nice, _LANE_TL.idle = MASH_POP_NICE, False
+
+    def __init__(self, clip_audio, clip_ctx, tmp, hb, speeds=()):
+        super().__init__(clip_audio, clip_ctx, tmp, hb, prefix="mp", workers=MASH_POP_WORKERS)
+        self.seek = _SeekRun({"entries": []})       # its own: the scan's run counts and settles its own rows
+        self.seek.tag, self.seek.cpu = "mp", self._yield_cpu
+        self.seek.pair, self.seek._pair_rank = [set()], lambda _title: 1       # mashup_kind already read the title
+        self.settle = None                          # CRATE_SETTLE_SHADOW counts the hunt as it is without the lane
+        self.speeds = []                            # the clip against the named song: as posted, and what Shazam heard
+        for s in [1.0] + [s for s in speeds if s and 0.5 <= s <= 2.0]:
+            if all(abs(float(np.log2(s / x))) >= 0.006 for x in self.speeds):
+                self.speeds.append(s)
+        self.prints, self.print_lock = {}, threading.Lock()
+        self.pool, self.plain_of = [], lambda rows: []      # rows to look for the plain song in, and how
+        self.plain, self.plain_ts = None, []                # [fp, title, speed] once read, and who reads
+        self.futs = []
+        self.plain_lock = threading.Lock()
+        self.queue, self.rest, self.more, self.spare = [], {}, MASH_POP_MORE, MASH_POP_SPARE
+        self.n, self.got = 0, []        # [(row, scores, whole read or None, fp, core)] that may count
+        self.reads = []                 # the log: one line a pick
+        self.names = {}                 # group number -> its partner words
+
+    def heard(self, g):
+        """Is group `g`'s song in the clip's transcript? Waits for the run the other lanes share, never starts one."""
+        t0 = time.time()
+        while whisper_memo_state(self.clip_audio, 30) == "running" and not self.dead and time.time() - t0 < MASH_POP_HEAR:
+            time.sleep(0.1)
+        return bool(whisper_memo_state(self.clip_audio, 30) == "done"
+                    and mash_heard(self.names.get(g), _tgt_transcript(self.clip_audio)))
+
+    def launch(self, search, song_terms, artist_toks, base_title):
+        """Pick and begin as soon as `search` (a _MashupSearch) is back, off the hunt's own thread."""
+        self.t_launch = time.time()
+        self.plain_of = lambda rows: mash_plain_rows(rows, song_terms, artist_toks, base_title)
+
+        def run():
+            try:
+                _cf_wait(search.futs, timeout=MASHUP_WAIT + 4.0)
+                found = search.found()
+                groups = mash_pop_groups(found, song_terms, artist_toks)
+                if whisper_memo_state(self.clip_audio, 30) == "done":       # the song the clip is heard to sing first
+                    text = _tgt_transcript(self.clip_audio)
+                    groups.sort(key=lambda x: not mash_heard(x[0], text))
+                picks = mash_pop_picks(groups)
+                self.pool = found
+                self.begin(picks, [p for p, _n, _r in groups])
+                tlog("mash_pop", time.time() - self.t_launch, groups=[[" ".join(sorted(p))[:40], n, len(r)]
+                                                                      for p, n, r in groups],
+                     rows=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], _dur_s(c), c.get("plays"), g]
+                           for c, g, _r in picks], speeds=[round(x, 4) for x in self.speeds])
+            except Exception as e:
+                tlog("mash_pop", 0.0, error=type(e).__name__)
+        threading.Thread(target=run, name="mashpop-launch", daemon=True).start()
+
+    def begin(self, picks, names=()):
+        """`picks`: [(row, group number, the group's other rows)]; `names`: the groups' partner words"""
+        self.names = dict(enumerate(names))
+        with self.lock:
+            if self.closed or not picks:
+                return
+            self.queue = [(c, g) for c, g, _r in picks]
+            self.rest = {g: list(r) for _c, g, r in picks}
+            self.t0 = time.time()
+            self.ex = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="mashpop")
+            self.futs = [self.ex.submit(self._work) for _ in range(self.workers)]
+
+    def _work(self):
+        while True:
+            with self.lock:
+                if self.closed or not self.queue or (self.hb is not None and self.hb.dead):
+                    return
+                c, g = self.queue.pop(0)
+                i, self.n = self.n, self.n + 1
+            try:
+                self._pick(c, g, i)
+            except Exception as e:
+                self.reads.append([(c.get("title") or "")[:50], (c.get("url") or "")[:120], type(e).__name__])
+
+    def _pick(self, c, g, i):
+        t0 = time.time()
+        snap = {k: c.get(k) for k in ("url", "title", "source", "duration")}
+        snap["recall_why"] = "mashpop"
+        r = self.one(snap, i)
+        inf = self.info.get(c.get("url")) or {}
+        if not r:
+            with self.lock:                 # a locked upload: the group's next has its place
+                if self.spare > 0 and self.rest.get(g):
+                    self.spare -= 1
+                    self.queue.insert(0, (self.rest[g].pop(0), g))
+            self.reads.append([(c.get("title") or "")[:50], (c.get("url") or "")[:120], "no audio",
+                               round(time.time() - t0, 2)])
+            return
+        pf, w = r.pop("_pair_fut", None), None
+        if pf is not None:
+            try:
+                w = pf[0].result(timeout=20)
+            except Exception:
+                w = None
+            w = w if w and w.get("adopt") else None
+        v = w["v"] if w else {"fp": r.get("fp"), "core": r.get("core"), "speed": r.get("vspeed")}
+        fp, core, sp = float(v.get("fp") or 0), float(v.get("core") or 0), float(v.get("speed") or 1.0)
+        off = abs(float(np.log2(max(0.25, min(4.0, sp)))))
+        why = "no"
+        if core >= CORE_SAME and fp >= 0.70 and off > MASH_POP_SPEED:
+            why = "speed"
+            with self.lock:                 # the partner is right, this upload's speed is not
+                k, self.more = self.more, 0
+                self.queue = [(x, g) for x in self.rest.get(g, [])[:k]] + self.queue
+                self.rest[g] = self.rest.get(g, [])[k:]
+        elif core >= CORE_EDIT and fp >= MASH_POP_HEARD_FP and off <= MASH_POP_SPEED:
+            if fp >= MASH_POP_FP or whisper_memo_state(self.clip_audio, 30):
+                self._plain_start()
+            if fp < MASH_POP_FP and not self.heard(g):
+                why = "weak"
+            else:
+                p = self._plain_fp()
+                why = "late" if self.dead else "yes" if fp >= p + MASH_POP_OVER else "plain"      # dead: p was cut short
+        self.reads.append([(c.get("title") or "")[:50], (c.get("url") or "")[:120], why, round(time.time() - t0, 2),
+                           round(fp, 4), round(core, 4), round(sp, 4), "whole" if w else "head", inf.get("whole")])
+        with self.lock:
+            if why == "yes" and not self.closed:
+                self.got.append((c, r, w, fp, core))
+                if fp >= MASH_POP_ENOUGH:
+                    self.queue = []
+                return
+        self._drop(r.get("path"))           # RETENTION: nothing will read it
+        if w:
+            self._drop(w.get("path"))
+
+    def _plain_start(self):
+        """The first pick that may count starts the plain song's reads, MASH_POP_PLAINS at once: they run while the
+        transcript is waited for."""
+        with self.plain_lock:
+            if self.plain is None:
+                self.plain, self.plain_todo = [0.0, "", None], list(enumerate(self.plain_of(list(self.pool))))
+                self.plain_n, ts = 0, [threading.Thread(target=self._plain_work, name="mashpop-plain", daemon=True)
+                                       for _ in range(MASH_POP_PLAINS)]
+                for t in ts:
+                    t.start()
+                self.plain_ts = ts
+
+    def _plain_work(self):
+        while True:
+            with self.plain_lock:
+                if not self.plain_todo or self.plain_n >= MASH_POP_PLAINS or self.dead:
+                    return
+                k, c = self.plain_todo.pop(0)
+                self.plain_n += 1
+            try:
+                got = self._plain_read(c, 9000 + 10 * k)
+            except Exception:
+                got = None
+            with self.plain_lock:
+                if got:
+                    self.plain = max(self.plain, got, key=lambda x: x[0])
+                else:                       # locked, or no audio: another upload has its place
+                    self.plain_n -= 1
+
+    def _plain_fp(self):
+        """The best fp the plain song reads at the clip's speed; 0.0 when no upload of it lines up."""
+        self._plain_start()
+        for t in self.plain_ts:
+            t.join(30)
+        return self.plain[0]
+
+    def _clip_at(self, s):
+        """The clip's chromaprint played back to the song's own speed, from the clip speed `s`. Built once a scan. The
+        clip is what changes speed, not the upload: a few seconds of audio against four minutes for every speed."""
+        with self.print_lock:
+            if s not in self.prints:
+                w = os.path.join(self.tmp, "mpclip_%d.wav" % int(s * 10000))
+                try:
+                    x = _verify._resample_by(_verify._decode(self.clip_audio, PAIR_CLIP_S), 1.0 / s)
+                    _verify._write_wav(x, w)
+                    self.prints[s] = _verify._fp_raw(w, length=int(len(x) / float(_verify.SR)) + 2)
+                finally:
+                    self._drop(w)
+            return self.prints[s]
+
+    def _plain_read(self, c, i):
+        best, raw, w = [0.0, (c.get("title") or "")[:50], None], None, os.path.join(self.tmp, "mpp%d.wav" % i)
+        self._yield_cpu({})
+        try:
+            raw, _s, info = self.seek._pair_fetch(c["url"], _dur_s(c), self.tmp, self.idx0 + i, self)
+            if not raw:
+                return None
+            n = float(info.get("len") or _dur_s(c) or PAIR_SPAN)
+            fp = _verify._fp_raw(raw, length=int(n) + 2)            # the stream as it came: nothing is decoded
+            for s in self.speeds:
+                al = None if self.dead else _fp_segs(self._clip_at(s), fp)
+                if al is None or al["mean"] < MASH_POP_HEARD_FP - MASH_POP_OVER:
+                    continue
+                cut(raw, w, max(0.0, min(al["segs"][0][1] * _FP_DT, n - 20.0)), 1.0, span=20)
+                f = float(_verify.verify(self.clip_audio, w, 20, clip_ctx=self.clip_ctx).get("fp") or 0)
+                best = max(best, [round(f, 4), best[1], round(s, 4)], key=lambda z: z[0])
+        finally:
+            for f in (raw, w):
+                self._drop(f)
+        return best
+
+    def take(self, rows, most=None, pair=lambda _title: False):
+        """The ranking pass: the picks that count beside `rows`, the hunt's own, as [(row, scores, whole read)]. Waits
+        MASH_POP_WAIT at most, and not at all when one of `rows` might be the answer. `pair`: is this title a mashup's?"""
+        t0, own = time.time(), 0.0
+        for c in rows:
+            if c.get("path") and _may_crown(c, c):
+                own = max(own, float(c.get("fp") or 0), 0.01)
+                if recall_settles(dict(c, recall_lane=False)) and not pair(c.get("title")):
+                    own = max(own, float(c.get("fp") or 0) + MASH_POP_SETTLED - FP_LEAD)
+        left = 0.0 if own else (MASH_POP_WAIT if most is None else min(MASH_POP_WAIT, most))
+        if left > 0 and self.futs:
+            concurrent.futures.wait(self.futs, timeout=left)
+        self.waited = round(time.time() - t0, 2)
+        self.close()
+        out = []
+        for c, r, w, fp, _core in sorted(self.got, key=lambda x: -x[3]):
+            if fp >= own + FP_LEAD:
+                out.append((c, r, w))
+            else:
+                self._drop(r.get("path"))
+                if w:
+                    self._drop(w.get("path"))
+        return out, own
+
+    def close(self, wait=False):
+        self.seek.close()
+        super().close(wait=wait)
+        for t in self.plain_ts if wait else ():         # RETENTION: nothing writes once the folder may go
+            t.join(20)
 
 
 def _num(s):
@@ -14409,6 +14802,7 @@ class _SeekRun(object):
         self._px = None             # the reads' own executor
         self._pq = []               # queued reads, taken best title first
         self._pfx = None            # the whole-upload fetches' executor
+        self.tag, self.cpu = "", _RecallLane._yield_cpu     # CRATE_MASH_POP's own run: its file names, its CPU class
         self.pair_go = None         # CRATE_PAIR_PICKS: starts the picks' downloads (pair_start)
         self._pfq = []              # fetches to start: (-rank, place, future, arguments)
         self.left = set()           # CRATE_READ_DIR_HOLD: folders whose rows are gone, no pair read starts there
@@ -14520,7 +14914,7 @@ class _SeekRun(object):
     def _pair_fetch(self, u, dur, tmp, idx, bud):
         dst, got, info = os.path.join(tmp, "pr%d.wav" % idx), None, {}
         t0 = time.time()
-        _RecallLane._yield_cpu({}, idle=True)
+        self.cpu({}, idle=True)
         try:
             if not self.closed and not (bud is not None and bud.dead) and tmp not in self.left:
                 span = min(PAIR_SPAN, dur) if dur else PAIR_SPAN
@@ -14586,7 +14980,7 @@ class _SeekRun(object):
         if not j["fut"].set_running_or_notify_cancel():
             return
         out = None
-        _RecallLane._yield_cpu({}, idle=True)
+        self.cpu({}, idle=True)
         try:
             out = self._pair_read(j)
         except Exception as ex:
@@ -14601,7 +14995,7 @@ class _SeekRun(object):
                 got = {}
                 xs = _verify._decode(clip_audio, PAIR_CLIP_S)
                 for k, x in (("fp", xs), ("rev", np.ascontiguousarray(xs[::-1]))):
-                    w = os.path.join(tmp, "pairclip_%s.wav" % k)
+                    w = os.path.join(tmp, "pairclip_%s%s.wav" % (self.tag, k))
                     try:
                         _verify._write_wav(x, w)
                         got[k] = _verify._fp_raw(w, length=int(len(x) / _verify.SR) + 2)
@@ -15001,7 +15395,7 @@ class _SeekRun(object):
         with self.lock:
             if k in self._ctx:
                 return self._ctx[k]
-            p = os.path.join(tmp, "skclip_%d.wav" % int(k * 10))
+            p = os.path.join(tmp, "skclip_%s%d.wav" % (self.tag, int(k * 10)))
             ctx = None
             try:
                 cut(clip_audio, p, k, 1.0, span=26)
@@ -18735,6 +19129,23 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                   if (shazam_reliable and base_artist) else [])
     if _nn_song and shazam_reliable and base_artist:
         artist_toks += sorted(nn_words(base_artist))
+    # CRATE_MASH_POP: the mashup most people upload, on a lane of its own from here on. The mashup lane's three are picked
+    # beside wave 1 as without it.
+    _mp_lane = None
+    if MASH_POP and _mx_search is not None and clip_ctx is not None and (_hb is None or not _hb.dead):
+        try:                        # NEVER FATAL: no lane = the hunt exactly as without the flag
+            _mp_lane = _MashPopLane(clip_audio, clip_ctx, tmp, _hb,
+                                    [e.get("s") for e in (_seek_run().entries if _seek_run() is not None else [])]
+                                    + [_seek_speed(h) for h in heard or []
+                                       if _title_key(h.get("title")) == _title_key(base_title)])
+            if _closers is not None:
+                _closers.append(_mp_lane)
+            _mp_lane.launch(_mx_search, song_terms, artist_toks, base_title)
+        except Exception as e:
+            tlog("mash_pop", 0.0, setup_error=type(e).__name__)
+            if _mp_lane is not None:
+                _mp_lane.close()
+            _mp_lane = None
     # CRATE_SONG_SLOTS: only with a song and an artist Shazam named (no artist = every row counts)
     _slot_nm = song_slot_name(core_title, artist_toks) if (SONG_SLOTS and artist_toks) else []
 
@@ -19081,6 +19492,18 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     if not _l.closed and recall_settles(c):
                         _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
                         _l.close()
+        # CRATE_MASH_POP: its plain song may be any row of the pool; a strong enough wave-1 match ends it
+        if _mp_lane is not None:
+            _mp_lane.pool = list(cands) + _mx_search.found()
+            if any(recall_settles(c) and float(c.get("fp") or 0) >= MASH_POP_ENOUGH + FP_LEAD / 2 for c in cands):
+                _mp_lane.close()
+
+            def _w1_hit(c, _h=_w1_hit, _l=_mp_lane):
+                if _h is not None:
+                    _h(c)
+                if not _l.closed and recall_settles(c) and float(c.get("fp") or 0) >= MASH_POP_ENOUGH + FP_LEAD / 2:
+                    _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
+                    _l.close()
         # CRATE_TARGET_LANE: its own slots beside wave 1, never stopped by a settling row. Wave 1
         # never waits on it: a launcher thread waits for the lane's searches (the lyric job runs
         # whisper first), picks its rows from a snapshot of the pool and starts the downloads.
@@ -19949,6 +20372,46 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             tlog("song_slots_end", 0.0, error=type(e).__name__)
             _so_lane.close()
 
+    def _mash_pop_join():
+        """CRATE_MASH_POP: last of the lanes, with every row and reading of the hunt's own in."""
+        try:
+            for c in cands:
+                if "_ah" not in c:
+                    c["_ah"] = _artist_hit(c)               # for _may_crown
+            _mp_got, _mp_own = _mp_lane.take(
+                cands, _lane_most(), lambda t: mashup_kind(t, song_terms, artist_toks) == "pair")
+            for c, r, w in _mp_got:
+                c = next((x for x in cands if x is c or _mash_url(x.get("url")) == _mash_url(c.get("url"))), c)
+                head = {"v": {k: r.get(k) for k in ("spectral", "fp", "arr", "core", "bass_delta", "lag", "speed_conf",
+                                                    "slope_delta", "clip_slope", "cand_slope", "clip_tilt", "cand_tilt")},
+                        "path": r.get("path")}
+                head["v"].update(score=r.get("vscore"), speed=r.get("vspeed"), same=r.get("same"))
+                if not (c.get("_done") or c.get("path")):
+                    c.update(r)
+                    c["_done"], c["slot_lane"], c["recall_why"] = True, True, "mashpop"
+                elif w is None or (c.get("_seek") or {}).get("state") == "section":
+                    for x in (r.get("path"), (w or {}).get("path")):
+                        _mp_lane._drop(x)
+                    continue                                # the hunt read this upload itself, as well
+                if w is not None:
+                    c["pair_read"] = "adopted"
+                    c["_seek"] = {"entry": "pair|" + (c.get("url") or ""), "meas": "section", "head_ok": False,
+                                  "mix": False, "head": head, "sec": w, "state": "section", "slide": False}
+                    _seek_apply(c, w["v"], w["path"])
+                    c.update(w["row"])
+                if not any(c is x for x in cands):
+                    c["mashup_new"] = True
+                    _term_hits([c])
+                    c["_ah"] = _artist_hit(c)
+                    cands.append(c)
+                c["mash_pop"] = True
+            tlog("mash_pop_end", 0.0, waited=_mp_lane.waited, own=round(_mp_own, 4), took=[(c.get("url") or "")[:120]
+                 for c, _r, _w in _mp_got], plain=_mp_lane.plain, reads=_mp_lane.reads,
+                 since_start=round(time.time() - (_mp_lane.t0 or time.time()), 2))
+        except Exception as e:
+            tlog("mash_pop_end", 0.0, error=type(e).__name__)
+            _mp_lane.close()
+
     if SEEK_MOFF:
         _skr = _seek_run()
         if _skr is not None and (_skr.slide is not None or _skr.late_n or _skr.late_fast):
@@ -19995,6 +20458,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             except Exception as e:
                 tlog("pair_read", 0.0, error="join " + type(e).__name__)
         seek_settle(cands, "rank")          # CRATE_SEEK_MOFF v2: aligned against aligned
+    if _mp_lane is not None:
+        _mash_pop_join()
     # ---- CRATE_DIR_ALIGN (similar edits only, see DIR_ALIGN): the readings the lane finished go
     # to result["similar_edits"], a separate list nothing below reads; the lane is closed here
     if _dal is not None:

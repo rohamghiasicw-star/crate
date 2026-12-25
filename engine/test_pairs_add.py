@@ -55,7 +55,7 @@ class Hunt(T.Hunt):
         def dl(url, dst, seconds=20, timeout=15, abort=None, **kw):
             p = os.path.basename(dst)[:2]
             got.append((p, url, seconds))
-            self.assertEqual({"pk": "pick_download", "so": "slot_download"}.get(p), getattr(E._LANE_TL, "dl_kind", None), dst)      # counted apart (dl_clip)
+            self.assertEqual({"pk": "pick_download", "mp": "pick_download", "so": "slot_download"}.get(p), getattr(E._LANE_TL, "dl_kind", None), dst)      # counted apart (dl_clip)
             if slow:
                 time.sleep(slow * (zlib.crc32(url.encode()) % 7) / 7.0)
             with open(dst, "w") as f:
@@ -82,11 +82,12 @@ class Hunt(T.Hunt):
             return dst
 
         def cut_head(src, dst, *a, **k):                # a pick's head comes out of its whole upload
-            if os.path.basename(dst)[:2] == "pk":
+            p = os.path.basename(dst)[:2]
+            if p in ("pk", "mp"):                       # (CRATE_MASH_POP's too, test_mash_pop.py)
                 with open(src) as f, open(dst, "w") as g:
                     u = f.read()
                     g.write(u)
-                got.append(("pk", u, 30)), tried.append(("pk", u, True))
+                got.append((p, u, 30)), tried.append((p, u, True))
 
         def pair_read(run, j):                          # one upload in six holds the clip
             u = j["row"]["url"]

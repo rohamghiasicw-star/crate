@@ -6712,7 +6712,11 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
             _vs = abs(math.log(max(0.25, float(top.get("vspeed") or 1.0)), 2))
         except (TypeError, ValueError):
             _vs = 1.0
-        if not (_named_speed_ok(title, named) and _vs <= 0.03):
+        # CRATE_MASH_POP: "as posted" is the named song's speed, and "(Slowed)" on a mashup says what was done to the
+        # other one or to both. DhNpcC5tUL6: "Imitadora X A New Kind of Love (Slowed)" at fp 0.955, core 1.000, 1.01x.
+        _pop = (bool(top.get("mash_pop")) and float(top.get("fp") or 0) >= E.MASH_POP_ENOUGH
+                and float(top.get("core") or 0) >= E.CORE_SAME)
+        if not ((_pop or _named_speed_ok(title, named)) and _vs <= 0.03):
             return "%s, candidate titles itself a speed edit" % _phrase
         try:
             E.tlog("speedclaim_named", 0.0, title=(top.get("title") or "")[:80],
