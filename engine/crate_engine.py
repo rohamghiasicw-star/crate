@@ -11821,6 +11821,7 @@ class _MashPopLane(_SlotLane):
         self.seek = _SeekRun({"entries": []})       # its own: the scan's run counts and settles its own rows
         self.seek.tag, self.seek.cpu, self.seek.get = "mp", self._yield_cpu, _mash_get
         self.seek.pair, self.seek._pair_rank = [set()], lambda _title: 1       # mashup_kind already read the title
+        self.crowded = False                        # another scan runs beside this one (dead)
         self.settle = None                          # CRATE_SETTLE_SHADOW counts the hunt as it is without the lane
         self.speeds = []                            # the clip against the named song: as posted, and what Shazam heard
         for s in [1.0] + [s for s in speeds if s and 0.5 <= s <= 2.0]:
@@ -11836,6 +11837,17 @@ class _MashPopLane(_SlotLane):
         self.n, self.got = 0, []        # [(row, scores, whole read or None, fp, core)] that may count
         self.reads = []                 # the log: one line a pick
         self.names = {}                 # group number -> its partner words
+
+    @property
+    def dead(self):
+        """Closed, the hunt over, or ANOTHER SCAN ON THE BOX: from then on this lane reads nothing more. With two scans at
+        once even spare processor time was not free: "Buy It" took 3 s longer, and Mini Mini (DemZkYYtSeD), whose second
+        wave has to start inside HUNT_BUDGET's 25 s, lost its answer in 4 runs of 8 against the live build's 2."""
+        if self.closed or (self.hb is not None and self.hb.dead):
+            return True
+        if not self.crowded:
+            self.crowded = bool(scans_near(getattr(self.hb, "near", None))) or _hunt_count() > 1
+        return self.crowded
 
     def heard(self, g):
         """Is group `g`'s song in the clip's transcript? Waits for the run the other lanes share, never starts one."""
@@ -11853,6 +11865,9 @@ class _MashPopLane(_SlotLane):
         def run():
             try:
                 _cf_wait(search.futs, timeout=MASHUP_WAIT + 4.0)
+                if self.dead:
+                    tlog("mash_pop", time.time() - self.t_launch, crowded=self.crowded)
+                    return
                 found = search.found()
                 groups = mash_pop_groups(found, song_terms, artist_toks)
                 if whisper_memo_state(self.clip_audio, 30) == "done":       # the song the clip is heard to sing first
@@ -11885,7 +11900,7 @@ class _MashPopLane(_SlotLane):
     def _work(self):
         while True:
             with self.lock:
-                if self.closed or not self.queue or (self.hb is not None and self.hb.dead):
+                if not self.queue or self.dead:
                     return
                 c, g = self.queue.pop(0)
                 i, self.n = self.n, self.n + 1
@@ -20470,7 +20485,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     c["_ah"] = _artist_hit(c)
                     cands.append(c)
                 c["mash_pop"] = True
-            tlog("mash_pop_end", 0.0, waited=_mp_lane.waited, own=round(_mp_own, 4), took=[(c.get("url") or "")[:120]
+            tlog("mash_pop_end", 0.0, waited=_mp_lane.waited, own=round(_mp_own, 4), crowded=_mp_lane.crowded, took=[(c.get("url") or "")[:120]
                  for c, _r, _w in _mp_got], plain=_mp_lane.plain, reads=_mp_lane.reads,
                  since_start=round(time.time() - (_mp_lane.t0 or time.time()), 2))
         except Exception as e:

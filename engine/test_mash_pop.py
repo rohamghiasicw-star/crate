@@ -148,6 +148,24 @@ class Lane(unittest.TestCase):
         got, _own = lane.take([])                           # one counts already: no wait for the rest
         self.assertTrue(len(got) == 1 and lane.waited < 0.5)
 
+    def test_another_scan_on_the_box_stops_it(self):
+        """a pick that counted before the other scan came still counts; nothing more is read"""
+        a, b, others = row("Overboard x Just a dream"), row("Overboard x Just a dream"), []
+        hb = type("B", (), {"dead": False, "near": staticmethod(lambda: len(others))})()
+        lane, asked = E._MashPopLane("clip.wav", {"fp": [1]}, tempfile.mkdtemp(prefix="mp_"), hb), []
+        lane.workers, lane._plain_fp, lane._plain_start = 1, lambda: 0.0, lambda: None
+
+        def one(snap, i):
+            asked.append(snap["url"])
+            return {"path": None, "fp": .75, "core": 1.0, "vspeed": 1.0}
+        lane.one = one
+        real = lane._pick
+        lane._pick = lambda c, g, i: (real(c, g, i), others.append(1))
+        lane.begin([(a, 0, []), (b, 0, [])])
+        E.concurrent.futures.wait(lane.futs, timeout=10)
+        self.assertEqual((asked, len(lane.got), lane.dead), ([a["url"]], 1, True))
+        self.assertEqual([c["url"] for c, _r, _w in lane.take([])[0]], [a["url"]])
+
     def test_nothing_counts_when_the_hunt_ended_before_the_plain_song_was_read(self):
         a, hb = row("Overboard x Just a dream"), type("B", (), {"dead": False})()
         lane = E._MashPopLane("clip.wav", {"fp": [1]}, tempfile.mkdtemp(prefix="mp_"), hb)
