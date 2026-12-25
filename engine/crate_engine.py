@@ -16328,6 +16328,41 @@ def _seek_own_mix(c, name):
     return 0 < _mix_marks(c.get("title")) <= _mix_marks(name)
 
 
+# CRATE_SETTLE_PROVEN (settle-1225, Friday 25 December 2026), default OFF. ONE UPLOAD NOBODY CAN READ THREW OUT THE
+# ONE THAT WAS PROVEN. seek_settle's first rule scores a whole song on first-20-second readings as soon as one upload
+# whose first 20 s matched got no section reading. On the server a YouTube section never loads (the bot wall), so any
+# such YouTube row did it: 19 of 332 live hunts from 17 to 24 December, all 19 because of YouTube. "Txmy - Solace"
+# (DhU6zjIynac) had read fp 0.972 / core 1.000 at the clip's own speed against 0.663 reversed and was shown on 0.652;
+# "Majnun Nabudum" (DhJEySptM92) had read 0.988 and the scan ended with no answer. With the flag on a section reading
+# is used all the same when it proves the clip's own audio by itself: fp >= SETTLE_PROVEN_FP at core >= CORE_SAME, at
+# the clip's own speed (the reversed copy was SEEK_REV_GAP lower, or it would not be stored), and SETTLE_PROVEN_OVER
+# above every unread upload of the song that plays at that speed too. The rule stands for every other row, and a
+# mashup's section is still never used in a blocked song.
+SETTLE_PROVEN = _speed_flag("CRATE_SETTLE_PROVEN", False)
+SETTLE_PROVEN_FP = 0.80
+SETTLE_PROVEN_OVER = 0.05
+SETTLE_PROVEN_SPEED = 0.03          # |log2|: the clip's own speed, as MASH_POP_SPEED
+
+
+def _sect_proven(sk, unread):
+    """Is the section reading of `sk` (a row's _seek) proof enough beside `unread`, the _seek of its song's uploads
+    that matched on their first 20 s and were not read? See CRATE_SETTLE_PROVEN."""
+    v = (sk.get("sec") or {}).get("v") if SETTLE_PROVEN and sk.get("meas") == "section" else None
+    if not isinstance(v, dict):
+        return False
+
+    def own(x):
+        try:
+            return abs(float(np.log2(max(0.25, min(4.0, float(x.get("speed") or 0.25)))))) <= SETTLE_PROVEN_SPEED
+        except (TypeError, ValueError):
+            return False
+    fp = float(v.get("fp") or 0.0)
+    if fp < SETTLE_PROVEN_FP or float(v.get("core") or 0.0) < CORE_SAME or not own(v):
+        return False
+    heads = [((x.get("head") or {}).get("v") or {}) for x in unread]
+    return all(fp >= float(h.get("fp") or 0.0) + SETTLE_PROVEN_OVER for h in heads if own(h))
+
+
 def seek_settle(rows, where=""):
     """v2: decide, per placed song, which rows are scored on their section and which on their
     head. Idempotent: it recomputes from what each row carries (_seek), so running it again on
@@ -16364,7 +16399,7 @@ def seek_settle(rows, where=""):
             sk = c["_seek"]
             if sk.get("mix"):
                 continue
-            use = bool(sk.get("sec")) and not blocked
+            use = bool(sk.get("sec")) and (not blocked or _sect_proven(sk, [x["_seek"] for x in blocked]))
             want[id(c)] = use
             f = (sk["sec"]["fp"] if use else float(sk["head"]["v"].get("fp") or 0.0))
             plain_best = max(plain_best, f)
@@ -16469,7 +16504,8 @@ def _kept_use(c, rows, run):
     def mixed(x):
         return bool(x.get("mix")) and not (SEEK_OWN_MIX and x.get("own_mix"))
     grp = [r["_seek"] for r in rows if (r.get("_seek") or {}).get("entry") == sk["entry"]]
-    if any(x["meas"] == "unmeasured" and x.get("head_ok") for x in grp):
+    unread = [x for x in grp if x["meas"] == "unmeasured" and x.get("head_ok")]
+    if unread and (mixed(sk) or not _sect_proven(sk, unread)):
         return False
     fp = float(sk["sec"]["fp"])
     if mixed(sk):
