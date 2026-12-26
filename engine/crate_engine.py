@@ -17558,6 +17558,14 @@ def _w1_yt_append(uncapped, head, ck):
     return out[:room]
 
 
+# CRATE_W1_YT_BESIDE (cpu8-1226), default OFF. The sixth YouTube row, the one W1_YT_MAX keeps out of wave 1, was
+# downloaded alone after wave 1 ended, and a cookie download takes 4 to 8 s whatever the server (YouTube's own wait),
+# so most scans paid it a second time (live, 26 Dec: dl_main 3.8 s median, 7.9 s p90, one row). On: it rides beside
+# wave 1 as an extra row, the way the style rows do. Same rows, same cookie slots, none of wave 1's places. It needs
+# CRATE_YT_CK_CONC at 6, or it only queues behind the other five.
+W1_YT_BESIDE = _speed_flag("CRATE_W1_YT_BESIDE", False)
+
+
 def _sc_quota(cands, max_dl, min_sc=6):
     """Hold download slots for SoundCloud.
 
@@ -20004,6 +20012,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
 
     _wave1_done = []
     _style_x = []
+    _w1_yt_b = []                   # CRATE_W1_YT_BESIDE: the YouTube row the cap kept out, read beside wave 1
     _rc_lane = None                 # FIX 3: the recall lane, when it starts (with wave 1)
     _tg_lane = None                 # CRATE_TARGET_LANE's own downloads (with wave 1)
     _tg_launch = None               # ...and the thread that picks and starts them
@@ -20222,9 +20231,23 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 if _hd_lane is not None:
                     _hd_lane.close()
                 _hd_lane = None
+        if W1_YT_BESIDE and W1_SRC_QUOTA and not _light:
+            try:                    # NEVER FATAL: no extra row = it downloads in dl_main, as today
+                _w1_pool = sorted([c for c in cands if not c.get("fast_carry")], key=_dl_priority)
+                _w1_ck = _ytckf_scan()
+                _w1_room = (int(_w1_ck.cap) - len(_w1_ck.picked)
+                            - sum(1 for c in wave1 + _style_x if _is_yt_row(c))) if _w1_ck is not None else 0
+                if _w1_room > 0:
+                    _w1_yt_b = _w1_yt_append(_sc_quota(_w1_pool, max_dl), wave1 + _style_x, _w1_ck)[:_w1_room]
+                if _w1_yt_b:
+                    tlog("w1_src_quota", 0.0, where="wave1_beside", n=len(_w1_yt_b),
+                         added=[(c.get("title") or "")[:50] for c in _w1_yt_b])
+            except Exception as e:
+                tlog("w1_src_quota", 0.0, where="wave1_beside", error=type(e).__name__)
+                _w1_yt_b = []
         _tw1 = time.time()
-        n = _download_and_score(wave1 + _style_x, clip_audio, tmp, 0,
-                                max_dl + len(_style_x) + len(_hd_x), clip_ctx=clip_ctx,
+        n = _download_and_score(wave1 + _style_x + _w1_yt_b, clip_audio, tmp, 0,
+                                max_dl + len(_style_x) + len(_hd_x) + len(_w1_yt_b), clip_ctx=clip_ctx,
                                 on_scored=_w1_hit, wave="dl_wave1")
         tlog("dl_wave1", time.time() - _tw1, n=n)
         if _pk_lane is not None and _seek_run().pair_go is not None:     # no head came in: nothing to wait for
@@ -20532,7 +20555,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _xl_extra = [c for c in _xl_rows if not c.get("_done") and id(c) not in _seen_head
                  and id(c) not in _hm_ids][:EXTRA_LANE_DL]
     for c in (_cre_extra + _cm_extra + [c for c in cands if c.get("fast_carry")]
-              + _rx_extra + _hm_extra + _style_x + _xl_extra + _w1_yt_x):
+              + _rx_extra + _hm_extra + _style_x + _w1_yt_b + _xl_extra + _w1_yt_x):
         if id(c) not in _seen_head:
             _seen_head.add(id(c)); _appended.append(c)
     if _w1_yt_x:
