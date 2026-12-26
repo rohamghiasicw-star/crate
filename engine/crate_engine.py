@@ -11949,10 +11949,10 @@ class _RecallLane(object):
         # CRATE_SECT_RECALL (sect-1218): the recall and target lanes' rows get the section read a
         # wave row gets. Not the tempo lane ("tp"): it starts after seek_settle, which would never
         # see its readings. The run is the find_edit thread's own (captured here, on that thread).
-        self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd", "so", "pk"))
+        self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd", "so", "pk", "dp"))
                      else None)
         self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000, "so": 780000, "pk": 800000,
-                     "mp": 820000}.get(prefix, 740000)
+                     "mp": 820000, "dp": 860000}.get(prefix, 740000)
         self.settle = _SETTLE.current() if SETTLE_SHADOW else None   # CRATE_SETTLE_SHADOW (read only)
 
     @property
@@ -12036,9 +12036,10 @@ class _RecallLane(object):
         # CRATE_SONG_SLOTS, CRATE_PAIR_PICKS: a download of theirs never uses up one of the scan's own
         # (BUDGET_CAPS, no ceiling on these kinds: the lanes have three rows each at most), nor a warm
         # yt-dlp worker
-        _LANE_TL.dl_kind = {"so": "slot_download", "pk": "pick_download", "mp": "pick_download"}.get(self.prefix)
+        _LANE_TL.dl_kind = {"so": "slot_download", "dp": "slot_download", "pk": "pick_download",
+                             "mp": "pick_download"}.get(self.prefix)
         if self.prefix not in ("hd", "so"):     # CRATE_HEARD_LINE's late rows and CRATE_SONG_SLOTS keep full priority
-            self._yield_cpu(inf, idle=self.prefix == "pk")
+            self._yield_cpu(inf, idle=self.prefix in ("pk", "dp"))
         _row = None
         try:
             _row = self._one(snap, i, inf, t0)
@@ -12094,7 +12095,7 @@ class _RecallLane(object):
         _sk, _hv, _hp = None, v, got
         if self.seek is not None and not self.dead:
             try:
-                if self.prefix in ("so", "pk"):     # CRATE_SONG_SLOTS, CRATE_PAIR_PICKS: their reads are their own
+                if self.prefix in ("so", "pk", "dp"):     # CRATE_SONG_SLOTS, CRATE_PAIR_PICKS: their reads are their own
                     _sk = self.seek.slot_read(dict(snap), v, got, self.clip_audio, self.clip_ctx,
                                               self.tmp, self.idx0 + i, self)
                 elif self.seek.entry_for(snap.get("title")) is not None:
@@ -12141,7 +12142,7 @@ class _RecallLane(object):
                 row["_seek"]["own"] = True
             if _sk.get("own_mix"):
                 row["_seek"]["own_mix"] = True
-        if PAIR_READ and (whole or self.prefix not in ("so", "pk")) and self.seek is not None \
+        if PAIR_READ and (whole or self.prefix not in ("so", "pk", "dp")) and self.seek is not None \
                 and self.seek.pair and not (_sk or {}).get("adopt"):
             # CRATE_PAIR_READ: a two-song clip's lane row gets the whole-upload read as well
             _pfu = self.seek.pair_offer(dict(snap), _hv, _hp, self.clip_audio, self.clip_ctx,
@@ -17349,8 +17350,10 @@ def song_slot_rows(cands, wave, skip=(), own=False):
 # already running. On the 8 vCPU server wave 1's SoundCloud rows are read about 2 s after it starts and the
 # scan then sits 8 to 20 s behind YouTube downloads (a fixed wait on YouTube's side, no CPU). With the flag on,
 # the next N SoundCloud rows in download order are read in that time, on the slot lane (_SlotLane): they start
-# with wave 1, use none of its places or counts, stop when a row settles the clip, and the ranking pass takes
-# what has finished and never waits for them.
+# once the recall lane's own rows are in, behind every other download (_RecallLane's idle priority), use none of
+# the hunt's places or counts, stop when a row settles the clip, and the ranking pass takes what has finished and
+# never waits for them. (First build, same day: they rode the slot lane at full priority from wave 1's start, and on
+# the 4 vCPU test box the recall lane's rows ran 27 s and were dropped, one crown with them: Dgq1Bg4yh8A.)
 def _deep_env():
     try:
         return max(0, min(80, int(os.environ.get("CRATE_DEEP_SC") or 0)))
@@ -17367,6 +17370,21 @@ try:                                    # seconds the ranking pass waits for dee
     DEEP_SC_WAIT = max(0.0, float(os.environ.get("CRATE_DEEP_SC_WAIT") or 0))
 except ValueError:
     DEEP_SC_WAIT = 0.0
+
+
+DEEP_SC_HOLD = 15.0                     # most a deep row waits for the recall lane's
+
+
+def deep_go(lane, rows, before):
+    """CRATE_DEEP_SC's launcher, on a thread of its own: the rows start when `before`'s jobs are done."""
+    t0 = time.time()
+    while time.time() - t0 < DEEP_SC_HOLD and not lane.dead:
+        futs = [f for _c, f in list(before.jobs)] if before is not None else []
+        if time.time() - t0 >= 1.0 and all(f.done() for f in futs):
+            break
+        time.sleep(0.1)
+    lane.held = round(time.time() - t0, 2)
+    lane.start(rows, why="deep")
 
 
 def deep_rows(cands, wave, skip=(), n=0):
@@ -20029,6 +20047,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _hd_x, _hd_late, _hd_len = [], False, 0     # CRATE_HEARD_LINE: rows at the head of wave 1
     _hd_lane = _hd_launch = None    # ...and the late lane, when the search came back after wave 1
     _so_lane = None                 # CRATE_SONG_SLOTS: its own downloads, beside wave 1
+    _dp_lane = None                 # CRATE_DEEP_SC: more of the pool, behind everything else
     _pk_lane = None                 # CRATE_PAIR_PICKS: the same, for the songs of a two-song clip
     _light = False                  # CRATE_POSTED_HOLD3: the first uploads settled it, another scan needs the box
 
@@ -20039,7 +20058,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                             or (not _hb.dead and _hb.elapsed() <= _hb.T)):
             return
         if _so_lane is None:
-            _so_lane = _SlotLane(clip_audio, clip_ctx, tmp, _hb, workers=DEEP_SC_WORKERS if DEEP_SC else None)
+            _so_lane = _SlotLane(clip_audio, clip_ctx, tmp, _hb)
             if _closers is not None:
                 _closers.append(_so_lane)
         _so_lane.start(rows, why="slot_own" if where == "dl_main" else "slot")
@@ -20150,19 +20169,37 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         if POOL_LOG:
             for _k, _c in enumerate(sorted(cands, key=_dl_priority)):
                 _c["_pr"] = _k
-        if (SONG_SLOTS or DEEP_SC) and not recall_settled(cands):
+        if SONG_SLOTS and not recall_settled(cands):
             try:                    # NEVER FATAL: no lane = the hunt exactly as without the flag
-                _so_x = song_slot_rows(sorted(cands, key=_dl_priority), wave1 + _style_x,
-                                       {id(c) for c in _rc_x}) if SONG_SLOTS else []
-                if DEEP_SC and not _light:
-                    _so_x = _so_x + deep_rows(sorted(cands, key=_dl_priority), wave1 + _style_x + _so_x,
-                                              {id(c) for c in _rc_x}, DEEP_SC)
-                _so_start(_so_x, "wave1")
+                _so_start(song_slot_rows(sorted(cands, key=_dl_priority), wave1 + _style_x,
+                                         {id(c) for c in _rc_x}), "wave1")
             except Exception as e:
                 tlog("song_slots", 0.0, where="wave1", error=type(e).__name__)
             if _so_lane is not None:
 
                 def _w1_hit(c, _h=_w1_hit, _l=_so_lane):
+                    if _h is not None:
+                        _h(c)
+                    if not _l.closed and recall_settles(c):
+                        _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
+                        _l.close()
+        if DEEP_SC and not _light and not recall_settled(cands) and (_hb is None or _hb.evidence
+                                                                      or (not _hb.dead and _hb.elapsed() <= _hb.T)):
+            try:                    # NEVER FATAL: no lane = the hunt exactly as without the flag
+                _dp_x = deep_rows(sorted(cands, key=_dl_priority), wave1 + _style_x
+                                  + [c for c, _f in (_so_lane.jobs if _so_lane else [])], {id(c) for c in _rc_x}, DEEP_SC)
+                if _dp_x:
+                    _dp_lane = _SlotLane(clip_audio, clip_ctx, tmp, _hb, prefix="dp", workers=DEEP_SC_WORKERS)
+                    if _closers is not None:
+                        _closers.append(_dp_lane)
+                    _dx = ThreadPoolExecutor(max_workers=1, thread_name_prefix="deep-launch")
+                    _dx.submit(deep_go, _dp_lane, _dp_x, _rc_lane)
+                    _dx.shutdown(wait=False)
+            except Exception as e:
+                tlog("deep_sc", 0.0, error=type(e).__name__)
+            if _dp_lane is not None:
+
+                def _w1_hit(c, _h=_w1_hit, _l=_dp_lane):
                     if _h is not None:
                         _h(c)
                     if not _l.closed and recall_settles(c):
@@ -21066,12 +21103,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                            if RECALL_SETTLED_LEAD and (r.get("core") or 0) >= CORE_SAME
                            and float(r.get("fp") or 0) >= _so_best + FP_LEAD]
             else:
-                if DEEP_SC:
-                    if DEEP_SC_WAIT > 0 and not (_hb is not None and _hb.dead):
-                        concurrent.futures.wait([f for _c, f in list(_so_lane.jobs)], timeout=DEEP_SC_WAIT)
-                    _so_got = _so_lane.finished()
-                else:
-                    _so_got = _so_lane.join(_hb, _lane_most())
+                _so_got = _so_lane.join(_hb, _lane_most())
             _so_lane.close()
             _so_took = []
             for c, r in _so_got:
@@ -21094,6 +21126,42 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         except Exception as e:
             tlog("song_slots_end", 0.0, error=type(e).__name__)
             _so_lane.close()
+
+    # CRATE_DEEP_SC: what has finished counts on the slot lane's terms. Never waited for (CRATE_DEEP_SC_WAIT: a test's)
+    if _dp_lane is not None:
+        try:
+            _dp_t, _dp_set = time.time(), recall_settled(cands)
+            if DEEP_SC_WAIT > 0 and not _dp_set and not (_hb is not None and _hb.dead):
+                while _dp_lane.t0 is None and time.time() - _dp_t < DEEP_SC_WAIT:
+                    time.sleep(0.1)
+                concurrent.futures.wait([f for _c, f in list(_dp_lane.jobs)],
+                                        timeout=max(0.0, DEEP_SC_WAIT - (time.time() - _dp_t)))
+            _dp_got = _dp_lane.finished()
+            if _dp_set:
+                _dp_best = max(float(c.get("fp") or 0) for c in cands if recall_settles(c))
+                _dp_got = [(c, r) for c, r in _dp_got if RECALL_SETTLED_LEAD and (r.get("core") or 0) >= CORE_SAME
+                           and float(r.get("fp") or 0) >= _dp_best + FP_LEAD]
+            _dp_lane.close()
+            _dp_took = []
+            for c, r in _dp_got:
+                if c.get("_done") or c.get("path"):
+                    continue
+                c.update(r)
+                c["_done"], c["recall_why"], c["slot_lane"] = True, "deep", True
+                _dp_took.append(c)
+            if SLIDE_WEAK and _weak_moot(cands):
+                for c in _dp_took:
+                    if (c.get("_seek") or {}).get("weak"):
+                        c.pop("_seek")
+            tlog("deep_sc_end", time.time() - _dp_t, settled=_dp_set, n=len(_dp_lane.jobs), took=len(_dp_took),
+                 held=getattr(_dp_lane, "held", None), stopped_at=_dp_lane.stopped_at,
+                 since_start=round(time.time() - (_dp_lane.t0 or time.time()), 2),
+                 rows=[[(c.get("title") or "")[:50], (c.get("url") or "")[:120],
+                        any(c is t for t in _dp_took), _dp_lane.info.get(c.get("url"))]
+                       for c, _f in _dp_lane.jobs])
+        except Exception as e:
+            tlog("deep_sc_end", 0.0, error=type(e).__name__)
+            _dp_lane.close()
 
     def _mash_pop_join():
         """CRATE_MASH_POP: last of the lanes, with every row and reading of the hunt's own in."""
