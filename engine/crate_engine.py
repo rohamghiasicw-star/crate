@@ -20505,6 +20505,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         except Exception as e:
             tlog("w1_src_quota", 0.0, where="dl_main_append", error=type(e).__name__)
             _w1_yt_x = []
+    _w1_yt_x = _w1_yt_b + _w1_yt_x      # CRATE_W1_YT_BESIDE: read with wave 1; listed here, the strip keeps its scores
     # APPENDED, NOT SUBSTITUTED - see _creator_extra. The head above is exactly what this
     # engine downloaded before the creator lane existed, so nothing that used to be
     # scored stops being scored.
@@ -20555,7 +20556,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     _xl_extra = [c for c in _xl_rows if not c.get("_done") and id(c) not in _seen_head
                  and id(c) not in _hm_ids][:EXTRA_LANE_DL]
     for c in (_cre_extra + _cm_extra + [c for c in cands if c.get("fast_carry")]
-              + _rx_extra + _hm_extra + _style_x + _w1_yt_b + _xl_extra + _w1_yt_x):
+              + _rx_extra + _hm_extra + _style_x + _xl_extra + _w1_yt_x):
         if id(c) not in _seen_head:
             _seen_head.add(id(c)); _appended.append(c)
     if _w1_yt_x:
