@@ -17353,6 +17353,10 @@ try:
     DEEP_SC_WORKERS = max(1, min(16, int(os.environ.get("CRATE_DEEP_SC_WORKERS") or 8)))
 except ValueError:
     DEEP_SC_WORKERS = 8
+try:                                    # seconds the ranking pass waits for deep rows still running; 0 = never
+    DEEP_SC_WAIT = max(0.0, float(os.environ.get("CRATE_DEEP_SC_WAIT") or 0))
+except ValueError:
+    DEEP_SC_WAIT = 0.0
 
 
 def deep_rows(cands, wave, skip=(), n=0):
@@ -21028,7 +21032,12 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                            if RECALL_SETTLED_LEAD and (r.get("core") or 0) >= CORE_SAME
                            and float(r.get("fp") or 0) >= _so_best + FP_LEAD]
             else:
-                _so_got = _so_lane.finished() if DEEP_SC else _so_lane.join(_hb, _lane_most())
+                if DEEP_SC:
+                    if DEEP_SC_WAIT > 0 and not (_hb is not None and _hb.dead):
+                        concurrent.futures.wait([f for _c, f in list(_so_lane.jobs)], timeout=DEEP_SC_WAIT)
+                    _so_got = _so_lane.finished()
+                else:
+                    _so_got = _so_lane.join(_hb, _lane_most())
             _so_lane.close()
             _so_took = []
             for c, r in _so_got:
