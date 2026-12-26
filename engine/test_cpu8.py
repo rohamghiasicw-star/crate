@@ -52,6 +52,13 @@ ok("and start when its rows are in", a.at is not None and a.rows == [1, 2] and a
 c = Lane(); E.deep_go(c, [3], None)
 ok("no recall lane: one second", c.at is not None and 0.9 <= c.held <= 1.6)
 
+# a deep row joins only on proof of its own (ZSG9vnK8o: three weak ones un-proved a 0.980)
+ok("a matched head joins", E.deep_proven({"fp": 0.833, "core": 1.0}))
+ok("a weak head does not", not E.deep_proven({"fp": 0.535, "core": 0.567}) and not E.deep_proven({"fp": 0.72, "core": 1.0}) and not E.deep_proven({"fp": 0.8, "core": 0.9}))
+sec = lambda adopt, fp: {"fp": 0.53, "core": 0.4, "_seek": {"sec": {"adopt": adopt, "v": {"fp": fp, "core": 1.0}}}}
+ok("an adopted section at the bar joins", E.deep_proven(sec(True, 0.86)))
+ok("a section below it, or not adopted, does not", not E.deep_proven(sec(True, 0.68)) and not E.deep_proven(sec(False, 0.9)) and not E.deep_proven({"_seek": {"sec": None}}))
+
 # another scan is near only above ALONE_MAX
 ok("one other scan is near by default", E.scans_near(lambda: 1) and not E.scans_near(lambda: 0))
 E.ALONE_MAX = 3

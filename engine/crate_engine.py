@@ -17373,6 +17373,18 @@ except ValueError:
 
 
 DEEP_SC_HOLD = 15.0                     # most a deep row waits for the recall lane's
+# A deep row joins only on proof of its own, or it is as if it had never been read. A weak one is no harmless row: its
+# section reading votes in seek_settle, and three copies of another speed (0.680 against 0.702 reversed) un-proved the
+# right upload's 0.980 on ZSG9vnK8o. The bar is CRATE_SLIDE_WEAK's (738 wrong-song pairs top out at 0.690).
+DEEP_SC_FP, DEEP_SC_CORE = 0.73, 0.95
+
+
+def deep_proven(r):
+    """CRATE_DEEP_SC: does this finished row carry a reading (its head, or an adopted section) at the bar?"""
+    def at_bar(v):
+        return float((v or {}).get("fp") or 0) >= DEEP_SC_FP and float((v or {}).get("core") or 0) >= DEEP_SC_CORE
+    sec = (r.get("_seek") or {}).get("sec") or {}
+    return at_bar(r) or bool(sec.get("adopt") and at_bar(sec.get("v")))
 
 
 def deep_go(lane, rows, before):
@@ -21136,7 +21148,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     time.sleep(0.1)
                 concurrent.futures.wait([f for _c, f in list(_dp_lane.jobs)],
                                         timeout=max(0.0, DEEP_SC_WAIT - (time.time() - _dp_t)))
-            _dp_got = _dp_lane.finished()
+            _dp_all = _dp_lane.finished()
+            _dp_got = [(c, r) for c, r in _dp_all if deep_proven(r)]
             if _dp_set:
                 _dp_best = max(float(c.get("fp") or 0) for c in cands if recall_settles(c))
                 _dp_got = [(c, r) for c, r in _dp_got if RECALL_SETTLED_LEAD and (r.get("core") or 0) >= CORE_SAME
@@ -21149,11 +21162,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                 c.update(r)
                 c["_done"], c["recall_why"], c["slot_lane"] = True, "deep", True
                 _dp_took.append(c)
-            if SLIDE_WEAK and _weak_moot(cands):
-                for c in _dp_took:
-                    if (c.get("_seek") or {}).get("weak"):
-                        c.pop("_seek")
-            tlog("deep_sc_end", time.time() - _dp_t, settled=_dp_set, n=len(_dp_lane.jobs), took=len(_dp_took),
+            tlog("deep_sc_end", time.time() - _dp_t, settled=_dp_set, n=len(_dp_lane.jobs), read=len(_dp_all), took=len(_dp_took),
                  held=getattr(_dp_lane, "held", None), stopped_at=_dp_lane.stopped_at,
                  since_start=round(time.time() - (_dp_lane.t0 or time.time()), 2),
                  rows=[[(c.get("title") or "")[:50], (c.get("url") or "")[:120],
