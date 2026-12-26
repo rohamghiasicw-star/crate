@@ -2626,6 +2626,13 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
   background:radial-gradient(120% 80% at 30% 15%,rgba(var(--a2rgb),.55),transparent 60%),
     linear-gradient(170deg,#2a2342,#141019 70%);box-shadow:0 22px 44px rgba(0,0,0,.5)}
 .pwereel svg{display:block;width:100%;height:100%}
+.pwe-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}   /* ONB TRIAL 1225: the reel they just tried, darkened at its foot for the caption lines */
+.pwereel:has(.pwe-img)::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(12,9,18,.1) 45%,rgba(12,9,18,.72))}
+.pwereel:has(.pwe-img) :is(.pwe-tt,.pwe-play,.pwe-cap,.pwe-snd,.pwe-scan){z-index:1}
+.pwereel:has(.pwe-img) .pwe-play{display:none}   /* it sat on the face */
+.pwes .obfree{display:block;width:100%;flex:none;box-sizing:border-box;margin-top:8px;height:50px;border-radius:16px;background:var(--raise);
+  border:1px solid var(--line2);color:var(--text);font-size:16px;font-weight:650;letter-spacing:-.01em;text-align:center;transition:background .15s}
+.pwes .obfree:active{background:var(--raise2)}
 .pwe-tt{position:absolute;top:8%;left:11%;width:max(12%,12px);aspect-ratio:1;color:rgba(255,255,255,.9)}   /* the Instagram glyph (the onboarding Try-it's own) */
 .pwe-play{position:absolute;left:46%;top:42%;transform:translate(-50%,-50%);width:24%;aspect-ratio:1;border-radius:50%;
   background:rgba(255,255,255,.16);color:#fff;padding:7%;box-sizing:border-box}
@@ -7522,7 +7529,7 @@ function planNote(on){var e=document.getElementById('err'), n=document.getElemen
       e.parentNode.insertBefore(n,e.nextSibling);}
     n.hidden=false; n.textContent='Checking your plan...';},400);}
 function proOn(){PRO=true; PW_BUYING=false; PW_NOTE=''; clearTimeout(PW_BUSYT); pendKeep(null);   // ROUND 3: the purchase it waited for is in
-  var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; paintPill(); try{renderProf();}catch(e){}
+  var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; paintPill(); try{renderProf();}catch(e){} onbTrialNext();
   if(onbOpen()){if(onbMode==='first'&&onbStep===2) onbPwNext(); else onbDots();}   // PAYWALL LIVE 1219: Plus on from the onboarding card: on to Try it (ONB FREE 1219: or Home, from Start scanning)
   lockClear();                                    // EDIT LOCK 1219: a locked card opens in place, held finds take their full answer
   if(PW_AFTER){var l=PW_AFTER; PW_AFTER=''; setTimeout(function(){run(l);},300);}}
@@ -7712,7 +7719,7 @@ function pwProof(L){var P=L||PW_PROOF, t=esc(P.edit).replace(' - ','\u00a0- '), 
   var bars=[3,5,8,6,10,13,9,15,11,17,13,19,15,20,16,18].map(function(x,i){
     return '<i style="height:'+(x*5)+'%;animation-delay:'+(0.95+i*0.03).toFixed(2)+'s"></i>';}).join('');
   return '<div class="pwehero" role="img" aria-label="'+esc(P.lock?'Your exact edit is ready':'A reel, found as its exact upload: '+P.edit+', by '+P.by+' on '+P.src+'.')+'">'+
-    '<div class="pwereel"><span class="pwe-tt">'+PWI.ig+'</span><span class="pwe-play">'+PWI.play+'</span>'+
+    '<div class="pwereel">'+(P.img?'<img class="pwe-img" src="'+P.img+'" alt="">':'')+'<span class="pwe-tt">'+PWI.ig+'</span><span class="pwe-play">'+PWI.play+'</span>'+
       '<span class="pwe-cap"><u></u><u></u></span><span class="pwe-snd">'+PWI.note+'<u></u></span><span class="pwe-scan"></span></div>'+
     '<div class="pwe-wave">'+bars+'</div>'+
     '<div class="pwecard'+(P.lock?' pwelock':'')+'"><span class="pwe-found">'+OBI.check+'Exact version found</span><b class="pwe-edit">'+edit+'</b>'+
@@ -7738,7 +7745,7 @@ function pwEls(id){return ['',"ob-"].map(function(p){return document.getElementB
 function pwMsg(t){pwEls('pwm').forEach(function(m){m.textContent=t; m.hidden=!t;});}
 // ROUND 5C (IAP-R5-1): closed before the first entitlement answer came, the stopped clip stays parked: a subscriber's
 // answer still scans it (proOn), and a 'no' drops it (storeRefresh)
-function closePaywall(){var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; if(STATUS_IN) PW_AFTER='';}
+function closePaywall(){var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; if(STATUS_IN) PW_AFTER=''; onbTrialNext(true);}
 function pwAmount(q){if(q&&typeof q.amount==='number'&&q.amount>0) return q.amount;
   // builds before kfix-9 send only the display string: read it only when it is one plain number
   var m=String((q&&q.price)||'').match(/^[^\d]*(\d+)[.,](\d{2})[^\d]*$/); return m?+(m[1]+'.'+m[2]):0;}
@@ -7911,19 +7918,21 @@ function openPaywall(force,ctx){ctx=ctx||{};
     // ROUND 6 (IAP-R6-02): before a real entitlement answer it waits for one, and opens only if that answer is no Plus
     if(!PRO_KNOWN){if(!openPaywall.w){openPaywall.w=true; proWait().then(function(){openPaywall.w=false; if(PRO_KNOWN) openPaywall(undefined,ctx);});} return;}}
   PW_PREVIEW=(force===true);
-  var ov=document.getElementById('paywall'), L=ctx.lock?lockProof(ctx.lock):null, TR=ctx.trial||null, CP=TR?PW_COPY.onb:PW_COPY.full;
+  var OT=ctx.onbt||null;   // ONB TRIAL 1225: the first run's trial screen
+  var ov=document.getElementById('paywall'), L=ctx.lock?lockProof(ctx.lock):null, TR=ctx.trial||null, CP=TR||OT?PW_COPY.onb:PW_COPY.full;
   if(!ov){ov=document.createElement('div'); ov.id='paywall'; document.body.appendChild(ov);}
   ov.className='pwe';
   // PAYWALL LIVE 1219 (E2): full screen, the close button, the proof, Roham's question and line, then the plan tiles,
   // the button, Apple's terms and the links. The dialog is still "Addify Plus" to a screen reader.
   ov.innerHTML='<div class="pwes" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
-    '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof(TR?trialProof(TR):L)+pwMsgHTML('')+
+    '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof(OT?OT.proof:TR?trialProof(TR):L)+pwMsgHTML('')+
     '<div class="pwecopy"><h2 id="pwh">'+CP[0]+'</h2><p class="pwesub">'+CP[1]+'</p></div>'+
-    '<div class="pwebuy">'+pwBuyHTML('')+'</div></div>';
-  ov.hidden=false; onbEv('pw_open'); if(TR) onbEv('trial_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
+    '<div class="pwebuy">'+pwBuyHTML('',OT?'<button class="obfree" id="pwfree" type="button">'+onbFreeTxt()+'</button>':'')+'</div></div>';
+  ov.hidden=false; onbEv('pw_open'); if(TR) onbEv('trial_open'); if(OT) onbEv('onb_pw_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
   var S=ov.querySelector('.pwes');
   try{S.focus({preventScroll:true});}catch(e){}
   document.getElementById('pwx').onclick=function(){onbEv('pw_close'); if(TR) onbEv('trial_close'); closePaywall();};
+  if(OT) document.getElementById('pwfree').onclick=document.getElementById('pwx').onclick;
   // drag the screen down to close it, from the top of its scroll, as the sheet did
   var y0=null, dy=0;
   S.addEventListener('touchstart',function(e){if(S.scrollTop>0||e.touches.length!==1){y0=null; return;}
@@ -7932,7 +7941,7 @@ function openPaywall(force,ctx){ctx=ctx||{};
     S.style.transform=dy?'translateY('+dy+'px)':'';},{passive:true});
   S.addEventListener('touchend',function(){if(y0===null) return; y0=null; S.style.transition='transform .2s ease';
     S.style.transform=''; if(dy>90) closePaywall();});
-  pwCore({p:'', S:S, alive:S, onb:false, tag:L?'lock_':TR?'trial_':''});}
+  pwCore({p:'', S:S, alive:S, onb:false, tag:L?'lock_':TR?'trial_':OT?'onb_pw_':''});}
 /* TRIAL OFFER 1223 (Roham, Wed 23 Dec 2026: "ok implement 1"). ONCE PER PHONE, AFTER ITS FIRST FINISHED ANSWER, the full-screen
    paywall opens with its X, with the words he already approved (PW_COPY.onb) and, when that answer crowned an exact upload,
    the person's own find on the proof card. Off unless the server says so (/onb/flags trial_offer, CRATE_TRIAL_OFFER in
@@ -10335,7 +10344,7 @@ function onbClose(){var wasPin=onbMode==='pin'; document.getElementById('onb').h
   if(ONB_NEW_NEXT!=null){var nx=ONB_NEW_NEXT; ONB_NEW_NEXT=null; if(nx!==ONB_NEW){ONB_NEW=nx; onbFlagsPainted();}}}
 function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbSet('addify-onb-tab',null); onbClose(); paintHome();}
 function openOnb(step,mode){
-  onbMode=mode||'first'; onbStep=(onbMode==='first'&&onbShort())?0:Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false; onbPwThen='try';
+  onbMode=mode||'first'; onbStep=(onbMode==='first'&&onbShort())?0:Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false; onbPwThen='try'; ONBT_OWN=onbMode==='first'&&ONB_OWNREPLAY&&OWN; ONBT_EX=null;
   if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');
     var _t=null; try{_t=localStorage.getItem('addify-onb-tab');}catch(e){} if(_t==='ig'||_t==='tt') ONB_TAB=_t;}   // ONBFIX 1216 (F8): the tab they picked survives a reload
   document.getElementById('onb').hidden=false; paintOnb();}
@@ -10438,7 +10447,7 @@ function homeTryPaint(){var el=document.getElementById('hometry'), due=homeTryDu
   ['ig','tt'].forEach(function(t){document.getElementById('home-'+t).onclick=function(){onbEv('home_open_'+t); setTimeout(function(){location.href=TRY_URL[t];},60);};});}
 var APP_ICON='data:image/jpeg;base64,/9j//gAPTGF2YzYzLjEuMTAxAP/bAEMACAQEBAQEBQUFBQUFBgYGBgYGBgYGBgYGBgcHBwgICAcHBwYGBwcICAgICQkJCAgICAkJCgoKDAwLCw4ODhERFP/EAKYAAQACAwEBAQAAAAAAAAAAAAECBwYABQQIAwEBAQADAQEAAAAAAAAAAAAAAAECBQYDBBAAAQQBAgMFBAgFBAMBAAAAAQACEQMEBQYSIQcTMWEicUFRgRRCcjJSYhWCQyNjklORo6IkczQWg1QRAAIBAwEECAQEBgIDAQAAAAABAiEDEQQFMRIGQVGBYXEikRNyFKEjMkKCsVKiU8GyY5IVQ9EzJP/AABEIALoAugMBEgACEgADEgD/2gAMAwEAAhEDEQA/AP2lErtQeZMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkZRKApMjKJQFJkJRKtQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoGUSlQKgZRKVAqBlEpUCoIyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUAyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUAyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUAyiUAoBlEoBQDKJQCgGUSgFAMolAKAZRKAUASoyqC1BKVGUAqCUqMoBUEpUZQCoJSsl6a7K/8AadSdk5jD+W4bm9qOY+Zt720A/djzWx9GB9JDX8wbX/67Tq3af37qfD/rj0z8eiPfXoFSxjl9x+W0+nOubpY3Jbw4OEe7KvaT2vv7CoQbPrEtZ+JW+xjKmNrra1jGANa1oDWtaBAAA5AAdwCy2nt7R7Obt1vXv6cGvL8cty8KvuOXbcm22228turbfSwotmZhTOiGiiqH6pqLrI+21uOxk/UNbj/vWbLbPm/V8VNNYUepubfrxL9jUGPt95kVXubpJrWi0vytPtGq47AXPaxhry2NHeeylwsA9vAeL8KtRdJs/mfSauSt34/LTdE2822+riwuHtWO85swcGu8zPn+VnfVnY1eJxbh02oMrc4fmFLBDWOcYGS0DuDncrR94h3tK7c0vLO2JXMaG/LMkvsSbq0t9t+CrHuoedTKcekwSVGVugY1BKVGUAqCUqMoBUEpUZQCoJSoygFQSld3p9s9+7dXi4ObgYvDZlvEgvn7FDT7HWQZP0WAnvhD4tubVWzNL5MO9czG0urrm11R6OtipYxyyO1Ng65uz+LQ1uLhgw7MvB4CR3ipo81rh7YhoPIuCuLHx6MSiuiitlNVTQyutgDWMa0QGtA5ABXaW29HszyzbuXcZVqG9d8nuivr3HKznO5OU5ycpSbcpN5bb6WRRbPQwunohozaou1XULLI+1Wyitk+DHMsP+9ZuttPnDVuXk01hR6pOcn6px/Y1Bj7feZFYbj6PavplL8nS7xqtTBLqeDsssD8LQXMtj3NLXH2NKs9dFoOatLqJK3qYfLSdFPPFb7XhOPbld5zpg4NbjM+fzLSQQQQSCCIII7wQeYI9oVidWdjV2UWbi06oNtr56hUwcrWf/pAH02fu/eb5jzBnt85WVhmi5Z2xKM46G/LMZUsSf5X/T8H+XqdOk86mU49JXcqMregxqCUqMoBUEpUZQCoJSoygFQSlRlAKgFsoUA1bKhQDVsqFAJ0U3ZV9VFLTZba9lVbB3ue9wa1o9SQFk/SDRBqm6PnLGzTptXb8+7t3yykeo87x4sCxnKNuEpzfDGKcpPqSWW/Q1/NGsen2d7UXiWolwfoVZf2XaCwWWWTtfQaNt6Hh6bVBNTJueP3b3c7bD6u7vc0AexdBaDaOsnr9Zd1EvzPyr+GCpFdi3954GSWEU1czeOvt2zt3N1Hl2rGdnjNP08izy1jxAJ4nD7rSh9Gy9E9oa6zY/K3m4+qEay+lF3sEk8I5esdUNH0fc9OjPYX1A9nm5gf5MW10cLeGDxBn7xkcE+0gqpLLbLrH2WuNj7HOe97jLnucZc4n2kkyV9Ol5d1Wq2dLVp4l+K1axW5Fb3noz+RdJ00UoRUYpRUUkktyS3JeAc0ngwPoIEEAggg8wR3FYr0l3I7W9ufJ3v4snTC3HcSZc+giaHn0aDWfqeK4jcbLmbQLSa/3YLFvUJzXUp/nXr5u09CQeUZNlYtGbjXY2QwWU3VvqtYe5zHgtcD6gr9Fr7dydq5G5BuMoSUotdDTyjEoKK3Lol23dczdMsk9haezef3KXeap/6mET4yFmnW/RBwadrdbeYJwckj3GbKXH0PaNnxAXY6DVx12js6iP54+ZfwyVJLsf0NTyhrK39JJ7/vW/opr/F9h5tYeDKa6SvVsreFMQatlQoBq2VCgCA5xDWguJIAA5kk8gB4krIOl2iDW93YpsbxUYIOdbPcTWQKmn1tLTHuaVHSroulnw8xaz5TZlxJ4ne+zH9X4n/xz6gsVlll7I24zbG3cTCLR8w5vb5bva7IsALhPuYIrb4NXXWg2vr3tDXXLufInwWl1Qju9d78T5TKKwimrxbi1mnb+iZ2p2wRjUue1v8AcsPlrZ+t5a34oeuh0s9bq7OnjvuSSb6o75PsWWA3hHG3P1N0nbWu4ulvrdkc2nPtY7/w2vHk8sHjfzD3tkQz3kwqmy8vIzsq/KyHmy6+x9trz3ue8yT/AJ7h7Avr2fy/qdfo7moUlDf7MWv/AKtb69C6E+s6a1bhZtwt248MIRUYrqSWERzSeDAv2qyu6tltbmvY9rXse0y1zXCQ4Ed4I5grDujW5DqWjXaRe/iu04g0yebsWwnhH/yfLfBpaFxUoyjJxkmmm0096a3pm05q0HsauOqgsQv54upXI7/+Sr45PQxg6YMysrZbW+uxoex7S17XCWua4QQR7QRyIStXFuLUk2mnlNb010kMgUjvTb7tsbizNPAPY8XbYpP0seySzn7SznWT72lZt1s0QZGlYesVt/iYdvYXEDmaLz5SfBloAH1yuu2TrltDQ2r/AOfHDcXVOO/13rxNTyjrPb1N3St0ux44/HDf6xz6Hm1h4MprpK0Wyt+UxBq2VCgGrZUKAatlQoBGUSgAGUSgAGUEmD6IAC2ejek/IbU+dc2LNRyLLp9vZVHsqx6S17h9Zd/bVFGNt3SKseOybgYoYR3Edi08X6u/4rmuatT720vaT8tiCj+qXml+6XYfFr5zua7Uyn+J3rme7zOnYZQVDJbke5avEAFb9cNaNmXp2jVu8tLDm3gH6dk11A+LWh5/UsW3tqx1rderZgdxMOS+qo/yqP4TI8CGT8VvuUNJw27+rarJq1DwVZerx6Gx2RpvlNm6a1jD9tSl8U/M/wB8GM3XBi3ls5colfSADJulGtHSd341TnRTqDXYdnu43eak+vaANH1yscx8i3EvpyKjw2U2MurPufW4Oaf8ha/mXSfM7LuSS81hq6vBUl/K89h984RuwlCVYzi4vwksMsXiRD6DX4abm16lp+Jm1/YyaKb2+ljA6PhK4gzv2pWL921LfbnKD/S8HoFuPDvbSPzza2q4QbxWOx3W0+/tqf4tcermgfFdVe2ydV8ntHTXc4Smoy+GXll9Hk+YkllMp89SvfuvTDou5NVwI4W05dvZ/wDVYe0q/wBNzV3B4bN1Hzeg017e5W48XxLyy+qZ5h0bPBKJXuABlEn1QAFodEdJ+X0PN1N7fPm5HZVmOfY44jl4Gxz/AOlZLtHS/wAl2zpWARDqcSrtB/NeOO3/AFHOXPc3an3NZa06dLVvifxXK/4pepr9p6j5vaGpvdErkuH4VSP8qRlbVMlSwkdFavAFBgPXHWjXjabo1budznZl4/BX5KgfAvLz6sCxXqXqp1beepvDprx3twq+cgDHHC6PW3jPxW65Q0nFcv6uS/Clah4yrL0WF2my2BpvltladYrcTuy/XVfy4Mbj3IknmTOFKJX2AgO7051s6Hu7TrXO4ach/wAlfzgcGQQ1pPg23gd8Fww5zSC0w4GQfcRzB+BXx7e0nzmy78Usygvdh4wq/WOUfZhOj3dJYvDIfQq8W29UGtaDpuoAycnFpsf4WcIFg+Dw4Lhz21+nek1uosf07kor4c+X1WD0CeUjdw6WzW9D1HTnCfmca2tvhZwzW79Lw0/Be1TQ6l6TWWL6/wDHcjJ+GfMu1ZR5BrKB89uDmOLXDhc0lrh7iDBHwK6W9KaMbduuVUR2bc/IgDuBc7ic0fVeSPgu4TTSaqnVeB8+yZznszRyn+J2YZ7FhPtWDzD3s5kolfQABlEoABlEoAAlEq1AoQZRKVBaEGUSlQWhDNdjdWn7ewK9L1XGtzMWny491Jb29LP7Tm2FrbGN+geIOaOXMQsKlanbHLS116Wo0042rk6zhPPBJ/xJpNpvpo0zbGUZ4oYlg7p61V5eDbiaDi5NFlzCx2Zk8DHVNcIPY11vf547nucOHvgqvpWj2dynK1ejd1lyE1F5Vq3lqTW7ik0qdaSqbwzc+owGUSoUpBlEpUFoQZRKVBaELf6QasNS2dRQ502YFtuI4e3gntKj6cDw0fVWKdE9cGFuDJ0ux0V6jRxVg93zGPLh/VUbP6QuX5n03sbVnPHlvRjdXj+GX1We02XNuk93RW9QlWxPEvgnhfSWPU9IOhjbdcFqLVzgMwVh1w0f5bWsHVWN8mbQaLT/ADsfunxdU4AfUWZdR9vHce1czHqZx5OPGXigd5tpBJYPGysvYPEhdDyhq+PSXtM3W1Pjj8M//Ul9TVbC13yG0rU5PFuf2rnVwy6f0vD7DC4q5MpLKKVlRldbUGFCHY2No/59uvS8It4q+3bff7uxo/iPnwdwhnq5Zl0P28asbN165kG//iYkj9pjpuePB1gawH8BXy7Y1fyezdRdziXA4Q+KflXpnPYarm/XcVy1o4v8H3bnxNYiuyOX2listGVtdJn61aUGQPNrGo16TpWdn2RwYuPdeZ9vZsLg39RgD1WLdatcGBturTWOi3Urw1wHf8vQRZZ/l/Zt9CV6aWxLU6mzZjvuTjD1eM9hseU9J72vlfa8tiGV8c8xX04mHRGM3Qqy2599tl1h4n2PdY8+9zyXOPxJUJXRxioRjGKpFKK8EsIpiQZRKVBaEGUSlQWhDLNhdT79p0HT8yh+bp/GX1itwF+M5xl3Bxw17HHzcBLYcSQeaxOVrNtcvw2nP37U1avYSllPguJbs4qmt2a0NmZRlgxLI13rjhHDfXomDk/MvaQ2/MFbK6SfpCuuyw2OHsBLWz3z3Kt5Wg0fKF33VLV3bfAnWFricp93E4x4U+1m/M3c6jAlbbZda+217rLLHOe97jLnucZc4n2kkyVGVIpQioxSUYpJJbklRJFKQZRKVBaEGUSlQWhBlEpUFoQjKJQADKJQADKJQADKJQADKJQADKJQADKJQADKJQAHo03UMjStQxc/HMXYt1d9fqxwMHwd3HwK88rC/ZhqbFyzP8NyEoS8Gt/ZvRmE8A+gtH1TG1vS8TUcV3FTlUstb728Q5sP4mOlrvEFVz0b3szT8g7ez7Q2jJsL8Cxx8teQ77VBJ7hd3s/mSO9y4rVae5pNRdsXFiVuTi+/G5ruaqjec07Jd+Hz1mOZ21i8lvlBbp+Mdz7vA9U8owhLoLPWrnwZgrfdXSHPzN2Ms0oMr03PtNuQ+Wj5B08VoDJBc1/M0ho+0eEwBKshb7Z3M9m1s1x1GZX7MeGCr95bo16Gt0s9FUaExcKmR+Gm6fi6TgY2BiM7OjGqZVU33NaIk+9x73H2kkr91nfv3NTeuXrj4p3JOUn3v+3UYBUBqxPqtvZm3NIdp2JaPzLPrcxnCfNjUO8r7z7iRLKvxS4fZQ2XLmyXrtUr9yP2LLTed1yaqod66Zd1OkEnLCMB6mbkG491ZNlL+PFw/wDh4pH2XNrJ7Swf9lnEQfa0NWPLdbA0HyGzraksXLv3bnWnJeWPZHHbk+0wm8sgyiUAAyiUAAyiUAAyiUAAyiUAAyiUAAyiUAAyiUAAyiUAASoyrQFqKEpUZSgFRQlKjKUAqKEpUZSgFRQlKjKUAqKEpUZSgFRQlKjKUAqKEpUZSgFRQlKjKUAqKEgYMiQRzBHIj0UZSgFRQsPZXWj5SivA3I225rAGV6jW3tLOEcgMmseZ5H91kuP0mk81XkrSbW5V9ycr2gcYt1lYlSOf9b3L4XTqZuzKM+sxoXrV1B2TdV2rdf00NiYfcK3/ABrs4X/DhVFSuPlsTa0ZcL0d/PdDiXrHK+p2BnxLrMC2N0datD0+l9Ohg6plEENtLX14dR+8S4NfbH3WAA/fCqeVzez+VNXempav/wDPb6Y5Tuy7kllR8XXuOkMnPqMaHp1LU87WM6/Ozr35GRe7issf3n3AAcmtaOTWiAByC80rCxYs6WzCzZgoQgsRiv372+lveZirFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFCUqMpQCooSlRlKAVFARKAUAolAKAUSgFAKJQCgFEoBQCiUAoBRKAUAolAKAUSgFAKJQCgFEoBQCiUAoBRKAUAolAKAUSgFAKJQCgFEoBQCiUAoBRKAUAolAKAUSgFAKJQCgFEoBQCiUAoAQrgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAUJgAChMAAJQgIBlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAGUIABlCAAZQgAP/9k=';   // the App Store icon itself (AppIcon-1024.png at 186 px)
 function exSet(f){ONB_EX=f&&Array.isArray(f.examples)&&f.examples.length===3?f.examples:null;
-  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{trialSet(f);}catch(e){} try{waitSet(f);}catch(e){} try{homeTryPaint();}catch(e){}
+  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{trialSet(f);}catch(e){} try{onbTrialSet(f);}catch(e){} try{waitSet(f);}catch(e){} try{homeTryPaint();}catch(e){}
   if(ONB_EX&&!onbSeen()) ONB_EX.forEach(function(x){[x.res.art,x.res.exact&&x.res.exact.art].forEach(function(u){if(u){var i=new Image(); i.src=u; EX_IMG.push(i);}});});}   // covers ready before the tap
 /* The reel opens and plays first, with its sound (Roham, Tue 22 Dec 2026: "they need to be able to open it up or something"),
    so a first-timer hears the song before Addify names it. Back returns to slide 1. No clip (or it won't load) = straight to the scan. */
@@ -10499,20 +10508,20 @@ function exOpen(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; if(!ex.clip) return
   if(SH){g('exmore').onclick=function(){to(3); onbEv('onb_ex_more');}; g('exclose').onclick=g('exx').onclick=function(){onbSkip(); shut();};}   // the X leaves to Home, counted like Skip
   g('exaddify').onclick=function(){this.onclick=null; try{vid.pause();}catch(e){} exStart(i); setTimeout(shut,480);};   // the scan starts underneath first, so Home never flashes
   v.addEventListener('click',function(e){if(e.target.closest('button')) return; v.classList.remove('exnudge'); void v.offsetWidth; v.classList.add('exnudge'); setTimeout(function(){v.classList.remove('exnudge');},420);});}   // a tap anywhere else shakes the label
-function exStart(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; onbEv('onb_try_scan'); DEMO_DONE=false; EX_ON=true; onbDone();
+function exStart(i){var ex=ONB_EX&&ONB_EX[i]; if(!ex) return; onbEv('onb_try_scan'); DEMO_DONE=false; EX_ON=true; ONBT_EX=ex; onbDone();
   setTimeout(function(){onbQuiet=true; try{run(ex.res.url,{demo:true,ex:ex});}finally{onbQuiet=false;}},250);}
 function demoStart(){onbEv('onb_try_scan'); DEMO_DONE=false; onbDone();
   if(!PLAY){PIN_DUE=true; PIN_SRC='onb_pin';}          // back on Home after the demo: the pin card, once
   setTimeout(function(){onbQuiet=true; try{run(DEMO_URL,{demo:true});}finally{onbQuiet=false;}},250);}
 function demoEndRow(){
   if(!DEMO_DONE){DEMO_DONE=true; onbEv('onb_try_done');}
-  if(EX_ON&&onbShort()) return '<div class="vfeed demoend exend" id="demoend"><span class="vq exgo">Let\'s try it on a reel</span><div class="exgo2">'+
+  if(EX_ON&&onbShort()&&!onbTrialDue()) return '<div class="vfeed demoend exend" id="demoend"><span class="vq exgo">Let\'s try it on a reel</span><div class="exgo2">'+
     '<button type="button" class="cta" data-try="ig">'+TRY_IG+'Instagram</button><button type="button" class="cta" data-try="tt">'+TRY_TT+'TikTok</button></div></div>';
   return '<div class="vfeed demoend'+(EX_ON?' exend':'')+'" id="demoend"><span class="vq">That was a replay, so it didn\'t use a scan. Your turn.</span>'+
     '<button type="button" class="cta" id="demogo">Try my own reel</button></div>';}
 document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demoend [data-try]'):null; if(!b) return;   // ONB SHORT 1223: as ob-open-ig / ob-open-tt do
   var t=b.getAttribute('data-try'); EX_ON=false; onbEv('onb_try_'+t); goHome(); setTimeout(function(){location.href=TRY_URL[t];},60);});
-document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demogo'):null; if(!b) return; if(EX_ON){EX_ON=false; nav('idle'); setTimeout(function(){openOnb(1,'first');},200); return;} goHome();});
+document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#demogo'):null; if(!b) return; if(EX_ON&&onbShort()){EX_ON=false; if(onbTrialDue()) onbTrial(ONBT_EX); else goHome(); return;} if(EX_ON){EX_ON=false; nav('idle'); setTimeout(function(){openOnb(1,'first');},200); return;} goHome();});
 var ONB_STEPS={ig:['Tap <b>Share</b> on the reel','Tap <b>More</b>','Tap <b>Addify</b>'],
   tt:['Tap <b>Share</b> on the reel','Swipe the middle row, tap <b>More</b>','Tap <b>Addify</b>']};
 /* SHARE STEPS 1215 (Konnor's PDF, exact wording): [text, icon]. One list feeds both tabs and both layouts, so the
@@ -10543,7 +10552,22 @@ function onbLitRun(){onbLitStop(); var rows=[].slice.call(document.querySelector
   if(still){rows.forEach(function(r){r.classList.add('lit');}); return;}
   var i=0, tick=function(){rows.forEach(function(r,j){r.classList.toggle('lit',j===i);}); i=(i+1)%rows.length;};
   tick(); onbLitT=setInterval(function(){if(!onbOpen()){onbLitStop(); return;} tick();},1400);}
-function onbSkip(){onbEv('onb_skip'); onbLetsGo();}
+function onbSkip(){onbEv('onb_skip'); var t=ONBT_SKIP&&onbMode==='first'&&onbTrialDue(); onbLetsGo(); if(t) onbTrial(null);}
+/* ONB TRIAL 1225 (Konnor, Wed 23 Dec 2026: "Ya we're going trial route after Christmas"). THE TRIAL SCREEN IN THE FIRST RUN: once
+   per phone, after the practice reel's answer ("Try my own reel"), the full-screen paywall opens with the reel they just tried
+   and its exact edit as the proof, monthly first, and "Start with N free scans" under the button. It takes the place of the offer
+   after the first finished scan (the same once-per-phone mark), so nobody sees both. Never waits for the store: with no
+   answer yet, no trial on this Apple ID, or Plus on, the first run goes straight to Home. Off unless the server says so
+   (onbflags.py, CRATE_ONB_TRIAL): `onb_trial` true = everyone, "owner" = an owner's Replay onboarding, uncounted;
+   `onb_trial_skip` = Skip and the X lead to it too, with the usual example as the proof. */
+var ONB_TRIAL=false, ONBT_SKIP=false, ONBT_OK=false, ONBT_OWN=false, ONBT_EX=null, ONBT_NEXT=null;
+function onbTrialSet(f){ONB_TRIAL=PLAY||!STORE||!f?false:(f.onb_trial===true?'all':f.onb_trial==='owner'?'owner':false); ONBT_SKIP=!!(f&&f.onb_trial_skip);
+  if(ONB_TRIAL&&!ONBT_OK) storeCall('products').then(function(ps){ONBT_OK=Array.isArray(ps)&&ps.some(function(q){return q&&q.price&&pwTrial(q);});},function(){});}
+function onbTrialDue(){if(!ONB_TRIAL||!onbShort()) return false; if(ONBT_OWN) return true;
+  return ONB_TRIAL==='all'&&ONBT_OK&&PRO_KNOWN&&!PRO&&!onbFlag(TRIAL_KEY);}
+function onbTrial(ex){var pf=ex?trialProof(ex.res):null; if(pf) pf.img=ex.img; if(!ONBT_OWN) onbSet(TRIAL_KEY,'1');
+  ONBT_NEXT=goHome; openPaywall(ONBT_OWN?true:undefined,{onbt:{proof:pf}}); ONBT_OWN=false;}
+function onbTrialNext(no){var n=ONBT_NEXT; if(!n) return; ONBT_NEXT=null; if(no) onbEv('onb_pw_not_now'); n();}
 /* ONBFIX 1216: the new flow's first run is three slides on both platforms, Welcome, Share a reel, Try it, and Try it
    lights dot 3 (it kept dot 2 lit). A one-screen replay (How to add Addify) and the pin card have no dots (F9).
    PAYWALL LIVE 1219: with the paywall step due (or already seen in this run) it is four, the paywall lighting dot 3 and

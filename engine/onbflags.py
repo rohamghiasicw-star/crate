@@ -42,6 +42,10 @@ TRIAL OFFER 1223 (Roham, Wed 23 Dec 2026). CRATE_TRIAL_OFFER: unset / "0" nobody
 Left out of the answer while it is off. The page (crate.html, trialArm) then opens the approved paywall once per phone, after
 its first finished answer, only when the App Store gives that Apple ID a free trial.
 
+ONB TRIAL 1225. CRATE_ONB_TRIAL: unset / "0" nobody, "owners" an owner's Replay onboarding (`onb_trial`: "owner", uncounted), "1" /
+"all" everyone (true), "skip" everyone, and after Skip or the X too (`onb_trial_skip`). Left out of the answer while it is off. The page
+(crate.html, onbTrial) then shows the trial screen once in the short first run, in place of the offer after the first scan.
+
 WAIT CARD 1223 (Roham, Wed 23 Dec 2026, Konnor's pick of the two designs). CRATE_WAIT_CARD: unset / "0" nobody, "owners" only
 an owner's phone (`wait_card`: "owner"), "1" / "all" everyone (true). The song card shown while the exact edit is hunted then
 flips through the covers of the uploads being checked, and the server lists those uploads on /progress (`looks`).
@@ -58,13 +62,14 @@ EX_MODE = "0"
 SHORT = "0"
 TRIAL = "0"
 WAIT = "0"
+ONBT = "0"
 EX = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
 _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -78,6 +83,8 @@ def reload(env=None):
     TRIAL = z if z in ("owners", "1", "all") else "0"
     w = (env.get("CRATE_WAIT_CARD") or "0").strip().lower()
     WAIT = w if w in ("owners", "1", "all") else "0"
+    o = (env.get("CRATE_ONB_TRIAL") or "0").strip().lower()
+    ONBT = o if o in ("owners", "1", "all", "skip") else "0"
     EX_DIR = (env.get("CRATE_ONB_EX_DIR") or "").strip() or _EX_HERE
     EX = examples_from() if EX_MODE != "0" else None
     return MODE
@@ -144,6 +151,12 @@ def flags(owner, ex=True):
         out["trial_offer"] = True
     elif TRIAL == "owners" and owner:
         out["trial_offer"] = "owner"
+    if ONBT in ("1", "all", "skip"):
+        out["onb_trial"] = True
+    elif ONBT == "owners" and owner:
+        out["onb_trial"] = "owner"
+    if ONBT == "skip":
+        out["onb_trial_skip"] = True
     if WAIT in ("1", "all"):
         out["wait_card"] = True
     elif WAIT == "owners" and owner:
