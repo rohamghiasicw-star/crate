@@ -2207,6 +2207,8 @@ def pool_log(cands, ranked=(), keep=(), queries=(), where="hunt", since=None):
             r = {"i": i, "u": c.get("url"), "src": c.get("source"),
                  "t": (c.get("title") or "")[:70], "d": int(_dur_s(c)),
                  "p": c.get("plays") or 0, "why": why}
+            if POOL_LOG:
+                r["pr"], r["cov"], r["th"] = c.get("_pr"), round(float(c.get("song_cov") or 0), 2), c.get("title_hits")
             q = c.get("query")
             r["q"] = qi.get(q, (q or "")[:40] if q else None)
             if scored:
@@ -17332,6 +17334,35 @@ def song_slot_rows(cands, wave, skip=(), own=False):
                          key=lambda c: c["_slot_x"])[:room]
 
 
+# CRATE_DEEP_SC=N (cpu8-1226, Saturday 26 December 2026), default 0 = off. A search brings back about 160
+# SoundCloud rows and wave 1 reads 9 of them, because on 4 slow vCPUs every extra download starved the ones
+# already running. On the 8 vCPU server wave 1's SoundCloud rows are read about 2 s after it starts and the
+# scan then sits 8 to 20 s behind YouTube downloads (a fixed wait on YouTube's side, no CPU). With the flag on,
+# the next N SoundCloud rows in download order are read in that time, on the slot lane (_SlotLane): they start
+# with wave 1, use none of its places or counts, stop when a row settles the clip, and the ranking pass takes
+# what has finished and never waits for them.
+def _deep_env():
+    try:
+        return max(0, min(80, int(os.environ.get("CRATE_DEEP_SC") or 0)))
+    except ValueError:
+        return 0
+
+
+DEEP_SC = _deep_env()
+try:
+    DEEP_SC_WORKERS = max(1, min(16, int(os.environ.get("CRATE_DEEP_SC_WORKERS") or 8)))
+except ValueError:
+    DEEP_SC_WORKERS = 8
+
+
+def deep_rows(cands, wave, skip=(), n=0):
+    """CRATE_DEEP_SC: the next `n` SoundCloud rows of `cands` (priority order) nothing else has. Zero network."""
+    ids = {id(c) for c in wave} | set(skip)
+    return [c for c in cands if c.get("source") == "soundcloud" and id(c) not in ids and not c.get("_done")
+            and not c.get("fast_carry") and not c.get("recall_why") and (c.get("title_hits") or 0) >= 1
+            and not _is_compilation(c) and abs(_dur_s(c) - 30.0) >= 0.01][:max(0, n)]
+
+
 # CRATE_NAMED_UPLOAD (credit-1224, Thursday 24 December 2026), default OFF. THE REEL'S OWN TEXT NAMED THE
 # UPLOAD AND NOTHING DOWNLOADED IT (findings/daily-2026-12-24.md, "Patterns"). In _dl_priority title_hits
 # is yes or no, so an upload carrying every word of the credit ties with one that shares a single word, and
@@ -18305,7 +18336,7 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
     _wrk = work if _stl is None else _stl.wrap(work, _stw)   # CRATE_SETTLE_SHADOW: counts job ends
     if todo and _bud is not None:           # HUNT BUDGET: the same pool, with the cap as a deadline
         _bt0 = time.time()
-        _bud.run_batch(_wrk, list(enumerate(todo)), min(16, len(todo)))
+        _bud.run_batch(_wrk, list(enumerate(todo)), min(DL_WORKERS, len(todo)))
         tlog("dl_score_batch", time.time() - _bt0, n=len(todo))
         return len(todo)
     if todo:
@@ -19985,7 +20016,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                             or (not _hb.dead and _hb.elapsed() <= _hb.T)):
             return
         if _so_lane is None:
-            _so_lane = _SlotLane(clip_audio, clip_ctx, tmp, _hb)
+            _so_lane = _SlotLane(clip_audio, clip_ctx, tmp, _hb, workers=DEEP_SC_WORKERS if DEEP_SC else None)
             if _closers is not None:
                 _closers.append(_so_lane)
         _so_lane.start(rows, why="slot_own" if where == "dl_main" else "slot")
@@ -20093,10 +20124,17 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                     if not _l.closed and recall_settles(c):
                         _l.stopped_at = round(time.time() - (_l.t0 or time.time()), 2)
                         _l.close()
-        if SONG_SLOTS and not recall_settled(cands):
+        if POOL_LOG:
+            for _k, _c in enumerate(sorted(cands, key=_dl_priority)):
+                _c["_pr"] = _k
+        if (SONG_SLOTS or DEEP_SC) and not recall_settled(cands):
             try:                    # NEVER FATAL: no lane = the hunt exactly as without the flag
-                _so_start(song_slot_rows(sorted(cands, key=_dl_priority), wave1 + _style_x,
-                                         {id(c) for c in _rc_x}), "wave1")
+                _so_x = song_slot_rows(sorted(cands, key=_dl_priority), wave1 + _style_x,
+                                       {id(c) for c in _rc_x}) if SONG_SLOTS else []
+                if DEEP_SC and not _light:
+                    _so_x = _so_x + deep_rows(sorted(cands, key=_dl_priority), wave1 + _style_x + _so_x,
+                                              {id(c) for c in _rc_x}, DEEP_SC)
+                _so_start(_so_x, "wave1")
             except Exception as e:
                 tlog("song_slots", 0.0, where="wave1", error=type(e).__name__)
             if _so_lane is not None:
@@ -20990,7 +21028,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                            if RECALL_SETTLED_LEAD and (r.get("core") or 0) >= CORE_SAME
                            and float(r.get("fp") or 0) >= _so_best + FP_LEAD]
             else:
-                _so_got = _so_lane.join(_hb, _lane_most())
+                _so_got = _so_lane.finished() if DEEP_SC else _so_lane.join(_hb, _lane_most())
             _so_lane.close()
             _so_took = []
             for c, r in _so_got:
