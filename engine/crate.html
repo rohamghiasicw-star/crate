@@ -7871,7 +7871,7 @@ function pwCore(o){
   PW_REPAINT=function(){if(live()&&plans.length&&sel>=0) paint();};
   // No products, a refusal or a plan without a price: say so, and the button asks StoreKit again.
   // While it asks, the tiles' place reads "Loading prices..." and the button can't be pressed.
-  var noPlans=function(){var b=g('pwb'); if(!b||!live()) return; plans=[]; sel=-1; b.removeAttribute('data-for');
+  var noPlans=function(){var b=g('pwb'); if(!b||!live()) return; onbEv('pw_noprice'); plans=[]; sel=-1; b.removeAttribute('data-for');
     b.innerHTML='<div class="pwewait">Couldn\'t load prices right now.</div>';
     g('pwlegal').hidden=true; go.disabled=false; go.textContent='Try again'; go.onclick=loadPlans;};
   var loadPlans=function(){var b0=g('pwb'); if(!b0||!live()) return; pwMsg('');
@@ -7885,6 +7885,8 @@ function pwCore(o){
       plans=ps.sort(function(a,b){return rank(a)-rank(b);}); sel=0;   // MONTHLY FIRST 1224 (Roham, Thu 24 Dec 2026: "yes, do monthly first then"): monthly first and chosen
       // ROUND 3 (IAP-RV2-1): a paywall opened while a purchase runs shows the plan being bought
       if(PW_BUYING) for(var k=0;k<plans.length;k++) if(plans[k].id===PW_BUYING){sel=k; break;}
+      // TRIAL SEEN 1226: which plans the App Store gave this Apple ID a free trial on (pw_tr_m1_y1 = both), counted once an opening
+      onbEv('pw_tr'+plans.map(function(q){return '_'+(q.period==='month'?'m':q.period==='year'?'y':'o')+(pwTrial(q)?1:0);}).join('').slice(0,18));
       paint(); if(PW_NOTE) pwMsg(PW_NOTE);
     },function(){if(tok!==PW_LOADTOK) return; clearTimeout(tm); noPlans();});};
   loadPlans();
