@@ -690,10 +690,20 @@ HELD_FILE_BASE = 950            # its file names (c950.wav...), clear of every w
 SCANS_NEAR = _contextvars.ContextVar("addify_scans_near", default=None)
 
 
+# CRATE_ALONE_MAX (cpu8-1226), default 1 = as before. On the 4 vCPU server a second scan took enough CPU that four
+# rules let go of work whenever another scan ran: CRATE_POSTED_HOLD3 stops holding the as-posted name (and its hunt
+# goes light), CRATE_POSTED_WHOLE the same, CRATE_MASH_POP reads nothing more, and CRATE_SLIDE_FAST_ALL's reads go back
+# to the slow fetch. N = that many scans at once still count as one alone, so the rules only let go above it.
+try:
+    ALONE_MAX = max(1, min(8, int(os.environ.get("CRATE_ALONE_MAX") or 1)))
+except ValueError:
+    ALONE_MAX = 1
+
+
 def scans_near(fn=None):
     fn = fn or SCANS_NEAR.get()
     try:
-        return bool(fn is not None and fn())
+        return bool(fn is not None and int(fn() or 0) >= ALONE_MAX)
     except Exception:
         return False
 
@@ -12360,7 +12370,7 @@ class _MashPopLane(_SlotLane):
         if self.closed or (self.hb is not None and self.hb.dead):
             return True
         if not self.crowded:
-            self.crowded = bool(scans_near(getattr(self.hb, "near", None))) or _hunt_count() > 1
+            self.crowded = bool(scans_near(getattr(self.hb, "near", None))) or _hunt_count() > ALONE_MAX
         return self.crowded
 
     def heard(self, g):
@@ -14514,7 +14524,7 @@ def _slide_how(weak):
     """How a whole-upload read fetches: "weak", "all" (the fast fetch, see CRATE_SLIDE_FAST) or None, today's"""
     if weak:
         return "weak" if SLIDE_FAST or SLIDE_FAST_ALL else None
-    return "all" if SLIDE_FAST_ALL and _hunt_count() <= 1 else None
+    return "all" if SLIDE_FAST_ALL and _hunt_count() <= ALONE_MAX else None
 
 
 # CRATE_OWN_READ (house-1224, Thursday 24 December 2026), default OFF. THE RECORD SHAZAM NAMED WAS FETCHED AND PUT
