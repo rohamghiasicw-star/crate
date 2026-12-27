@@ -49,6 +49,9 @@ ONB TRIAL 1225. CRATE_ONB_TRIAL: unset / "0" nobody, "owners" an owner's Replay 
 WAIT CARD 1223 (Roham, Wed 23 Dec 2026, Konnor's pick of the two designs). CRATE_WAIT_CARD: unset / "0" nobody, "owners" only
 an owner's phone (`wait_card`: "owner"), "1" / "all" everyone (true). The song card shown while the exact edit is hunted then
 flips through the covers of the uploads being checked, and the server lists those uploads on /progress (`looks`).
+
+PLAN ORDER 1226 (Roham, Sat 26 Dec 2026: "sure if yealry first converts better than go for it"). CRATE_PW_FIRST: "year" sends
+`pw_first`: "year" and every paywall shows Yearly first and picked; unset / anything else = Monthly first, and the answer is unchanged.
 """
 import json
 import os
@@ -63,13 +66,14 @@ SHORT = "0"
 TRIAL = "0"
 WAIT = "0"
 ONBT = "0"
+FIRST = "month"
 EX = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
 _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, FIRST
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -79,6 +83,7 @@ def reload(env=None):
     EX_MODE = x if x in ("owners", "1", "all") else "0"
     y = (env.get("CRATE_ONB_SHORT") or "0").strip().lower()
     SHORT = y if y in ("owners", "1", "all") else "0"
+    FIRST = "year" if (env.get("CRATE_PW_FIRST") or "").strip().lower() in ("year", "yearly") else "month"
     z = (env.get("CRATE_TRIAL_OFFER") or "0").strip().lower()
     TRIAL = z if z in ("owners", "1", "all") else "0"
     w = (env.get("CRATE_WAIT_CARD") or "0").strip().lower()
@@ -157,6 +162,8 @@ def flags(owner, ex=True):
         out["onb_trial"] = "owner"
     if ONBT == "skip":
         out["onb_trial_skip"] = True
+    if FIRST == "year":
+        out["pw_first"] = "year"
     if WAIT in ("1", "all"):
         out["wait_card"] = True
     elif WAIT == "owners" and owner:
