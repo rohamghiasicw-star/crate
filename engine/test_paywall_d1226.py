@@ -1,6 +1,6 @@
 """PAYWALL D 1226 (CRATE_PAYWALL_D): the full-screen paywall Roham picked ("D is the cleanest one", Sat 26 Dec 2026), one real reel beside
 the exact edit it turned into. Offline page + mock engine + a stand-in store; nothing reaches live. With the switch off the page, its events and
-the /onb/flags answer are compared with bcf5752, the commit this was built on (read from git; once today's paywall is changed on purpose, move BASE).
+the /onb/flags answer are compared with f1d9935, live when this was merged (read from git; once today's paywall is changed on purpose, move BASE).
 
 Runs without the real reels (test_pwd_kit makes its own); the `real` part needs CRATE_ONB_EX_DIR with pwd.json.
 Usage: PW_BROWSER=chrome CRATE_ONB_EX_DIR=... SEC=... /usr/bin/python3 test_paywall_d1226.py. In three runs, each under two minutes:
@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import onbflags as F
 import test_promise_ledger as LG
 import test_pwd_kit as K
-BASE = "bcf5752332c614e5e57e429c3e9dc36eb608b406"
+BASE = "f1d9935ea7f8db5c2197f21daa97167206485eeb"
 HTML = open(os.path.join(HERE, "crate.html"), encoding="utf-8").read()
 REAL = os.environ.get("CRATE_ONB_EX_DIR", ""); DIR = K.folder()
 ENV = {"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "1", "CRATE_ONB_PAYWALL": "0", "CRATE_ONB_SHORT": "1", "CRATE_TRIAL_OFFER": "all", "CRATE_ONB_TRIAL": "skip", "CRATE_ONB_EX_DIR": DIR}
@@ -91,7 +91,8 @@ class Phone:
         mine = pics or {}; who = "roham" if owner else None
 
         async def r(route):
-            u = route.request.url; self.reqs.append(u)
+            u = route.request.url
+            if "/ev?e=pw_tr_" not in u: self.reqs.append(u)   # TRIAL SEEN 1226: which plans carry a trial, counted at every opening since 26 Dec, tested in test_pwfirst1226
             if not u.startswith(o):
                 v = next((d[k] for d in (mine, PICS) for k in d if k in u), 404)
                 if v == "hang": self.hung.append(route); return

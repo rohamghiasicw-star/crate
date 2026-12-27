@@ -58,6 +58,13 @@ both stay out and the paywall looks as before. {"ex":{id,who,edit,by,src,img,art
 to,y}}}: img and art of `ex` are data: pictures, the rest are files beside it, served as /onb/ex/<name>; `reels` (the practice
 reels' sharp stills and short clips) goes only to a phone that asked for the reels. The phone keeps the example and says which one
 it holds (?pwd=<v>), so it is sent once.
+
+RESULT BANNER 1226 (from the look at Konnor's 44 clips: the app's own "Match found" banner sits on the song's name for 3 seconds just as
+it lands). CRATE_RESULT_BANNER: "0" / "off" sends `banner`: false and the page asks for no banner while the answer is on the screen; the
+banner still comes when the person is on another tab. Unset / anything else = as before, and the answer is unchanged.
+
+PLAN ORDER 1226 (Roham, Sat 26 Dec 2026: "sure if yealry first converts better than go for it"). CRATE_PW_FIRST: "year" sends
+`pw_first`: "year" and every paywall shows Yearly first and picked; unset / anything else = Monthly first, and the answer is unchanged.
 """
 import hashlib
 import json
@@ -74,6 +81,8 @@ TRIAL = "0"
 WAIT = "0"
 ONBT = "0"
 PWDM = "0"
+FIRST = "month"
+BANNER = True
 EX = None
 PWD = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
@@ -81,7 +90,7 @@ _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -91,6 +100,8 @@ def reload(env=None):
     EX_MODE = x if x in ("owners", "1", "all") else "0"
     y = (env.get("CRATE_ONB_SHORT") or "0").strip().lower()
     SHORT = y if y in ("owners", "1", "all") else "0"
+    FIRST = "year" if (env.get("CRATE_PW_FIRST") or "").strip().lower() in ("year", "yearly") else "month"
+    BANNER = (env.get("CRATE_RESULT_BANNER") or "1").strip().lower() not in ("0", "off")
     z = (env.get("CRATE_TRIAL_OFFER") or "0").strip().lower()
     TRIAL = z if z in ("owners", "1", "all") else "0"
     w = (env.get("CRATE_WAIT_CARD") or "0").strip().lower()
@@ -186,6 +197,10 @@ def flags(owner, ex=True, have=""):
         out["onb_trial"] = "owner"
     if ONBT == "skip":
         out["onb_trial_skip"] = True
+    if FIRST == "year":
+        out["pw_first"] = "year"
+    if not BANNER:
+        out["banner"] = False
     if WAIT in ("1", "all"):
         out["wait_card"] = True
     elif WAIT == "owners" and owner:
