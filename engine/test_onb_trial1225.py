@@ -1,8 +1,9 @@
 """ONB TRIAL 1225 (CRATE_ONB_TRIAL): the trial screen in the short first run. Offline page + mock engine; nothing reaches live.
-CRATE_ONB_EX_DIR=... PW_BROWSER=chrome /usr/bin/python3 test_onb_trial1225.py"""
+CRATE_ONB_EX_DIR=... PW_BROWSER=chrome /usr/bin/python3 test_onb_trial1225.py
+PAYWALL_D=1 runs it on the new look (PAYWALL D 1226; pwd.json has to be in that folder)."""
 import asyncio, os
 import test_onb_short1223 as S
-T, F = S.T, S.F
+T, F, PD = S.T, S.F, S.PD
 bad = n = 0
 
 
@@ -13,10 +14,11 @@ def check(name, ok, got=""):
 
 
 def fl(who=None, **env):
-    F.reload(dict(S.BASE, CRATE_ONB_SHORT="1", CRATE_TRIAL_OFFER="all", **env)); return F.flags(who), F.flags(who, ex=False)
+    F.reload(dict(S.BASE, CRATE_ONB_SHORT="1", CRATE_TRIAL_OFFER="all", CRATE_PAYWALL_D="1" if PD.ON else "0", **env)); return F.flags(who), F.flags(who, ex=False)
 
 
 OFF, ON, SKIP, OWN = fl(), fl(CRATE_ONB_TRIAL="1"), fl(CRATE_ONB_TRIAL="skip"), fl("roham", CRATE_ONB_TRIAL="owners")
+USUAL = F.PWD["ex"]["edit"] if PD.ON else "Mashup"   # the example after Skip
 NOTRIAL = ("var h=window.webkit.messageHandlers.addifyStore,o=h.postMessage;h.postMessage=function(m){return o(m).then(function(r){"
            "return m&&m.op==='products'?r.map(function(q){delete q.trial;delete q.trialValue;return q;}):r;});};")
 SLOW = "var h=window.webkit.messageHandlers.addifyStore,o=h.postMessage;h.postMessage=function(m){return m&&m.op==='products'?new Promise(function(){}):o(m);};"
@@ -42,7 +44,7 @@ async def off(b, o):
 
 async def free(b, o, sel, size):
     ctx, pg = await demo(b, o, ON, size=size); await pg.click("#demogo"); await pg.wait_for_selector("#pwfree"); await pg.wait_for_timeout(700)
-    q = await pg.evaluate("()=>({chk:document.querySelector('#paywall .pwplan[aria-checked=true] .tn').textContent,go:document.getElementById('pwgo').textContent,free:document.getElementById('pwfree').textContent,ed:document.querySelector('#paywall .pwe-edit').textContent,img:!!document.querySelector('#paywall .pwe-img'),fit:document.querySelector('.pwes').scrollHeight-document.querySelector('.pwes').clientHeight})")
+    q = await pg.evaluate("()=>({chk:document.querySelector('#paywall .pwplan[aria-checked=true] .tn').textContent,go:document.getElementById('pwgo').textContent,free:document.getElementById('pwfree').textContent,ed:document.querySelector('#paywall .pwe-edit,#paywall .pwd-edit').textContent.replace(/\\u00a0/g,' '),img:!!document.querySelector('#paywall .pwe-img,#paywall .pwd-pic img'),fit:document.querySelector('.pwes').scrollHeight-document.querySelector('.pwes').clientHeight})")
     check("%s %s: monthly ticked, the trial button, the free button, their own reel, no scrolling" % (sel, size), q["chk"] == "Monthly" and q["go"] == "Start 3-day free trial" and q["free"] == "Start with 3 free scans" and "Levels x Good Time" in q["ed"] and q["img"] and q["fit"] <= 0, q)
     for x in ("#pwfree", "#pwgo", "#pwx"):
         w = await pg.evaluate(S.ON_TOP, x); check("%s %s: %s is on screen and big enough" % (sel, size, x), not w, w)
@@ -72,8 +74,8 @@ async def skip(b, o):
     for sel, k in (("#ob-skip", None), ("#ob-x", None), ("#exclose", 1)):
         ctx, pg = await S.fresh(b, o, sz, flags=SKIP); await pg.wait_for_timeout(300)
         if k is not None: await S.practise(pg, 1, k)
-        await pg.click(sel); await pg.wait_for_timeout(700); s = await pg.evaluate(UP); w = await pg.evaluate("()=>[!!document.getElementById('exview'),(document.querySelector('#paywall .pwe-edit')||{}).textContent]")
-        ok = s["up"] and s["free"] and not s["onb"] and not w[0] and "Mashup" in (w[1] or "") and ctx.evs.count("onb_skip") == 1
+        await pg.click(sel); await pg.wait_for_timeout(700); s = await pg.evaluate(UP); w = await pg.evaluate("()=>[!!document.getElementById('exview'),(document.querySelector('#paywall .pwe-edit,#paywall .pwd-edit')||{}).textContent]")
+        ok = s["up"] and s["free"] and not s["onb"] and not w[0] and USUAL in (w[1] or "") and ctx.evs.count("onb_skip") == 1
         check("skip on: %s opens it, with the usual example" % sel, ok, [s, w, ctx.evs]); await pg.click("#pwfree"); await pg.wait_for_timeout(400); s = await pg.evaluate(UP)
         await end("skip on: %s, then the free button lands on Home" % sel, ctx, pg, not s["up"] and s["home"], s)
 

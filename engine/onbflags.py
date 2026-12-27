@@ -49,7 +49,17 @@ ONB TRIAL 1225. CRATE_ONB_TRIAL: unset / "0" nobody, "owners" an owner's Replay 
 WAIT CARD 1223 (Roham, Wed 23 Dec 2026, Konnor's pick of the two designs). CRATE_WAIT_CARD: unset / "0" nobody, "owners" only
 an owner's phone (`wait_card`: "owner"), "1" / "all" everyone (true). The song card shown while the exact edit is hunted then
 flips through the covers of the uploads being checked, and the server lists those uploads on /progress (`looks`).
+
+PAYWALL D 1226 (Roham, Sat 26 Dec 2026, of four designs: "D is the cleanest one"). CRATE_PAYWALL_D: unset / "0" nobody, "owners" only
+an owner's phone (`paywall_d`: "owner"), "1" / "all" everyone (true). Left out of the answer while it is off. The page (crate.html,
+pwdPick) then draws the full-screen paywall as one real reel beside the exact edit it turned into. `pwd_ex` carries the example it
+falls back to, pictures and all, so the screen never waits for one; without a whole pwd.json (CRATE_ONB_EX_DIR, never committed)
+both stay out and the paywall looks as before. {"ex":{id,who,edit,by,src,img,art,clip,from,to,y},"reels":{"<reel code>":{img,clip,from,
+to,y}}}: img and art of `ex` are data: pictures, the rest are files beside it, served as /onb/ex/<name>; `reels` (the practice
+reels' sharp stills and short clips) goes only to a phone that asked for the reels. The phone keeps the example and says which one
+it holds (?pwd=<v>), so it is sent once.
 """
+import hashlib
 import json
 import os
 import re
@@ -63,13 +73,15 @@ SHORT = "0"
 TRIAL = "0"
 WAIT = "0"
 ONBT = "0"
+PWDM = "0"
 EX = None
+PWD = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
 _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -85,8 +97,11 @@ def reload(env=None):
     WAIT = w if w in ("owners", "1", "all") else "0"
     o = (env.get("CRATE_ONB_TRIAL") or "0").strip().lower()
     ONBT = o if o in ("owners", "1", "all", "skip") else "0"
+    d = (env.get("CRATE_PAYWALL_D") or "0").strip().lower()
+    PWDM = d if d in ("owners", "1", "all") else "0"
     EX_DIR = (env.get("CRATE_ONB_EX_DIR") or "").strip() or _EX_HERE
     EX = examples_from() if EX_MODE != "0" else None
+    PWD = pwd_from() if PWDM != "0" else None
     return MODE
 
 
@@ -101,18 +116,31 @@ def examples_from(path=None):
     return rows if ok else None
 
 
+def pwd_from():
+    """The paywall's example and the practice reels' files (PAYWALL D 1226), or None when pwd.json is missing or not whole."""
+    try:
+        with open(os.path.join(EX_DIR, "pwd.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        ex, reels = d["ex"], d.get("reels") or {}
+        ok = all(isinstance(ex[k], str) and ex[k] for k in ("id", "who", "edit", "by", "src")) and all(ex[k].startswith("data:image/") for k in ("img", "art"))
+        files = {r.get(k) for r in [{"clip": ex.get("clip")}] + list(reels.values()) for k in ("img", "clip")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"v": hashlib.sha1(json.dumps(ex, sort_keys=True).encode()).hexdigest()[:10], "ex": ex, "reels": reels, "files": files} if ok else None
+
+
 def clip(path, rng=None):
     """GET /onb/ex/<reel code>.mp4: (status, headers, body). 404 while the switch is off or the clip isn't one of ours;
-    `rng` is the Range header (206 with that part, 416 when it is past the end)."""
-    m = re.fullmatch(r"/onb/ex/([A-Za-z0-9_-]{5,20})\.mp4", path or "")
-    if not (EX and m and any(r.get("clip") == path for r in EX)):
+    `rng` is the Range header (206 with that part, 416 when it is past the end). And the files pwd.json names, while its switch is on."""
+    m = re.fullmatch(r"/onb/ex/([A-Za-z0-9_-]{5,20}\.(mp4|jpg))", path or "")
+    if not (m and (any(r.get("clip") == path for r in EX or []) or (PWD and path in PWD["files"]))):
         return 404, [], b""
     try:
-        with open(os.path.join(EX_DIR, m.group(1) + ".mp4"), "rb") as f:
+        with open(os.path.join(EX_DIR, m.group(1)), "rb") as f:
             b = f.read()
     except OSError:
         return 404, [], b""
-    head = [("Content-Type", "video/mp4"), ("Accept-Ranges", "bytes"), ("Cache-Control", "public, max-age=86400")]
+    head = [("Content-Type", "video/mp4" if m.group(2) == "mp4" else "image/jpeg"), ("Accept-Ranges", "bytes"), ("Cache-Control", "public, max-age=86400")]
     r = re.fullmatch(r"bytes=(\d*)-(\d*)", (rng or "").strip())
     if not r or r.group(1) == r.group(2) == "":
         return 200, head, b
@@ -139,8 +167,9 @@ def free_scans():
     return FREE
 
 
-def flags(owner, ex=True):
-    """The /onb/flags answer for a request from `owner` (owners.who: a name or None). `ex`: this phone asked for the examples."""
+def flags(owner, ex=True, have=""):
+    """The /onb/flags answer for a request from `owner` (owners.who: a name or None). `ex`: this phone asked for the examples.
+    `have`: the paywall example it already holds (PAYWALL D 1226)."""
     on = MODE in ("1", "all") or (MODE == "owners" and bool(owner))
     out = {"tryit": bool(on), "free_scans": FREE, "onb_pw": ONB_PW}
     if ex and EX and on and (EX_MODE in ("1", "all") or bool(owner)):
@@ -161,6 +190,15 @@ def flags(owner, ex=True):
         out["wait_card"] = True
     elif WAIT == "owners" and owner:
         out["wait_card"] = "owner"
+    if PWD and (PWDM != "owners" or owner):
+        out["paywall_d"] = "owner" if PWDM == "owners" else True
+        out["pwd_ex"] = {"v": PWD["v"]}
+        if have != PWD["v"]:
+            out["pwd_ex"]["ex"] = PWD["ex"]
+        if ex:
+            out["pwd_ex"]["reels"] = PWD["reels"]
+        if "examples" in out:   # each reel's small picture is in there twice (img, res.thumb): once is enough, the page puts it back (exSet)
+            out["examples"] = [dict(r, res={k: v for k, v in r["res"].items() if k != "thumb" or v != r["img"]}) for r in EX]
     return out
 
 

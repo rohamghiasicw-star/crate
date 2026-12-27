@@ -14918,7 +14918,8 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/onb/flags":
             # ONBOARDING 1214: which onboarding this phone gets (onbflags.py). Off by default; CRATE_ONB_TRYIT=owners
             # gives the new flow only to a phone holding an owner cookie. Read-only, nothing kept.
-            return self._send(200, ONBF.flags(OWN.who(self), ex="1" in parse_qs(u.query).get("ex", [])))
+            _oq = parse_qs(u.query)     # PAYWALL D 1226: ?pwd= is the paywall example this phone already holds
+            return self._send(200, ONBF.flags(OWN.who(self), ex="1" in _oq.get("ex", []), have=(_oq.get("pwd") or [""])[0]))
         if u.path.startswith("/onb/ex/"):
             # ONBOARDING EXAMPLES 1222: the short clips behind slide 1's three reels (onbflags.clip). Byte ranges, because
             # an iPhone's player asks for bytes=0-1 first and won't play a video that answers without them.

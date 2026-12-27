@@ -13,10 +13,12 @@ songs of their own), a StoreKit stand-in, nothing leaves the machine. Every flow
 Check ids: L* the lock, K* no leak, U* unlock, N* never locked, F* the free-scan number, S* stats, X* errors.
 Screenshots (real flow, 390x844 and 375x667) go to EDITLOCK_SHOTS (default ./shots-paywall-live): lock-card-*, lock-e2-*.
 
+PAYWALL_D=1 runs it with the new look on (PAYWALL D 1226, test_pwd_kit.py): the finds then carry a reel picture and a cover.
 Usage: PW_BROWSER=chrome /usr/bin/python3 test_editlock1219.py [crate.html]"""
 import asyncio, copy, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import test_promise_ledger as LG
+import test_pwd_kit as PD
 HTML = open(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "crate.html"), encoding="utf-8").read()
 OUT = os.environ.get("EDITLOCK_SHOTS", os.path.join(HERE, "shots-paywall-live")); os.makedirs(OUT, exist_ok=True)
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Addify-iOS/1.1"
@@ -31,6 +33,7 @@ def crowned_as(n, song, artist="Lock Artist", yt_exact=False):
     d["base_song"], d["base_artist"], d["credit"] = song, artist, song
     old = d["exact"]["url"]; new = CROWN.get(n, "https://soundcloud.com/lock-uploader/song-%d" % n)
     d["exact"] = dict(d["exact"], url=new, title=song + " (slowed)", uploader="lock-uploader")
+    if PD.ON: d["thumb"], d["exact"]["art"] = PD.REEL, PD.COVER
     for c in d["candidates"]:
         if c["url"] == old: c.update(url=new, title=song + " (slowed)", uploader="lock-uploader")
         else: c["url"] = c["url"].replace("ledger-uploader", "lock-uploader-%d" % n).replace("LedgerTest1", "LockOther%02d" % n)
@@ -84,8 +87,8 @@ CARD = r"""(uploads)=>{var R=document.getElementById('result'), vis=function(e){
   finds:JSON.parse(localStorage.getItem('crate-saved')||'[]'), used:+(localStorage.getItem('addify-scans-life')||0),
   free:typeof FREE_SCANS!=='undefined'?FREE_SCANS:null, pill:(document.getElementById('scanpill')||{}).textContent||'',
   pillBars:document.querySelectorAll('#scanpill .sbars i').length, pillLabel:(document.getElementById('scanpill')||{getAttribute:function(){return '';}}).getAttribute('aria-label')}}"""
-E2 = r"""()=>{var ov=document.getElementById('paywall'), c=ov&&ov.querySelector('.pwecard'), h=ov&&ov.querySelector('.pwehero');
- return {open:!!ov&&!ov.hidden, lock:!!c&&c.classList.contains('pwelock'), line:(ov&&ov.querySelector('.pwe-lockln')||{}).textContent||'',
+E2 = r"""()=>{var ov=document.getElementById('paywall'), c=ov&&ov.querySelector('.pwecard'), h=ov&&ov.querySelector('.pwehero,.pwd-hero');
+ return {open:!!ov&&!ov.hidden, lock:!!c&&c.classList.contains('pwelock')||!!(ov&&ov.querySelector('.pwd-lock')), line:(ov&&ov.querySelector('.pwe-lockln,.pwd-lock+.pwd-edit')||{}).textContent||'', text:ov?ov.textContent:'',
   heroLabel:h?h.getAttribute('aria-label'):'', h:((ov&&ov.querySelector('#pwh'))||{}).textContent||'',
   editBlur:c?getComputedStyle(c.querySelector('.pwe-edit')).filter:'', tiles:ov?ov.querySelectorAll('.pwplan').length:0}}"""
 res = []
@@ -111,12 +114,13 @@ async def main():
             async def outside(route):
                 u = route.request.url
                 if u.startswith(origin): return await route.continue_()
+                if PD.pic(u): return await route.fulfill(status=200, content_type="image/png", body=PD.pic(u))
                 if u.startswith("https://w.soundcloud.com/player/api.js"): return await route.fulfill(status=200, content_type="application/javascript", body=LG.SC_API)
                 if u.startswith("https://www.youtube.com/iframe_api"): return await route.fulfill(status=200, content_type="application/javascript", body=LG.YT_API)
                 if route.request.resource_type in ("document", "sub_frame"): return await route.fulfill(status=200, content_type="text/html", body="<!doctype html><body>stub</body>")
                 return await route.fulfill(status=404, body="")
             await ctx.route("**/*", outside)
-            await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"tryit": True, "free_scans": free})))
+            await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(PD.add({"tryit": True, "free_scans": free}))))
             async def share(route):
                 ctx.posts.append(route.request.post_data or "")
                 await route.fulfill(status=200, content_type="application/json", body='{"ok":true,"url":"https://addify.app/s/locktest"}')
@@ -184,9 +188,9 @@ async def main():
                 n1 = len(ctx.reqs)
                 await pg.click("#pwlkgo"); await pg.wait_for_timeout(2600)
                 e = await pg.evaluate(E2)
-                check("L5-%d" % N, "%d free: 'See the exact edit' opens E2 (R3 copy) with this scan's edit blurred under the lock line" % N,
+                check("L5-%d" % N, "%d free: 'See the exact edit' opens E2 (R3 copy) with this scan's edit blurred under the lock line%s" % (N, " (not there at all on the new look)" if PD.ON else ""),
                       e["open"] and e["lock"] and e["line"] == "Your exact edit is ready" and e["heroLabel"] == "Your exact edit is ready" and
-                      e["h"] == "Found the song but not the right version?" and "blur" in e["editBlur"] and e["tiles"] == 2, e)
+                      e["h"] == "Found the song but not the right version?" and ("blur" in e["editBlur"] if not PD.ON else "Lock Song" not in e["text"] and "lock-uploader" not in e["text"]) and e["tiles"] == 2, e)
                 check("S2-%d" % N, "%d free: /ev counts lock_tap then pw_open" % N, evs(ctx, n1)[:2] == ["lock_tap", "pw_open"], evs(ctx, n1))
                 if N == 4:
                     for size in SIZES:

@@ -10,11 +10,14 @@ PAYWALL LIVE 1219: the paywall is now E2, full screen (#paywall .pwes): the plan
 "Found the song but not the right version?" (it was 'Addify+'), the line under it his "Addify searches SoundCloud and
 YouTube for it." (there is no free-scans line), and there is no backdrop to tap, so the preview closes by X and Escape.
 
+PAYWALL_D=1 runs it on the new look (PAYWALL D 1226, test_pwd_kit.py).
+
 Usage: PW_BROWSER=chromium /usr/bin/python3 test_ownerpw1218.py [crate.html]
        PW_BROWSER=chrome uses the installed Google Chrome; default WebKit. Shots go to OWNERPW_SHOTS (default ./shots-ownerpw)."""
 import asyncio, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import test_promise_ledger as LG
+import test_pwd_kit as PD
 HTML = open(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "crate.html"), encoding="utf-8").read()
 OUT = os.environ.get("OWNERPW_SHOTS", os.path.join(HERE, "shots-ownerpw")); os.makedirs(OUT, exist_ok=True)
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Addify-iOS/1.1"
@@ -41,7 +44,7 @@ PW = r"""()=>{var ov=document.getElementById('paywall'), vis=function(e){if(!e) 
   plans:ov?[].map.call(ov.querySelectorAll('.pwplan'),function(p){return p.getAttribute('aria-label');}):[],
   checked:ov?[].map.call(ov.querySelectorAll('.pwplan'),function(p){return p.getAttribute('aria-checked');}):[],
   go:ov&&ov.querySelector('#pwgo')?{text:ov.querySelector('#pwgo').textContent, disabled:ov.querySelector('#pwgo').disabled, vis:vis(ov.querySelector('#pwgo'))}:null,
-  sub:((ov&&ov.querySelector('.pwesub'))||{}).textContent||'', legal:((ov&&ov.querySelector('#pwlegal'))||{}).textContent||'',
+  sub:((ov&&ov.querySelector('.pwesub,.pwd-sub'))||{}).textContent||'', legal:[].map.call(ov?ov.querySelectorAll('#pwterm,#pwlegal'):[],function(e){return e.textContent;}).join(' '),
   row:(function(b){return b?b.textContent.trim():null;})(document.getElementById('pfpw')),
   rowVis:vis(document.getElementById('pfpw')), rows:rows, pro:typeof PRO!=='undefined'?PRO:null,
   own:typeof OWN!=='undefined'?OWN:null, known:typeof PRO_KNOWN!=='undefined'?PRO_KNOWN:null,
@@ -50,7 +53,7 @@ PW = r"""()=>{var ov=document.getElementById('paywall'), vis=function(e){if(!e) 
 res = []
 def check(cid, what, ok, ev): res.append((cid, what, bool(ok), ev)); print(("PASS " if ok else "FAIL ") + cid + "  " + what + ("" if ok else "  " + json.dumps(ev, default=str)[:600]))
 def evs(ctx, since=0): return [u.split("e=")[1].split("&")[0] for u in ctx.reqs[since:] if "/ev?" in u]
-def pwevs(ctx, since=0): return [e for e in evs(ctx, since) if e.startswith("pw_")]
+def pwevs(ctx, since=0): return [e for e in evs(ctx, since) if e.startswith(("pw_", "pwd_"))]
 async def main():
     from playwright.async_api import async_playwright
     mock = LG.Mock(HTML); origin = mock.start()
@@ -69,7 +72,7 @@ async def main():
                 if route.request.url.startswith(origin): return await route.continue_()
                 return await route.fulfill(status=404, body="")
             await ctx.route("**/*", outside)
-            await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body='{"tryit":true}'))
+            await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(PD.add({"tryit": True}))))
             pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.errs = errs
             await pg.goto(origin + "/?engine=" + origin, wait_until="load")
             if wait: await pg.wait_for_timeout(wait)

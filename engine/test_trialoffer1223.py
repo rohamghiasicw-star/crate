@@ -1,11 +1,12 @@
 """TRIAL OFFER 1223 (CRATE_TRIAL_OFFER): the approved paywall, once per phone, after its first finished answer. Offline page +
 mock engine + StoreKit stand-in; nothing reaches live. Every phone runs at the same time.
+PAYWALL_D=1 runs it on the new look (PAYWALL D 1226, test_pwd_kit.py).
 Usage: PW_BROWSER=chrome /usr/bin/python3 test_trialoffer1223.py   (screenshots: TRIAL_SHOTS, default $TMPDIR/trial-shots)"""
 import asyncio, json, os, sys
 os.environ.setdefault("EDITLOCK_SHOTS", os.path.join(os.environ.get("TMPDIR", "/tmp"), "trial-shots"))
 import onbflags as F
 import test_editlock1219 as T
-LG = T.LG
+LG, PD = T.LG, T.PD
 OUT = os.environ.get("TRIAL_SHOTS", T.OUT); os.makedirs(OUT, exist_ok=True)
 NAME = os.environ.get("TRIAL_SONG", "Trial Song"); BY = os.environ.get("TRIAL_BY", "trial-uploader")
 bad = n = 0
@@ -31,7 +32,7 @@ BOTH = T.STORE   # both plans carry the trial, as in the App Store
 NONE = T.STORE.replace(",trial:'3 days free',trialValue:3,trialUnit:'day'", "")
 assert BOTH.count("trial:'3 days free'") == 2 and "trial:'3" not in NONE
 ST = """()=>{var p=document.getElementById('paywall'), o=!!p&&!p.hidden, x=document.getElementById('pwx'), r=x&&x.getBoundingClientRect(), t=function(s){var e=p&&p.querySelector(s); return e?e.textContent.replace(/\\u00a0/g,' ').replace(/\\s+/g,' ').trim():'';};
- return {open:o, h:o?t('#pwh'):'', edit:o?t('.pwe-edit'):'', by:o?t('.pwe-by'):'', lock:o&&!!p.querySelector('.pwelock'), go:o?t('#pwgo'):'', legal:o?t('#pwlegal'):'',
+ return {open:o, h:o?t('#pwh'):'', edit:o?t('.pwe-edit,.pwd-edit'):'', by:o?t('.pwe-by,.pwd-by'):'', lock:o&&!!p.querySelector('.pwelock,.pwd-lock'), go:o?t('#pwgo'):'', legal:o?(t('#pwterm')+' '+t('#pwlegal')).trim():'',
   x:!!(r&&r.width>=36&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)&&x.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))),
   over:o?p.querySelector('.pwes').scrollHeight-p.querySelector('.pwes').clientHeight:0, seen:localStorage.getItem('addify-trial-offer'),
   state:document.getElementById('app').getAttribute('data-state'), pin:!document.getElementById('onb').hidden, armed:!!TRIAL, used:scansUsed()}}"""
@@ -63,11 +64,13 @@ async def main():
             ctx.evs = []
             fl = {"tryit": True, "free_scans": 3, "onb_pw": False}
             if offer: fl["trial_offer"] = offer
+            fl = PD.add(fl)
 
             async def r(route):
                 u = route.request.url
                 if "/ev?" in u: ctx.evs.append(u.split("e=")[1].split("&")[0])
                 if "/onb/flags" in u: return await route.fulfill(status=200, content_type="application/json", body=json.dumps(fl))
+                if PD.pic(u): return await route.fulfill(status=200, content_type="image/png", body=PD.pic(u))
                 return await route.continue_() if u.startswith(origin) else await route.fulfill(status=404, body="")
             await ctx.route("**/*", r)
             pg = await ctx.new_page(); pg.errs = []; pg.on("pageerror", lambda e: pg.errs.append(str(e)[:200])); pg.set_default_timeout(20000)
@@ -130,11 +133,11 @@ async def main():
 
         async def bare():
             ctx, pg = await fresh(); await scan(pg, 54, False); s = await opened(pg, 10500)
-            check("a song with no exact upload: the usual example is the proof", s["open"] and s["edit"].startswith("Teach Me How to Dougie") and not pg.errs, [s, pg.errs]); await ctx.close()
+            check("a song with no exact upload: the usual example is the proof", s["open"] and s["edit"].startswith(PD.EX["edit"] if PD.ON else "Teach Me How to Dougie") and not pg.errs, [s, pg.errs]); await ctx.close()
 
         async def owner():
             ctx, pg = await fresh(offer="owner", owner=True); await scan(pg, 51); s = await opened(pg, 10500)
-            check("owner: sees it, and nothing is counted", s["open"] and not [e for e in ctx.evs if e.startswith(("pw_", "trial_"))] and not pg.errs, [s, ctx.evs, pg.errs]); await ctx.close()
+            check("owner: sees it, and nothing is counted", s["open"] and not [e for e in ctx.evs if e.startswith(("pw_", "pwd_", "trial_"))] and not pg.errs, [s, ctx.evs, pg.errs]); await ctx.close()
 
         async def buy():
             ctx, pg = await fresh(buy="success"); await scan(pg, 51); await pg.click("#vfy"); await opened(pg, 3500); await pg.click("#pwgo"); await pg.wait_for_timeout(1500); s = await st(pg)

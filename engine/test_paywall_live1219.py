@@ -19,11 +19,15 @@ F* the free button (ONB FREE 1219), G* the "Start scanning" way to the step.
 Screenshots of the real flow (not the mock) at 390x844 and 375x667 go to PWLIVE_SHOTS (default ./shots-paywall-live):
 onb-paywall-*, onb-start-*, e2-pill-*, plus-skip-*.
 
+PAYWALL_D=1 runs it with the new look on (PAYWALL D 1226, test_pwd_kit.py): the onboarding card must stay as it is, and the full-screen
+checks read the new screen; the ones about E2's own look (its two-tone headline, its motion) are left to test_paywall_d1226.py.
+
 Usage: PW_BROWSER=chrome /usr/bin/python3 test_paywall_live1219.py [crate.html]
        PW_BROWSER=chrome uses the installed Google Chrome, PW_BROWSER=chromium Playwright's; default WebKit."""
 import asyncio, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import test_promise_ledger as LG
+import test_pwd_kit as PD
 HTML = open(sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "crate.html"), encoding="utf-8").read()
 OUT = os.environ.get("PWLIVE_SHOTS", os.path.join(HERE, "shots-paywall-live")); os.makedirs(OUT, exist_ok=True)
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Addify-iOS/1.1"
@@ -53,6 +57,7 @@ LEGAL_Y_PLAY = ("3 days free, then $4.99 per month. Auto-renews until cancelled.
 H_ONB, S_ONB = "Shazam not finding that edit from Instagram?", "Addify finds exact edits, mashups and remixes."
 H_E2, S_E2 = "Found the song but not the right version?", "Addify searches SoundCloud and YouTube for it."
 EDIT = "Teach Me How to Dougie x Only Time - Cali Swag District x Enya (Mashup)"
+E2_EDIT, E2_BY, E2_SAVE, E2_LINE, E2_OPEN = (PD.EX["edit"], "exampler on SoundCloud", "Save 58%", "", ["pw_open", "pwd_open"]) if PD.ON else (EDIT, "aaron on SoundCloud", "SAVE 58%", "About $2.08 a month", ["pw_open"])
 # one read of whichever paywall is up: the onboarding card's step (prefix ob-) or E2 (#paywall)
 PW = r"""(which)=>{var onb=which==='onb', p=onb?'ob-':'', root=onb?document.getElementById('onbbody'):document.getElementById('paywall');
  var vis=function(e){if(!e) return false; var r=e.getBoundingClientRect(), c=getComputedStyle(e);
@@ -62,18 +67,18 @@ PW = r"""(which)=>{var onb=which==='onb', p=onb?'ob-':'', root=onb?document.getE
  var open=onb?(!!root&&root.classList.contains('obpw')&&!document.getElementById('onb').hidden):(!!root&&!root.hidden&&root.classList.contains('pwe'));
  var hd=root&&root.querySelector(onb?'#ob-pwh':'#pwh'), qi=hd&&hd.querySelector('.qi'), go=document.getElementById(p+'pwgo');
  var tiles=root?[].map.call(root.querySelectorAll('.pwplan'),function(t){return {checked:t.getAttribute('aria-checked'), label:t.getAttribute('aria-label'),
-   name:txt(t.querySelector('.tn')), tag:txt(t.querySelector('.pwetag')), price:txt(t.querySelector('.tpr')), per:txt(t.querySelector('.tper')),
+   name:txt(t.querySelector('.tn')), tag:txt(t.querySelector('.pwetag,.tsv')), price:txt(t.querySelector('.tpr')), per:txt(t.querySelector('.tper span')||t.querySelector('.tper')),
    small:txt(t.querySelector('.tsm')), green:!!t.querySelector('.tsm.pm'), disabled:t.disabled};}):[];
  var scroller=onb?root:(root&&root.querySelector('.pwes'));
  var dlg=onb?document.querySelector('#onb .onbcard'):(root&&root.querySelector('[role=dialog]'));
  return {open:open, h:txt(hd), qi:txt(qi), qiColor:qi?getComputedStyle(qi).color:'', hColor:hd?getComputedStyle(hd).color:'',
-  sub:txt(root&&root.querySelector(onb?'.obs':'.pwesub')),
-  found:txt(root&&root.querySelector('.pwe-found')), edit:txt(root&&root.querySelector('.pwe-edit')),
-  hi:txt(root&&root.querySelector('.pwe-edit span')), by:txt(root&&root.querySelector('.pwe-by')),
+  sub:txt(root&&root.querySelector(onb?'.obs':'.pwesub,.pwd-sub')),
+  found:txt(root&&root.querySelector('.pwe-found')), edit:txt(root&&root.querySelector('.pwe-edit,.pwd-edit')),
+  hi:txt(root&&root.querySelector('.pwe-edit span')), by:txt(root&&root.querySelector('.pwe-by,.pwd-by')),
   ig:!!(root&&root.querySelector('.pwereel .pwe-tt svg rect')), bars:root?root.querySelectorAll('.pwe-wave i').length:0,
   heroLabel:(root&&root.querySelector('.pwehero')||{getAttribute:function(){return '';}}).getAttribute('aria-label'),
   tiles:tiles, go:go?{text:go.textContent, disabled:go.disabled, vis:vis(go), box:box(go)}:null,
-  legal:txt(document.getElementById(p+'pwlegal')), msg:txt(document.getElementById(p+'pwm')),
+  legal:(txt(document.getElementById(p+'pwterm'))+' '+txt(document.getElementById(p+'pwlegal'))).trim(), msg:txt(document.getElementById(p+'pwm')),
   links:root?[].map.call(root.querySelectorAll('.pwelinks a'),function(a){return [a.textContent,a.getAttribute('href'),a.getAttribute('target')];}):[],
   notnow:vis(document.getElementById('ob-pwno')), free:(function(f){if(!f) return null; var c=getComputedStyle(f);
     return {text:txt(f), vis:vis(f), box:box(f), tag:f.tagName, bg:c.backgroundColor, bw:parseFloat(c.borderTopWidth)||0, bc:c.borderTopColor, color:c.color,
@@ -96,7 +101,7 @@ FINISH = "()=>{document.getAnimations().forEach(function(a){try{if(a.effect&&a.e
 res = []
 def check(cid, what, ok, ev): res.append((cid, what, bool(ok), ev)); print(("PASS " if ok else "FAIL ") + cid + "  " + what + ("" if ok else "  " + json.dumps(ev, default=str)[:700]))
 def evs(ctx, since=0): return [u.split("e=")[1].split("&")[0] for u in ctx.reqs[since:] if "/ev?" in u]
-def pwevs(ctx, since=0): return [e for e in evs(ctx, since) if e.startswith("pw_") or e.startswith("onb_pw_")]
+def pwevs(ctx, since=0): return [e for e in evs(ctx, since) if e.startswith(("pw_", "pwd_", "onb_pw_"))]
 SIZES = {"390x844": (390, 844, 47, 34), "375x667": (375, 667, 20, 0)}
 async def main():
     from playwright.async_api import async_playwright
@@ -119,7 +124,7 @@ async def main():
                 if route.request.url.startswith(origin): return await route.continue_()
                 return await route.fulfill(status=404, body="")
             await ctx.route("**/*", outside)
-            flags = {"tryit": True}
+            flags = PD.add({"tryit": True})
             if free is not None: flags["free_scans"] = free   # FREE SCANS 1219: the server's number (no answer: the page's default, 3)
             await ctx.route("**/onb/flags*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(flags)))
             pg = await ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)[:200])); pg.errs = errs
@@ -199,10 +204,10 @@ async def main():
         #      follow a late plan answer
         LAYOUT = r"""(which)=>{var onb=which==='onb', root=onb?document.getElementById('onbbody'):document.querySelector('#paywall .pwes');
           var r=function(e){var b=e.getBoundingClientRect(); return {t:Math.round(b.top),b:Math.round(b.bottom),l:Math.round(b.left),r:Math.round(b.right)};};
-          var found=root.querySelector('.pwe-found'), dots=document.getElementById('onbdots'), m=document.getElementById((onb?'ob-':'')+'pwm');
+          var found=root.querySelector('.pwe-found,.pwd-cov'), dots=document.getElementById('onbdots'), m=document.getElementById((onb?'ob-':'')+'pwm');
           var links=[].map.call(root.querySelectorAll('.pwelinks a'),function(a){var b=a.getBoundingClientRect(), x=b.left+b.width/2;
             return b.height>=43.5&&[b.top+2,b.top+b.height/2,b.bottom-2].every(function(y){var e=document.elementFromPoint(x,y); return !!e&&(e===a||a.contains(e));});});
-          return {hero:r(root.querySelector('.pwehero')), found:r(found), dots:dots&&dots.children.length?r(dots):null, go:r(document.getElementById((onb?'ob-':'')+'pwgo')),
+          return {hero:r(root.querySelector('.pwehero,.pwd-hero')), found:r(found), dots:dots&&dots.children.length?r(dots):null, go:r(document.getElementById((onb?'ob-':'')+'pwgo')),
             msg:m&&!m.hidden?{text:m.textContent, box:r(m)}:null, links:links};}"""
         async def _s1b():
             ctx, pg = await fresh("375x667", pwm={"pro": False})
@@ -425,18 +430,18 @@ async def main():
                 check("E1", lab + ": the free-scan pill opens E2 full screen (edge to edge), a dialog named Addify Plus with the focus in it",
                       s["open"] and s["box"]["t"] == 0 and s["box"]["l"] == 0 and s["box"]["w"] == s["vw"] and s["box"]["h"] == s["vh"] and
                       s["dlgLabel"] == "Addify Plus" and s["focusIn"], s)
-                check("C3", lab + ": E2 copy word for word, 'Found the song but' muted on its own line",
-                      s["h"] == H_E2 and s["sub"] == S_E2 and s["qi"] == "Found the song but" and s["qiColor"] != s["hColor"], [s["h"], s["sub"], s["qi"]])
+                check("C3", lab + ": E2 copy word for word, 'Found the song but' muted on its own line" + (" (one colour on the new look)" if PD.ON else ""),
+                      s["h"] == H_E2 and s["sub"] == S_E2 and s["qi"] == "Found the song but" and (s["qiColor"] != s["hColor"]) is not PD.ON, [s["h"], s["sub"], s["qi"]])
                 t = s["tiles"]
                 check("E2", lab + ": the same proof, tiles, button, terms and links, and a Close button",
-                      s["edit"] == EDIT and s["found"] == "Exact version found" and s["by"] == "aaron on SoundCloud" and s["ig"] and
-                      len(t) == 2 and t[0]["checked"] == "true" and t[0]["name"] == "Monthly" and t[1]["small"] == "About $2.08 a month" and t[1]["tag"] == "SAVE 58%" and
+                      s["edit"] == E2_EDIT and s["by"] == E2_BY and (PD.ON or s["found"] == "Exact version found" and s["ig"]) and
+                      len(t) == 2 and t[0]["checked"] == "true" and t[0]["name"] == "Monthly" and t[1]["small"] == E2_LINE and t[1]["tag"] == E2_SAVE and
                       s["go"]["text"] == "Start 3-day free trial" and s["legal"] == LEGAL_Y and len(s["links"]) == 3 and
                       s["x"] and s["x"]["vis"] and s["x"]["label"] == "Close" and not s["notnow"], s)
                 check("C4", lab + ": no 'Cancel by' and no free-scan count on E2", "cancel by" not in s["all"].lower() and "free scan" not in s["all"].lower(), s["all"])
                 check("L2", lab + ": everything on one screen, no scrolling, the button fully on screen",
                       s["scroll"][0] <= s["scroll"][1] + 1 and s["go"]["box"]["b"] <= s["vh"] and s["overX"] <= 0, [s["scroll"], s["go"]["box"], s["vh"]])
-                check("S6", lab + ": /ev counts pw_open", evs(ctx, n0) == ["pw_open"], evs(ctx, n0))
+                check("S6", lab + ": /ev counts pw_open", evs(ctx, n0) == E2_OPEN, evs(ctx, n0))
                 n1 = len(ctx.reqs)
                 await pg.click("#pwx"); await pg.wait_for_timeout(400)
                 s2 = await pw(pg, "e2")
@@ -448,7 +453,7 @@ async def main():
             n0 = len(ctx.reqs)
             await pg.click("#upbtn"); await pg.wait_for_timeout(800)
             s = await pw(pg, "e2")
-            check("E4", "Upgrade on the You tab opens the same E2, counted", s["open"] and s["h"] == H_E2 and len(s["tiles"]) == 2 and evs(ctx, n0) == ["pw_open"], [s, evs(ctx, n0)])
+            check("E4", "Upgrade on the You tab opens the same E2, counted", s["open"] and s["h"] == H_E2 and len(s["tiles"]) == 2 and evs(ctx, n0) == E2_OPEN, [s, evs(ctx, n0)])
             await pg.keyboard.press("Escape"); await pg.wait_for_timeout(300)
             s2 = await pw(pg, "e2")
             check("E5", "Escape closes E2", not s2["open"], s2["open"])
@@ -494,7 +499,8 @@ async def main():
             check("M2", "Reduce Motion: nothing animates and the finished proof (card, title, found pill) shows at once",
                   r["running"] == 0 and r["found"] == "1" and r["card"] == "1" and r["scan"] == "0" and r["clip"] in ("none", ""), r)
             await ctx.close()
-        await section("s6", _s6)
+        if PD.ON: print("SKIP M1, M2: E2's own motion (the new look's is in test_paywall_d1226.py)")
+        else: await section("s6", _s6)
 
         # ---- 7. Android: the card's terms name Google Play, as E2's always did
         async def _s7():

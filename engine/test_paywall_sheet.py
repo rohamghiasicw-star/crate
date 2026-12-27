@@ -17,6 +17,10 @@ behaviour checked here is unchanged; the checks that read the sheet's own layout
 line, full screen instead of a dimmed backdrop, and the dark ground held in either theme. test_paywall_live1219.py
 covers E2's own look and the onboarding card.
 
+MONTHLY FIRST 1224 (Roham, Thu 24 Dec 2026: "yes, do monthly first then"): Monthly is tile 0 and picked, Yearly is tile 1. Only
+Yearly has a trial in this file's stand-in store, so the screen opens on "Continue" and "$4.99 per month."
+PAYWALL_D=1 runs the same checks on the new look (PAYWALL D 1226, test_pwd_kit.py).
+
 Usage: /usr/bin/python3 engine/test_paywall_sheet.py [--file crate.html] [--shots DIR]
 Exit 0 = every check passed.
 """
@@ -24,7 +28,9 @@ import argparse, asyncio, os, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import json  # noqa: E402
 import test_promise_ledger as LG  # noqa: E402
+import test_pwd_kit as PD  # noqa: E402
 
 YEARLY = "com.addify.app.unlimited.yearly"
 MONTHLY = "com.addify.app.unlimited.monthly"
@@ -35,6 +41,7 @@ LEGAL_M = ("$4.99 per month. Auto-renews until cancelled. Cancel anytime in your
 LEGAL_Y_NOTRIAL = ("$24.99 per year. Auto-renews until cancelled. Cancel anytime in your Apple ID "
                    "settings at least 24 hours before renewal.")
 H_E2, S_E2 = "Found the song but not the right version?", "Addify searches SoundCloud and YouTube for it."
+SAVE, LINE_Y, LINE_M = ("Save 58%", "", "") if PD.ON else ("SAVE 58%", "About $2.08 a month", "Billed every month")   # the new tiles say the price and the saving only
 
 STORE = r"""
 window.ADDIFY_NATIVE={platform:'ios',version:'paywall-test',share:true,store:true};
@@ -89,16 +96,16 @@ SHEET = r"""() => {
   var t=function(sel){var e=ov.querySelector(sel); return e&&vis(e)?e.textContent.replace(/\s+/g,' ').trim():'';};
   var plans=[].map.call(ov.querySelectorAll('.pwplan'),function(r){return {
     checked:r.getAttribute('aria-checked'), name:(r.querySelector('.tn')||{}).textContent||'',
-    tag:(r.querySelector('.pwetag')||{}).textContent||'', line:(r.querySelector('.tsm')||{}).textContent||'',
-    price:(r.querySelector('.tpr')||{}).textContent||'', per:(r.querySelector('.tper')||{}).textContent||''};});
+    tag:(r.querySelector('.pwetag,.tsv')||{}).textContent||'', line:(r.querySelector('.tsm')||{}).textContent||'',
+    price:(r.querySelector('.tpr')||{}).textContent||'', per:(r.querySelector('.tper span')||r.querySelector('.tper')||{}).textContent||''};});
   var go=document.getElementById('pwgo'), gr=go.getBoundingClientRect();
-  var over=[].filter.call(S.querySelectorAll('*'),function(e){return e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflowX!=='visible';}).length;
+  var over=[].filter.call(S.querySelectorAll('*'),function(e){var c=getComputedStyle(e); return e.scrollWidth>e.clientWidth+1&&c.overflowX!=='visible'&&c.textOverflow!=='ellipsis';}).length;   // a name that ends in \u2026 is meant to
   var sr=S.getBoundingClientRect(), links=[].map.call(ov.querySelectorAll('.pwelinks a'),function(a){return [a.textContent,a.getAttribute('href'),a.getAttribute('target')];});
-  return {open:vis(S), title:t('#pwh'), sub:t('.pwesub'), plans:plans, wait:t('.pwewait'), all:S.textContent.replace(/\s+/g,' '),
+  return {open:vis(S), title:t('#pwh'), sub:t('.pwesub,.pwd-sub'), plans:plans, wait:t('.pwewait'), all:S.textContent.replace(/\s+/g,' '),
     btn:go.textContent, btnDisabled:go.disabled, btnTop:gr.top, btnBottom:gr.bottom, vh:innerHeight, vw:innerWidth,
     btnVisible:gr.top>=0&&gr.bottom<=innerHeight+0.5&&gr.height>=44,
-    legal:t('#pwlegal'), msg:t('#pwm'), links:links, overflowX:over, sheetTop:sr.top, sheetLeft:sr.left, sheetRight:sr.right,
-    sheetBottom:sr.bottom, sheetBgImage:getComputedStyle(S).backgroundImage, card:getComputedStyle(ov).getPropertyValue('--card').trim(),
+    legal:(t('#pwterm')+' '+t('#pwlegal')).trim(), msg:t('#pwm'), links:links, overflowX:over, sheetTop:sr.top, sheetLeft:sr.left, sheetRight:sr.right,
+    sheetBottom:sr.bottom, sheetBgImage:getComputedStyle(S).backgroundImage, sheetBg:getComputedStyle(S).backgroundColor, card:getComputedStyle(ov).getPropertyValue('--card').trim(),
     textColor:getComputedStyle(S).color, scrolls:S.scrollHeight>S.clientHeight+1,
     oldClasses:document.querySelectorAll('.pwc,.pwbuy,.pwp,.pwf,#paywall .pws,#paywall .pwname,#paywall .pwgrab').length,
     under:document.getElementById('app').getAttribute('data-state'),
@@ -137,6 +144,8 @@ async def main_async(html, shots):
 
             async def outside(route):
                 u = route.request.url
+                if PD.ON and u.startswith(origin + "/onb/flags"):
+                    return await route.fulfill(status=200, content_type="application/json", body=json.dumps(PD.add({"tryit": False})))
                 if u.startswith(origin):
                     return await route.continue_()
                 if u.startswith("https://w.soundcloud.com/player/api.js"):
@@ -196,18 +205,18 @@ async def main_async(html, shots):
                     st = await pg.evaluate(SHEET)
                 lab = "%s %dx%d text %d%%" % (tag, w, h, round(zoom * 100))
                 sz = "%s-%d" % (tag, round(zoom * 100))
-                y, m = (st.get("plans") or [{}, {}])[:2] if len(st.get("plans") or []) >= 2 else ({}, {})
+                m, y = (st.get("plans") or [{}, {}])[:2] if len(st.get("plans") or []) >= 2 else ({}, {})
                 out.check("Y1", "%s: E2 over the real Match found screen (final result state 'locked' underneath)" % lab,
                           st.get("open") and st.get("under") == "locked" and st.get("matchFound"), (st.get("under"), st.get("matchFound")))
-                out.check("Y2", "%s: yearly first and selected, SAVE 58%%, 'About $2.08 a month', $24.99 per year" % lab,
-                          y.get("checked") == "true" and y.get("name") == "Yearly" and y.get("tag") == "SAVE 58%"
-                          and y.get("line") == "About $2.08 a month" and y.get("price") == "$24.99"
+                out.check("Y2", "%s: yearly second, not selected, %s, $24.99 per year" % (lab, SAVE),
+                          y.get("checked") == "false" and y.get("name") == "Yearly" and y.get("tag") == SAVE
+                          and y.get("line") == LINE_Y and y.get("price") == "$24.99"
                           and y.get("per") == "per year", y)
-                out.check("Y3", "%s: monthly tile 'Billed every month', $4.99 per month, unselected" % lab,
-                          m.get("checked") == "false" and m.get("name") == "Monthly" and m.get("line") == "Billed every month"
+                out.check("Y3", "%s: monthly first and selected, $4.99 per month" % lab,
+                          m.get("checked") == "true" and m.get("name") == "Monthly" and m.get("line") == LINE_M
                           and m.get("price") == "$4.99" and m.get("per") == "per month" and not m.get("tag"), m)
-                out.check("Y4", "%s: button 'Start 3-day free trial' and the yearly legal line" % lab,
-                          st.get("btn") == "Start 3-day free trial" and not st.get("btnDisabled") and st.get("legal") == LEGAL_Y,
+                out.check("Y4", "%s: button 'Continue' (no trial on monthly in this store) and the monthly legal line" % lab,
+                          st.get("btn") == "Continue" and not st.get("btnDisabled") and st.get("legal") == LEGAL_M,
                           (st.get("btn"), st.get("legal")))
                 # E2 at 100% is one screen; scaled to 135% (a large-text stand-in: the app's sizes are fixed, so iOS
                 # Larger Text never does this) it scrolls, and scrolled to the end the button is fully on screen
@@ -219,15 +228,15 @@ async def main_async(html, shots):
                           st.get("btnVisible") and st.get("overflowX") == 0 and st.get("sheetLeft") >= 0
                           and st.get("sheetRight") <= w + 0.5 and (zoom != 1.0 or not st.get("scrolls")),
                           {k: st.get(k) for k in ("btnTop", "btnBottom", "vh", "overflowX", "sheetLeft", "sheetRight", "scrolls")})
-                await pg.screenshot(path=os.path.join(shots, "%s-yearly.png" % sz))
+                await pg.screenshot(path=os.path.join(shots, "%s-monthly.png" % sz))
                 await pg.tap(".pwplan[data-i='1']")
                 await pg.wait_for_timeout(250)
                 st = await pg.evaluate(SHEET)
-                y, m = st["plans"][0], st["plans"][1]
-                out.check("M1", "%s: tapping Monthly moves the selection, button reads 'Continue', monthly legal line" % lab,
-                          m["checked"] == "true" and y["checked"] == "false" and st["btn"] == "Continue"
-                          and st["legal"] == LEGAL_M and st["btnVisible"], (m["checked"], st["btn"], st["legal"]))
-                await pg.screenshot(path=os.path.join(shots, "%s-monthly.png" % sz))
+                m, y = st["plans"][0], st["plans"][1]
+                out.check("M1", "%s: tapping Yearly moves the selection, button reads 'Start 3-day free trial', yearly legal line" % lab,
+                          y["checked"] == "true" and m["checked"] == "false" and st["btn"] == "Start 3-day free trial"
+                          and st["legal"] == LEGAL_Y and st["btnVisible"], (y["checked"], st["btn"], st["legal"]))
+                await pg.screenshot(path=os.path.join(shots, "%s-yearly.png" % sz))
                 out.check("E0", "%s: no page errors" % lab, not pg.errs, pg.errs)
                 await ctx.close()
 
@@ -267,19 +276,25 @@ async def main_async(html, shots):
 
         ctx = await ctx_for(W, H, D)
         pg = await page_with(ctx, {"products": "notrial"})
-        st = await opened(pg)
-        y = st["plans"][0]
-        out.check("T1", "Apple ID not eligible for the trial: no trial words, button 'Continue'",
-                  y["line"] == "About $2.08 a month" and st["btn"] == "Continue" and st["legal"] == LEGAL_Y_NOTRIAL
-                  and y["tag"] == "SAVE 58%", (y, st["btn"], st["legal"]))
+        await opened(pg)
+        await pg.tap(".pwplan[data-i='1']")
+        await pg.wait_for_timeout(200)
+        st = await pg.evaluate(SHEET)
+        y = st["plans"][1]
+        out.check("T1", "Apple ID not eligible for the trial: no trial words on yearly either, button 'Continue'",
+                  y["line"] == LINE_Y and st["btn"] == "Continue" and st["legal"] == LEGAL_Y_NOTRIAL
+                  and y["tag"] == SAVE, (y, st["btn"], st["legal"]))
         await ctx.close()
 
         ctx = await ctx_for(W, H, D)
         pg = await page_with(ctx, {"products": "oldbuild"})
-        st = await opened(pg)
-        y = st["plans"][0]
-        out.check("T2", "Build without the new fields: SAVE 58% and the 3-day trial still come out right",
-                  y["tag"] == "SAVE 58%" and st["btn"] == "Start 3-day free trial" and st["legal"] == LEGAL_Y, (y, st["btn"]))
+        await opened(pg)
+        await pg.tap(".pwplan[data-i='1']")
+        await pg.wait_for_timeout(200)
+        st = await pg.evaluate(SHEET)
+        y = st["plans"][1]
+        out.check("T2", "Build without the new fields: the saving and the 3-day trial still come out right",
+                  y["tag"] == SAVE and st["btn"] == "Start 3-day free trial" and st["legal"] == LEGAL_Y, (y, st["btn"]))
         await ctx.close()
 
         ctx = await ctx_for(W, H, D)
@@ -289,19 +304,19 @@ async def main_async(html, shots):
         await pg.wait_for_timeout(300)
         st = await pg.evaluate(SHEET)
         buys = await pg.evaluate("()=>__calls.filter(function(c){return c.op==='buy';})")
-        out.check("B1", "Start 3-day free trial buys the yearly product",
-                  len(buys) == 1 and buys[0].get("id") == YEARLY, buys)
+        out.check("B1", "The button buys the plan that is picked, monthly",
+                  len(buys) == 1 and buys[0].get("id") == MONTHLY, buys)
         out.check("B2", "A pending purchase says so on the sheet",
                   st["msg"] == "Your purchase is pending. Addify Plus turns on as soon as the App Store confirms it.", st["msg"])   # round 3: one product name
-        # ROUND 5C (IAP-R5-2): a pending purchase now holds the sheet, so Monthly and Continue buy nothing while it waits
-        # (this check used to buy Monthly over the pending one). Monthly + a cancel moved to a fresh sheet below.
+        # ROUND 5C (IAP-R5-2): a pending purchase now holds the sheet, so the other plan and the button buy nothing while it waits
+        # (this check used to buy the other one over it). The other plan + a cancel moved to a fresh sheet below.
         await pg.tap(".pwplan[data-i='1']", force=True)
         await pg.wait_for_timeout(200)
         await pg.tap("#pwgo", force=True)
         await pg.wait_for_timeout(300)
         held = await pg.evaluate("()=>__calls.filter(function(c){return c.op==='buy';})")
         st = await pg.evaluate(SHEET)
-        out.check("B3a", "While a purchase is pending, Monthly and Continue buy nothing and the pending line stays",
+        out.check("B3a", "While a purchase is pending, the other plan and the button buy nothing and the pending line stays",
                   len(held) == 1 and st["msg"] == "Your purchase is pending. Addify Plus turns on as soon as the App Store confirms it."
                   and st["btnDisabled"] and st["open"], (held, st["msg"], st["btnDisabled"]))
         await ctx.close()
@@ -315,8 +330,8 @@ async def main_async(html, shots):
         await pg.wait_for_timeout(300)
         buys = await pg.evaluate("()=>__calls.filter(function(c){return c.op==='buy';})")
         st = await pg.evaluate(SHEET)
-        out.check("B3", "Continue on Monthly buys the monthly product; a cancel shows no error",
-                  len(buys) == 1 and buys[0].get("id") == MONTHLY and not st["msg"] and st["open"], (buys, st["msg"]))
+        out.check("B3", "With Yearly picked it buys the yearly product; a cancel shows no error",
+                  len(buys) == 1 and buys[0].get("id") == YEARLY and not st["msg"] and st["open"], (buys, st["msg"]))
         await ctx.close()
 
         ctx = await ctx_for(W, H, D)
@@ -355,9 +370,9 @@ async def main_async(html, shots):
         out.check("K2", "E2's copy, Roham's word for word (PAYWALL LIVE 1219; it replaces 'Addify+' and the free-scans line)",
                   st["title"] == H_E2 and st["sub"] == S_E2, (st["title"], st["sub"]))
         out.check("K3", "Old paywall markup is gone (the sheet's .pws / .pwname / .pwgrab too)", st["oldClasses"] == 0, st["oldClasses"])
-        out.check("K4", "Full screen, edge to edge, on the dark ground (#17141F under E2's gradient)",
+        out.check("K4", "Full screen, edge to edge, on the dark ground (#17141F, under E2's gradient, flat on the new look)",
                   st["sheetTop"] == 0 and st["sheetLeft"] == 0 and st["sheetRight"] == W and st["sheetBottom"] == H
-                  and "gradient" in st["sheetBgImage"] and st["card"].lower() == "#17141f",
+                  and ("gradient" in st["sheetBgImage"] if not PD.ON else st["sheetBgImage"] == "none" and st["sheetBg"] == "rgb(23, 20, 31)") and st["card"].lower() == "#17141f",
                   {k: st.get(k) for k in ("sheetTop", "sheetLeft", "sheetRight", "sheetBottom", "card")})
         await pg.evaluate("()=>{PW_AFTER='x';}")
         await pg.tap("#pwx")
@@ -377,7 +392,7 @@ async def main_async(html, shots):
         st = await pg.evaluate(SHEET)
         out.check("C3", "Escape closes it", not st.get("open"), st)
         await opened(pg)
-        await pg.evaluate("""()=>{var S=document.querySelector('.pwes'), g=document.querySelector('.pwehero'), r=g.getBoundingClientRect();
+        await pg.evaluate("""()=>{var S=document.querySelector('.pwes'), g=document.querySelector('.pwehero,.pwd-hero'), r=g.getBoundingClientRect();
           var mk=function(y){var o={identifier:1,target:g,clientX:r.left+20,clientY:y,pageX:r.left+20,pageY:y};try{return new Touch(o);}catch(_){return o;}};
           var ev=function(t,y){var T=t==='touchend'?[]:[mk(y)],C=[mk(y)],e;try{e=new TouchEvent(t,{bubbles:true,cancelable:true,touches:T,changedTouches:C});if(!e.touches||e.touches.length!==T.length)throw 0;}catch(_){e=new Event(t,{bubbles:true,cancelable:true});Object.defineProperty(e,'touches',{value:T});Object.defineProperty(e,'changedTouches',{value:C});Object.defineProperty(e,'targetTouches',{value:T});}S.dispatchEvent(e);};
           ev('touchstart',r.top); ev('touchmove',r.top+60); ev('touchmove',r.top+140); ev('touchend',r.top+140);}""")
@@ -385,7 +400,7 @@ async def main_async(html, shots):
         st = await pg.evaluate(SHEET)
         out.check("C4", "Dragging the screen down closes it", not st.get("open"), st)
         await opened(pg)
-        await pg.evaluate("""()=>{var S=document.querySelector('.pwes'), g=document.querySelector('.pwehero'), r=g.getBoundingClientRect();
+        await pg.evaluate("""()=>{var S=document.querySelector('.pwes'), g=document.querySelector('.pwehero,.pwd-hero'), r=g.getBoundingClientRect();
           var mk=function(y){var o={identifier:1,target:g,clientX:r.left+20,clientY:y,pageX:r.left+20,pageY:y};try{return new Touch(o);}catch(_){return o;}};
           var ev=function(t,y){var T=t==='touchend'?[]:[mk(y)],C=[mk(y)],e;try{e=new TouchEvent(t,{bubbles:true,cancelable:true,touches:T,changedTouches:C});if(!e.touches||e.touches.length!==T.length)throw 0;}catch(_){e=new Event(t,{bubbles:true,cancelable:true});Object.defineProperty(e,'touches',{value:T});Object.defineProperty(e,'changedTouches',{value:C});Object.defineProperty(e,'targetTouches',{value:T});}S.dispatchEvent(e);};
           ev('touchstart',r.top); ev('touchmove',r.top+30); ev('touchend',r.top+30);}""")

@@ -6,6 +6,7 @@ import asyncio, hashlib, json, os, subprocess, sys
 os.environ.setdefault("PWLIVE_SHOTS", os.path.join(os.environ.get("TMPDIR", "/tmp"), "onbshort-shots"))
 import onbflags as F
 import test_paywall_live1219 as T
+import test_pwd_kit as PD
 
 BASE = {"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "1", "CRATE_ONB_PAYWALL": "0", "CRATE_ONB_EX_DIR": os.environ.get("CRATE_ONB_EX_DIR", "")}
 F.reload(BASE); OFF, OFF_SEEN = F.flags(None), F.flags(None, ex=False)
@@ -46,6 +47,7 @@ async def fresh(b, origin, size, on=True, store="", platform="ios", flags=None):
         if not u.startswith(origin):
             if route.request.is_navigation_request():
                 ctx.out.append(u); return await route.fulfill(status=204, body="")      # the app opens instead: the page stays where it is
+            if PD.pic(u): return await route.fulfill(status=200, content_type="image/png", body=PD.pic(u))   # PAYWALL_D=1 only
             return await route.fulfill(status=404, body="")
         p = u[len(origin):]
         if p.startswith("/ev?"): ctx.evs.append(p.split("e=")[1])
