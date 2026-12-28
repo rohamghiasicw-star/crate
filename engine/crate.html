@@ -8933,7 +8933,7 @@ function renderProf(){
     '<div class="sect">Manage</div><div class="setlist">'+
       // UI CLEANUP 2026-12-10 (Konnor's visual brief): no leading icons (the X icons are gone), and Delete account is
       // plain muted underlined text under the lists. Same button, same id, same confirm() and erase below, in the app.
-      (loadCrate().length?'<button class="setrow" id="pfexp"><span class="st">Export finds</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // nothing to export: no row
+      '<button class="setrow" id="pfexp"'+(loadCrate().length?'':' disabled')+'><span class="st">Export finds</span><span class="go2">'+IC.rchev+'</span></button>'+   // 2026-12-28 (Gabe): stays put after Clear finds, dimmed while there is nothing to export
       '<button class="setrow" id="pfclear"><span class="st">Clear finds</span><span class="go2">'+IC.rchev+'</span></button>'+
       (planOn()?'<button class="setrow" id="pfcancel"><span class="st">Manage subscription</span><span class="go2">'+IC.rchev+'</span></button>':'')+
       '<a class="setrow" id="pfpriv" target="_blank" rel="noopener"><span class="st">Privacy policy</span><span class="go2">'+IC.rchev+'</span></a>'+
