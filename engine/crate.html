@@ -10362,7 +10362,9 @@ function startListen(){
   startListen._ac=ac;
   errHide(); LISTEN_AGAIN=false;                    // ROUND 5B: a mic message from the last try goes
   nav0('listening'); document.getElementById('lstate').textContent='Starting the mic';
-  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+  /* LISTEN 2026-12-27 (Konnor: "it didn't go through"): plain {audio:true} records through the phone's call processing,
+     whose echo and noise filters take music out as background. Off = the raw mic. Unsupported names are ignored. */
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(function(stream){
     if(g!==lGen){stream.getTracks().forEach(function(t){t.stop();}); return;}
     lStream=stream;
     /* real levels - the bars move because the mic hears, not because a loop runs */
