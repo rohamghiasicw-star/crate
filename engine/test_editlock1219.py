@@ -257,7 +257,7 @@ async def main():
                 check("F1-%d" % N, "Server says %d: FREE_SCANS is %d, the pill reads '%d left' with %d bars, the phone keeps %d for the next launch" % (N, N, N, N, N),
                       c["free"] == N and c["pill"] == "%d left" % N and c["pillBars"] == N and c["pillLabel"] == "%d free scans left" % N and kept == str(N), c)
                 await pg.click("#tb-prof"); await pg.wait_for_timeout(600)
-                you = await pg.evaluate("()=>(document.querySelector('#profbody .avarow div > span')||{}).textContent||''")
+                you = await pg.evaluate("()=>(document.querySelector('#profbody .pfplan')||{}).textContent||''")
                 check("F2-%d" % N, "Server says %d: the You tab says 'Free · %d scans left'" % (N, N), you == "Free · %d scans left" % N, you)
                 # ONB FREE 1219: the onboarding card's paywall step says the same number on its free button (was "Not now")
                 await pg.evaluate("()=>{nav('idle'); openOnb(2,'first');}"); await pg.wait_for_timeout(600)

@@ -11064,7 +11064,27 @@ def _cleanup(d):
 
 LISTEN_BUDGET = float(os.environ.get("CRATE_LISTEN_BUDGET", "30"))
 
-def identify_mic(blob, kind):
+def _listen_in(raw, kind, mode, owner):
+    """One line per recording: length and loudness, never the sound. An OWNER's own recording is also kept (last 6), to hear
+    what an iPhone really sends (Listen found 10 songs in 104 iPhone tries, 12 to 28 Dec 2026). Never fails a listen."""
+    try:
+        import shutil, subprocess
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-i", raw, "-af", "volumedetect", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=6).stderr
+        g = lambda p: (re.findall(p, r) or [None])[-1]
+        E.tlog("listen_in", 0.0, kb=os.path.getsize(raw) // 1000, kind=kind, m=mode, at=g(r"time=([\d:.]+)"),
+               mean=g(r"mean_volume: (-?[\d.]+|-inf)"), peak=g(r"max_volume: (-?[\d.]+|-inf)"), owner=bool(owner))
+        if owner:
+            d = os.path.join(os.environ.get("CRATE_DATA_DIR") or tempfile.gettempdir(), "listen_owner")
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            shutil.copy(raw, os.path.join(d, "%d-%s.%s" % (time.time(), re.sub(r"[^a-z]", "", mode or "")[:4], kind)))
+            for f in sorted(os.listdir(d))[:-6]:
+                os.unlink(os.path.join(d, f))
+    except Exception:
+        pass
+
+
+def identify_mic(blob, kind, mode="", owner=None):
     """/listen - name whatever the mic heard. No link, no comments, no edit hunt:
     the answer is the base song plus the measured speed, Shazam-style. The blob is
     whatever MediaRecorder produced (webm/ogg/mp4) - ffmpeg reads all of them, and
@@ -11075,6 +11095,7 @@ def identify_mic(blob, kind):
     try:
         with open(raw, "wb") as f:
             f.write(blob)
+        _listen_in(raw, kind, mode, owner)
         _scan = _FS.scan_begin() if _FS.PACE else None      # server-kit, see _phase1
         if _scan is not None:
             # FIX 4 round 3, see _phase1 (a recording has no comments to name it from)
@@ -15375,7 +15396,7 @@ class H(BaseHTTPRequestHandler):
                             _res = {"busy": _why}
                             return self._send_busy("/listen", "listen", _why)
                     _FS.SCAN.set(None)          # FIX 4: a kept-alive thread's last scan is not this one
-                    _res = identify_mic(body, kind)
+                    _res = identify_mic(body, kind, (parse_qs(u.query).get("m") or [""])[0][:4], OWN.who(self))
                     return self._send(200, _res)
                 finally:
                     if _gtok is not None:
