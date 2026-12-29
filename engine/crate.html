@@ -2830,20 +2830,26 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
 .pwd-find{min-width:0;min-height:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end}
 .pwd-cov{flex:0 1 auto;min-height:0;width:auto;height:40%;height:min(calc(60cqh - 48px),calc((var(--w) - 52px) / 2));aspect-ratio:1;border-radius:8px;object-fit:cover;background:var(--raise)}
 .pwd-edit{flex:none;max-width:100%;margin-top:calc(8px + 4 * var(--u));font-size:17px;line-height:22px;font-weight:600;
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere;text-wrap:pretty;
-  text-align:left;unicode-bidi:plaintext}
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden;overflow-wrap:anywhere;text-wrap:balance;
+  text-align:left;unicode-bidi:plaintext}   /* balance, as the app's result title: Safari's `pretty` took a line more than it needed on one title in ten */
 .pwd-by{flex:none;max-width:100%;margin:4px 0 -4px;font-size:13px;line-height:18px;letter-spacing:-.015em;color:var(--muted);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* -4px: its letters stand on the reel's bottom edge */
 /* the last free scan: the cover, title and uploader aren't in the page at all, only a lock and the approved line */
 .pwd-lock{flex:none;height:40%;height:min(calc(60cqh - 48px),calc((var(--w) - 52px) / 2));aspect-ratio:1;display:grid;place-items:center;border-radius:8px;background:var(--raise2);color:var(--text)}
 .pwd-lock svg{width:36px;height:36px;stroke-width:1.6}
 .pwd-lock+.pwd-edit{margin-bottom:-5px}
+/* .pwd-tall: no free button, so the reel is taller and the column beside it reaches the X. Its top 44px stay free (the X's 32px circle and 12 more): a
+   five-line title pushed the cover up under it. On the biggest phones the cover fills its column: it stopped 5 to 12px short of the
+   edge the X, the tile and the button all end on */
+@media (min-height:780px){.pwd-tall .pwd-find{padding-top:44px}}
+@media (min-height:780px) and (min-width:410px) and (max-width:599px){.pwd-tall :is(.pwd-cov,.pwd-lock){height:min(calc(66cqh - 48px),calc((var(--w) - 52px) / 2))}}
 
 /* the store's line: over the pictures' foot, so nothing moves when it comes and goes. 22px lines, like the title's, and 8px past
-   the pictures: its top edge falls between two lines of the title, never through one */
+   the pictures: its top edge falls between two lines of the title, never through one. At least 68px, so it covers a two-line title whole
+   instead of leaving half of one standing, and a hairline outside it keeps it off the lock tile, which has its colour */
 .pwd .pwemsgwrap{position:relative;flex:none;height:0;z-index:5}
-.pwd .pwemsg{position:absolute;left:0;right:0;bottom:-8px;width:auto;max-width:none;translate:none;margin:0;padding:12px var(--in);border:0;
-  border-radius:16px;background:var(--raise2);box-shadow:0 2px 12px rgba(0,0,0,.4);font-size:15px;line-height:22px;color:var(--text);
+.pwd .pwemsg{position:absolute;left:0;right:0;bottom:-8px;width:auto;min-height:68px;max-width:none;translate:none;margin:0;padding:12px var(--in);border:0;
+  display:grid;align-content:center;border-radius:16px;background:var(--raise2);box-shadow:0 0 0 1px rgba(244,242,250,.1),0 2px 12px rgba(0,0,0,.4);font-size:15px;line-height:22px;color:var(--text);
   text-align:left;text-wrap:pretty}
 
 /* the question */
@@ -2861,7 +2867,7 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
 .pwd .pwplan[aria-checked="true"]{background:var(--raise2);box-shadow:none;color:var(--text)}
 .pwd .pwplan:only-child{grid-column:1/-1}
 .pwd .pwplan:disabled{opacity:.6}
-.pwd .pwplan .tn{font-size:17px;line-height:22px;font-weight:600;color:inherit}
+.pwd .pwplan .tn{margin-right:26px;font-size:17px;line-height:22px;font-weight:600;color:inherit}   /* 26px: the dot's place (pwdFit) */
 .pwd .pwplan .tpr{margin-top:calc(8 * var(--u));font-size:22px;line-height:calc(26px + 2 * var(--u));font-weight:700;letter-spacing:-.01em;
   font-variant-numeric:tabular-nums;color:var(--text);white-space:nowrap}
 .pwd .pwplan .tper{display:flex;flex-wrap:wrap;justify-content:space-between;column-gap:8px;margin:0;font-size:13px;
@@ -2879,7 +2885,7 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
 
 /* the price, the button, the small print, the free way in */
 .pwd-term{margin:calc(10px + 6 * var(--u)) 0 0;min-height:20px;font-size:15px;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums}
-.pwd :is(.obcta,.obfree){display:block;width:100%;flex:none;height:calc(48px + 6 * var(--u));padding:0;border:0;border-radius:16px;font-size:17px;
+.pwd :is(.obcta,.obfree){display:block;width:100%;flex:none;height:auto;min-height:calc(48px + 6 * var(--u));padding:4px 12px;border:0;border-radius:16px;font-size:17px;
   line-height:22px;font-weight:600;letter-spacing:normal;text-align:center;box-shadow:none;filter:none;
   transition:transform .12s var(--ease),background .12s,opacity .15s}
 .pwd .obcta{margin:calc(6px + 2 * var(--u)) 0 0;background:var(--accent);color:#fff}
@@ -2901,9 +2907,12 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
 @media (max-width:340px){.pwd-hero{min-height:140px}.pwd :is(.pwd-cov,.pwd-lock){height:56px}.pwd-edit{-webkit-line-clamp:3}
   .pwd-sub{font-size:13px;line-height:18px;letter-spacing:-.02em}
   .pwd .pwplan .tper{font-size:12px;letter-spacing:-.02em;column-gap:2px}
-  .pwd .pwelinks{font-size:12px}.pwd .pwelinks a:last-child{min-width:104px}}
-/* a tablet: the phone's column, centred */
-@media (min-width:600px){.pwd{justify-content:center}.pwd-hero{max-height:380px}}
+  .pwd .pwelinks{font-size:12px}.pwd .pwelinks a:last-child{min-width:104px}
+  .pwd .pwelegal{min-height:51px}   /* Apple's line takes three rows here: their room is held while the prices load */
+  .pwd-pic :is(img,video){object-position:50% calc(var(--y,35%) * .83)}}   /* the reel is nearly square: a little higher, or it cuts the top of a head */
+/* a tablet: the phone's column, centred. By margins that give way, never justify-content: a phone on its side is shorter than the column, and centring
+   that pushed the top of the reel off the screen, where nothing scrolls to it */
+@media (min-width:600px){.pwd-hero{max-height:380px}.pwd::before,.pwd::after{content:""}.pwd::before{margin-top:auto}.pwd::after{margin-bottom:auto}}
 @media (prefers-reduced-motion:reduce){.pwd,.pwd *,.pwd ::before{animation:none!important;transition:none!important}
   .pwd :is(.obcta,.obfree):active:not(:disabled){transform:none}}
 </style>
@@ -6215,6 +6224,7 @@ function vfWire(d){
      again ("Which one was it?"), so a pick can be changed too. A check closes the list and takes the clip off the
      fix list. The free scan an X gave back is not taken again. */
   var vote=function(v){ try{trialVote(v);}catch(e){}   // TRIAL OFFER 1223
+    try{pwdVote(d,v);}catch(e){}                 // PAYWALL D 1226: an edit marked wrong is never shown there as theirs
     if(vfState(url).v===v){
       if(v==='wrong'&&!document.getElementById('vfpick')){var ra=vfRows(d); if(ra.length) vfAsk(row,d,url,ra,true);}
       return;}
@@ -7830,8 +7840,10 @@ function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.
    trial, SAVE % and "About $x a month" all come from the store's answer, as before; there is no "Cancel by" line. */
 var PW_TERMS='https://support.addify.app/terms.html', PW_PRIVACY='https://support.addify.app/privacy.html';
 var PW_PROOF={edit:'Teach Me How to Dougie x Only Time - Cali Swag District x Enya (Mashup)',hi:'(Mashup)',by:'aaron',src:'SoundCloud'};
-var PW_FIRST='month';   // PLAN ORDER 1226: which plan is first and picked (/onb/flags pw_first, CRATE_PW_FIRST in onbflags.py)
-function pwFirstSet(f){PW_FIRST=f&&f.pw_first==='year'?'year':'month';}
+/* PLAN ORDER 1226: which plan is first and picked (/onb/flags pw_first, CRATE_PW_FIRST in onbflags.py). "year" stays on the phone until an answer says otherwise:
+   a reel shared into the closed app with no free scans left opens the paywall before this launch's answer is in, and it came up monthly first */
+var PW_FIRST_KEY='addify-pw-first', PW_FIRST='month'; try{if(localStorage.getItem(PW_FIRST_KEY)==='year') PW_FIRST='year';}catch(e){}
+function pwFirstSet(f){PW_FIRST=f&&f.pw_first==='year'?'year':'month'; onbSet(PW_FIRST_KEY,PW_FIRST==='year'?'year':null);}
 var PW_COPY={   // [the question, its muted opening on its own line; the one line under it]
   onb:['<span class="qi">Shazam not finding</span> that edit from Instagram?','Addify finds exact edits, mashups and remixes.'],
   full:['<span class="qi">Found the song but</span> not the right version?','Addify searches SoundCloud and YouTube for it.']};
@@ -7924,7 +7936,7 @@ function pwRestoreBusy(on){pwEls('pwr').forEach(function(a){a.textContent=on?'Re
    1226's screen, whose tiles say the price and the saving only and whose price line sits above the button (pwterm). */
 function pwCore(o){
   var g=function(id){return document.getElementById(o.p+id);};
-  var S=o.S, go=g('pwgo'), plans=[], sel=-1;
+  var S=o.S, go=g('pwgo'), plans=[], sel=-1, landed=-1e9;
   var live=function(){return document.body.contains(o.alive);};   // false once a reopened screen replaced this one
   // ROUND 7C (A11Y-R7-03): the plan radios answer the arrow keys as a radio group does: selection and focus move together
   g('pwb').onkeydown=function(e){var d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],
@@ -7977,6 +7989,7 @@ function pwCore(o){
   var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return;
     // the onboarding card's button sits where "Try it on a reel" was: the second tap of a quick double tap is not a buy
     if(o.onb&&Date.now()-onbTapOK<450) return;
+    if(o.d&&performance.now()-landed<400) return;   // PAYWALL D 1226: the same for Try again, whose place it takes the moment the prices are in
     var pk=/year/i.test(q.id)?'yearly':/month/i.test(q.id)?'monthly':'other'; onbEv('pw_buy'); onbEv('pw_buy_'+pk); if(o.tag) onbEv(o.tag+'buy'); PW_BUYING=q.id;   // PAYWALL STATS (Roham Wed 16 Dec 2026): which plan was tapped, and whether Apple's sheet ended in a purchase
     PW_NOTE=''; pwMsg(''); paint();
     var done=pwDone, hold=pwHold, paid=function(){onbEv('pw_paid_'+pk); if(o.tag) onbEv(o.tag+'paid'); lockClear();};   // ROUND 5C: shared with a reloaded page's pending wait (pendRestore)
@@ -8019,7 +8032,7 @@ function pwCore(o){
       if(PW_BUYING) for(var k=0;k<plans.length;k++) if(plans[k].id===PW_BUYING){sel=k; break;}
       // TRIAL SEEN 1226: which plans the App Store gave this Apple ID a free trial on (pw_tr_m1_y1 = both), counted once an opening
       onbEv('pw_tr'+plans.map(function(q){return '_'+(q.period==='month'?'m':q.period==='year'?'y':'o')+(pwTrial(q)?1:0);}).join('').slice(0,18));
-      paint(); if(PW_NOTE) pwMsg(PW_NOTE);
+      landed=performance.now(); paint(); if(PW_NOTE) pwMsg(PW_NOTE);
     },function(){if(tok!==PW_LOADTOK) return; clearTimeout(tm); noPlans();});};
   loadPlans();
   if(PW_RESTORING) pwRestoreBusy(true);
@@ -8044,12 +8057,14 @@ function pwCore(o){
    card keeps its own look either way.
    - What it shows (pwdPick): in the first run the practice reel they just tried; in the offer after the first answer their own reel and edit;
      from a locked card their reel and a lock, with nothing of the edit in the page; anywhere else their last exact find; else the example.
+   - The newest answer for a reel is the one that counts (pwdEnd, PWD_SAID), and an edit they marked wrong is never that reel's here again, by any
+     link and after a relaunch too (pwdVote keeps it in addify-pwd-no).
    - Two pictures or the whole example: never one of each, never an empty tile, never a wait, never a change once it's up. So the pictures load
      ahead, while nobody waits for them: when a scan ends (pwdEnd), after a launch (pwdLast), when a practice reel opens (pwdReel).
    - The example comes with the server's answer, pictures and all, and stays on this phone (addify-pwd): a reel shared into the closed app opens
      the paywall before that answer is in.
    - Stats: pwd_open, after the paywall's own events. */
-var PWD=null, PWD_KEY='addify-pwd', PWD_OWN=null, PWD_LOCK=null, PWD_REEL=null, PWD_AT=-1e9, PWD_TAP=null;
+var PWD=null, PWD_KEY='addify-pwd', PWD_NO='addify-pwd-no', PWD_OWN=null, PWD_LOCK=null, PWD_REEL=null, PWD_SAID={}, PWD_AT=-1e9, PWD_TAP=null;
 function pwdWho(){return !!PWD&&(PWD.on===true||(PWD.on==='owner'&&OWN));}
 /* a picture made ahead of the screen. b: a second address (YouTube has no large cover for some uploads and sends a grey 120 px stand-in); bad: none came */
 function pwdPic(u,c,b,bad){var i=new Image(); i.alt=''; i.decoding='sync'; if(c) i.className=c;
@@ -8072,10 +8087,22 @@ function pwdLive(u){var m=/[?&]oe=([0-9a-f]{8})(?:&|$)/i.exec(u), n=/[?&]x-expir
 function pwdHeld(d){return lockHasKeys(d.vkey,d)||(outOfScans()&&!!d.vkey&&countedURLs().filter(isVkey).pop()===d.vkey);}
 // still theirs: with every match going to Finds by itself, a song that isn't there any more was cleared
 function pwdKept(d){return !autoOn()||loadCrate().some(function(x){return !!x&&x.song===d.base_song&&x.artist===d.base_artist;});}
-/* a find as this screen shows it, or null: never a held one, never a dead address, and only what the card itself calls the exact one. That rule
-   (trialProof) reads five settings of the card drawn last, so they're set for this answer and put back */
+/* one reel has several names: its video key and its links (TikTok makes a new short link for every share), so two answers are the same reel's when they share one */
+function pwdSame(a,b){var k=scanKeys(b.url,b); return scanKeys(a.url,a).some(function(x){return k.indexOf(x)>=0;});}
+/* an X on a card: that upload, under every name its reel has. A check takes it off again. The phone may not know the link's key (devDrop), the answer does */
+function pwdNo(){var a=lsGet(PWD_NO,'[]'); return Array.isArray(a)?a:[];}
+function pwdNames(d){return scanKeys(d.url,d).map(function(k){return k+' '+d.exact.url;});}
+function pwdVote(d,v){if(!pwdWho()) return; d=pageCrown(d); if(!d||!d.exact||!d.exact.url) return;
+  var n=pwdNames(d), was=pwdNo(), a=was.filter(function(k){return n.indexOf(k)<0;}); if(v==='wrong') a=a.concat(n).slice(-90);
+  if(v==='wrong'||a.length!==was.length) lsSet(PWD_NO,a);
+  if(v==='wrong'&&PWD_OWN&&pwdSame(PWD_OWN.d,d)){PWD_OWN=null; pwdQuiet();}}
+/* a find as this screen shows it, or null: never a held one or one marked wrong, never a dead address, and only what the card itself calls the
+   exact one. That rule (trialProof) reads five settings of the card drawn last, so they're set for this answer and put back */
 function pwdFind(d,u){d=pageCrown(d); var x=d&&d.exact, p=null, sv=[GATED,CROWN_URL,CROWN_SRC,CROWN_ROW,CLIP_PITCHED], a=x?rowArt(x):'', w;
   if(!x||!x.url||!a||!/^https:/.test(d.thumb)||!pwdLive(d.thumb)||pwdHeld(d)) return null;
+  w=pwdNo(); if(w.length&&pwdNames(d).some(function(k){return w.indexOf(k)>=0;})) return null;
+  // an X given before addify-pwd-no was kept named the link only, not the upload: while it stands, this reel has no edit here
+  if([u,d.url].some(function(l){return !!l&&vfState(l).v==='wrong';})&&!scanKeys(d.url,d).some(function(k){return w.some(function(z){return z.indexOf(k+' ')===0;});})) return null;
   try{GATED=!!d.gates_on_rows; CROWN_URL=x.url; CROWN_SRC=d.crown_is_source?x.url:''; CROWN_ROW=x;
     CLIP_PITCHED=typeof d.fig_pitched==='boolean'?d.fig_pitched:/slow|sped|speed|nightcore|daycore/i.test(famSpeed(d)); p=trialProof(d,true);}
   finally{GATED=sv[0]; CROWN_URL=sv[1]; CROWN_SRC=sv[2]; CROWN_ROW=sv[3]; CLIP_PITCHED=sv[4];}
@@ -8087,8 +8114,9 @@ function pwdLoad(p,next){var was=PWD_OWN, bad=function(){if(PWD_OWN===p){PWD_OWN
 /* a scan ended (devPut, wherever it ends). A locked one gives its reel only: its cover's address alone would name the edit */
 function pwdEnd(u,d){if(!pwdWho()||!STORE||(PRO&&!OWN)||!d||d.demo||!d.base_song) return;
   if(lockCand(d,u)&&lockHide(d)){var w=clipWho(d,u); if(!PWD_LOCK||PWD_LOCK.d!==d) PWD_LOCK={d:d,lock:true,who:w?'@'+w:'',a:/^https:/.test(d.thumb)?pwdPic(d.thumb):null}; return;}
-  if(PWD_OWN&&PWD_OWN.d.vkey===d.vkey&&d.vkey) return;
-  var p=pwdFind(d,u); if(p) pwdLoad(p); else pwdQuiet();}
+  var p=pwdFind(d,u), x=p?p.d.exact.url:'', o=PWD_OWN; if(d.vkey) PWD_SAID[d.vkey]=x;
+  if(o&&pwdSame(o.d,d)){if(p&&o.d.exact.url===x){o.d=p.d; return;} PWD_OWN=null;}   // the same reel again: the same edit, or the one it had is out
+  if(p) pwdLoad(p); else pwdQuiet();}
 /* after a launch: the newest find on this phone (devAll) with both pictures, at most three tries. At once when the next clip opens the paywall,
    else a little later, and never while a scan runs */
 function pwdQuiet(ms){clearTimeout(pwdQuiet.t); pwdQuiet.t=setTimeout(function(){try{pwdLast(0,3);}catch(e){}},ms==null?2500:ms);}
@@ -8097,6 +8125,7 @@ function pwdLast(i,left){if(!pwdWho()||!STORE||(PRO&&!OWN)||PWD_OWN||!left) retu
   for(;i<ks.length;i++){e=s[ks[i]]; p=null;
     if(now-(+e.t||0)>(e.soft?devSoftTTL(e):DEV_TTL)||(!e.soft&&(e.res.unsure||e.res.crown_rejected||e.res.weak_exact))) continue;   // devGet's rules
     try{p=pwdKept(e.res)?pwdFind(e.res,''):null;}catch(x){}
+    if(p&&((ks[i] in PWD_SAID&&PWD_SAID[ks[i]]!==p.d.exact.url)||vfState(e.res.url).v==='wrong')) p=null;   // a card has given this reel another answer since, or its X is still on
     if(p){pwdLoad(p,function(){pwdLast(i+1,left-1);}); return;}}}
 /* a practice reel opened: its sharp still (the first frame of its short clip) and its cover come while they watch it */
 function pwdCode(ex){return (/([\w-]+)\.mp4$/.exec(ex.clip||'')||[])[1]||'';}
@@ -8108,7 +8137,7 @@ function pwdPractice(ex){if(pwdCode(ex)===PWD.x.id) return PWD.x; var R=PWD_REEL
 function pwdPick(c){if(!pwdWho()) return null; var o=c.onbt, d=c.lock||c.trial, p=null, own=PWD_OWN;
   try{if(o) p=o.ex?pwdPractice(o.ex):null;
     else if(c.lock) p=PWD_LOCK&&PWD_LOCK.d.vkey===d.vkey&&PWD_LOCK.d.url===d.url&&pwdIn(PWD_LOCK.a)?PWD_LOCK:null;
-    else if(own&&pwdIn(own.a)&&pwdIn(own.b)&&(d?own.d.vkey===d.vkey&&own.d.url===d.url:!pwdHeld(own.d)&&pwdKept(own.d))) p=own;}catch(e){p=null;}
+    else if(own&&pwdIn(own.a)&&pwdIn(own.b)&&(d?pwdSame(own.d,d)&&own.d.exact.url===(pageCrown(d).exact||{}).url:!pwdHeld(own.d)&&pwdKept(own.d))) p=own;}catch(e){p=null;}
   return p||PWD.x;}
 /* the uploader's own title, minus a loose dash at either end; a dash between words keeps to the line it follows */
 function pwdTitle(t){t=String(t||''); return t.replace(/\s+/g,' ').replace(/^[\s\-\u2013\u2014]+|[\s\-\u2013\u2014]+$/g,'')
@@ -8116,19 +8145,31 @@ function pwdTitle(t){t=String(t||''); return t.replace(/\s+/g,' ').replace(/^[\s
 // longer than its five lines: cut after a whole word, never after a dash. Measures, so once it's on the screen
 function pwdCut(e){var t=e.textContent; while(e.scrollHeight>e.clientHeight+1&&/\s/.test(t)){
   t=t.replace(/\s+\S*$/,'').replace(/[\s\-\u2013\u2014]+$/,''); e.textContent=t+'\u2026';}}
-// a price too long for its tile ("TSh 64,900.00") shrinks, the same in both, never under 16 px
-function pwdFit(b){var p=[].slice.call(b.querySelectorAll('.tpr')), z=22;
-  while(z>16&&p.some(function(e){return e.scrollWidth>e.clientWidth;})){z-=.5; p.forEach(function(e){e.style.fontSize=z+'px';});}}
+// a price too long for its tile ("TSh 64,900.00") shrinks, the same in both, never under 16 px (14 on a phone 320 wide). So does a plan's name before it runs under its dot (large text)
+function pwdFit(b){[['.tpr',22,innerWidth<341?14:16],['.tn',17,11]].forEach(function(k){var p=[].slice.call(b.querySelectorAll(k[0])), z=k[1]; p.forEach(function(e){e.style.fontSize='';});
+  while(z>k[2]&&p.some(function(e){return e.scrollWidth>e.clientWidth;})){z-=.5; p.forEach(function(e){e.style.fontSize=z+'px';});}});}
+/* what only measuring can settle, once the screen is up and again when the window changes shape (an Android phone turned): the title's cut, the
+   uploader's line, whole or the name alone (its picture's label still says where), never "some-uploader on SoundCl…", the prices' size, and room for the
+   edit's picture: an Android phone's largest text fills that column by itself, so the reel grows with it and the screen scrolls, as on a tiny phone */
+function pwdBy(P,name){return '<bdi>'+esc(P.by)+'</bdi>'+(name?'':(P.by&&P.src?' on ':'')+esc(P.src));}
+function pwdLay(S,P){var q=function(s){return S.querySelector(s);}, e=q('.pwd-edit'), y=q('.pwd-by'), f=q('.pwd-find'), h=q('.pwd-hero'), c=q('.pwd-cov,.pwd-lock'), w=function(o){return o.getBoundingClientRect().width;}, r, k;
+  h.style.minHeight=c.style.height='';
+  if(y){e.textContent=pwdTitle(P.edit); y.innerHTML=pwdBy(P); if(P.by&&w(y)>w(f)-.5) y.innerHTML=pwdBy(P,true);}
+  pwdCut(e); r=c.getBoundingClientRect(); k=f.getBoundingClientRect();
+  if(r.height<40||r.top<k.top-1){c.style.height='56px'; h.style.minHeight=Math.ceil(56+k.bottom-r.bottom+(parseFloat(getComputedStyle(f).paddingTop)||0))+'px';}
+  pwdFit(q('.pwplans'));}
+function pwdSafe(S,P){try{pwdLay(S,P);}catch(e){}}   // it only tidies: whatever it meets, the X and the button still get wired
+window.addEventListener('resize',function(){var S=document.querySelector('#paywall:not([hidden]) .pwd'); if(S&&S._pwd) pwdSafe(S,S._pwd);});
 /* the whole dialog. One picture with one label to a screen reader, as E2's; the price half of Apple's line above the button (pwterm), the rest under it */
 function pwdHTML(P,C,free){var by=(P.by?', by '+P.by:'')+(P.src?' on '+P.src:'');
-  return '<div class="pwes pwd" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
+  return '<div class="pwes pwd'+(free?'':' pwd-tall')+'" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
     '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+
     '<div class="pwd-hero" role="img" aria-label="'+esc(P.lock?'Your exact edit is ready':'A reel, found as its exact upload: '+P.edit+by+'.')+'"><div class="pwd-set">'+
       '<div class="pwd-reel'+(P.who?' pwd-named':'')+'"><div class="pwd-pic" style="--y:'+esc(P.y||'35%')+'">'+
-        (P.clip&&!wvReduced()?'<video muted playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1"></video>':'')+'</div>'+
+        (P.clip&&!wvReduced()?'<video muted playsinline preload="auto" disablepictureinpicture disableremoteplayback tabindex="-1" aria-hidden="true"></video>':'')+'</div>'+
         (P.who?'<span class="pwd-who">'+esc(P.who)+'</span>':'')+'</div>'+
       '<div class="pwd-find">'+(P.lock?'<span class="pwd-lock">'+IC.lock+'</span><b class="pwd-edit">Your exact edit is ready</b>':
-        '<b class="pwd-edit">'+esc(pwdTitle(P.edit))+'</b><span class="pwd-by"><bdi>'+esc(P.by)+'</bdi>'+(P.by&&P.src?' on ':'')+esc(P.src)+'</span>')+'</div></div></div>'+
+        '<b class="pwd-edit">'+esc(pwdTitle(P.edit))+'</b><span class="pwd-by">'+pwdBy(P)+'</span>')+'</div></div></div>'+
     pwMsgHTML('')+'<div class="pwd-copy"><h2 id="pwh">'+C[0]+'</h2><p class="pwd-sub">'+C[1]+'</p></div>'+
     '<div class="pwd-buy"><div class="pwplans" id="pwb" role="radiogroup" aria-label="Plans"></div><p class="pwd-term" id="pwterm" hidden></p>'+
       '<button class="obcta" id="pwgo" type="button" disabled>Continue</button><p class="pwelegal" id="pwlegal" hidden></p>'+free+
@@ -8146,12 +8187,17 @@ function pwdClip(S,P){var v=S.querySelector('video'), r=S.querySelector('.pwd-pi
   r.parentNode.onclick=function(){if(!v.getAttribute('src')) return; v.currentTime=at; play();};
   pwdClip.t=setTimeout(function(){v.src=ENGINE+P.clip+'#t='+at+(P.to?','+P.to:''); play();},300);}
 function pwdStop(){clearTimeout(pwdClip.t); PWD_AT=-1e9; var v=document.querySelector('#paywall video'); if(v) try{v.pause(); v.removeAttribute('src'); v.load();}catch(e){}}
-/* the second tap of a quick double tap belongs to the screen before: on "See the exact edit" it landed on the trial button and opened Apple's sheet, on
-   the X it reached the scans pill behind it and the paywall came back. So a tap in the same spot as the last one, right after this look opened or
-   was closed by a tap (PWD_AT, never set while it's off), does nothing */
-document.addEventListener('click',function(e){var n=performance.now(), l=PWD_TAP; if(!e.isTrusted) return;
-  if(l&&n-PWD_AT<350&&n-l.t<600&&Math.abs(e.clientX-l.x)<40&&Math.abs(e.clientY-l.y)<40){e.stopPropagation(); e.preventDefault(); return;}
-  PWD_TAP={t:n,x:e.clientX,y:e.clientY};},true);
+/* the first half second belongs to the screen before. The paywall opens by itself over Home, and its trial button comes up on the paste box, Restore
+   purchases on the You tab, so a tap already on its way opened Apple's payment sheet; Skip or "See the exact edit" tapped twice did the same. Until
+   anyone could have read the price, a tap in here does nothing, except on the X. Nor does the second tap of a double tap, in the same spot, right after
+   the paywall opened or was closed by a tap: on the X it reached the scans pill behind it and the paywall came back, on the free button Home's paste box.
+   The press goes with its click, alone it still put the cursor in that box. The half second runs from the first frame that is really drawn (pwdSeen): a
+   phone busy with the scan's last work can be that late. Both looks: a phone that has no answer from the server yet still draws E2 */
+function pwdSeen(S){requestAnimationFrame(function(){requestAnimationFrame(function(){var o=document.getElementById('paywall'); if(o&&!o.hidden&&o.contains(S)) PWD_AT=performance.now();});});}
+function pwdEarly(e){var n=performance.now(), l=PWD_TAP, o=document.getElementById('paywall'), t=e.target; if(!e.isTrusted) return;
+  if(n-PWD_AT<500&&((o&&!o.hidden&&o.contains(t)&&!t.closest('#pwx'))||(l&&n-l.t<600&&Math.abs(e.clientX-l.x)<40&&Math.abs(e.clientY-l.y)<40))){e.stopPropagation(); e.preventDefault(); return;}
+  if(e.type==='click') PWD_TAP={t:n,x:e.clientX,y:e.clientY};}
+document.addEventListener('mousedown',pwdEarly,true); document.addEventListener('click',pwdEarly,true);
 /* OWNER PAYWALL PREVIEW 1218 (Roham approved, Fri 18 Dec 2026: "Yes show paywall for owner codes"): openPaywall(true),
    from the owner-only You tab row "Show paywall", opens the real paywall on a phone with Plus or owner mode, plans and all,
    exactly as a free user sees it. Only force===true does it: the pill and Upgrade pass a click event, setTimeout passes
@@ -8178,9 +8224,9 @@ function openPaywall(force,ctx){ctx=ctx||{};
     '<div class="pwebuy">'+pwBuyHTML('',OT?'<button class="obfree" id="pwfree" type="button">'+onbFreeTxt()+'</button>':'')+'</div></div>';
   if(D) pwdFill(ov,D);
   ov.hidden=false; onbEv('pw_open'); if(TR) onbEv('trial_open'); if(OT) onbEv('onb_pw_open'); if(D) onbEv('pwd_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
-  var S=ov.querySelector('.pwes'); if(D){PWD_AT=performance.now(); pwdCut(S.querySelector('.pwd-edit')); pwdClip(S,D);}
+  var S=ov.querySelector('.pwes'); PWD_AT=performance.now(); if(D){S._pwd=D; pwdSafe(S,D); try{pwdClip(S,D);}catch(e){}} pwdSeen(S);
   try{S.focus({preventScroll:true});}catch(e){}
-  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); if(TR) onbEv('trial_close'); closePaywall(); if(D) PWD_AT=performance.now();};
+  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); if(TR) onbEv('trial_close'); closePaywall(); PWD_AT=performance.now();};
   if(OT) document.getElementById('pwfree').onclick=document.getElementById('pwx').onclick;
   // drag the screen down to close it, from the top of its scroll, as the sheet did
   var y0=null, dy=0;
@@ -8190,6 +8236,9 @@ function openPaywall(force,ctx){ctx=ctx||{};
     S.style.transform=dy?'translateY('+dy+'px)':'';},{passive:true});
   S.addEventListener('touchend',function(){if(y0===null) return; y0=null; S.style.transition='transform .2s ease';
     S.style.transform=''; if(dy>90) closePaywall();});
+  // a pull that never gets its touchend (Notification Center or a call takes it over, a second finger lands) springs back too, and doesn't close
+  if(D){var back=function(e){if(e.type==='touchstart'&&e.touches.length<2) return; y0=null; S.style.transition='transform .2s ease'; S.style.transform='';};
+    S.addEventListener('touchcancel',back,{passive:true}); S.addEventListener('touchstart',back,{passive:true});}
   pwCore({p:'', S:S, alive:S, onb:false, d:!!D, tag:L?'lock_':TR?'trial_':OT?'onb_pw_':''});}
 /* TRIAL OFFER 1223 (Roham, Wed 23 Dec 2026: "ok implement 1"). ONCE PER PHONE, AFTER ITS FIRST FINISHED ANSWER, the full-screen
    paywall opens with its X, with the words he already approved (PW_COPY.onb) and, when that answer crowned an exact upload,

@@ -100,7 +100,7 @@ ONB = r"""()=>{var o=document.getElementById('onb'), b=document.getElementById('
 FINISH = "()=>{document.getAnimations().forEach(function(a){try{if(a.effect&&a.effect.getTiming().iterations!==Infinity) a.finish();}catch(e){}});}"
 res = []
 def check(cid, what, ok, ev): res.append((cid, what, bool(ok), ev)); print(("PASS " if ok else "FAIL ") + cid + "  " + what + ("" if ok else "  " + json.dumps(ev, default=str)[:700]))
-def evs(ctx, since=0): return [u.split("e=")[1].split("&")[0] for u in ctx.reqs[since:] if "/ev?" in u]
+def evs(ctx, since=0): return [u.split("e=")[1].split("&")[0] for u in ctx.reqs[since:] if "/ev?" in u and "e=pw_tr_" not in u]   # TRIAL SEEN 1226: counted at every opening since 26 Dec, tested in test_pwfirst1226
 def pwevs(ctx, since=0): return [e for e in evs(ctx, since) if e.startswith(("pw_", "pwd_", "onb_pw_"))]
 SIZES = {"390x844": (390, 844, 47, 34), "375x667": (375, 667, 20, 0)}
 async def main():

@@ -65,6 +65,7 @@ banner still comes when the person is on another tab. Unset / anything else = as
 
 PLAN ORDER 1226 (Roham, Sat 26 Dec 2026: "sure if yealry first converts better than go for it"). CRATE_PW_FIRST: "year" sends
 `pw_first`: "year" and every paywall shows Yearly first and picked; unset / anything else = Monthly first, and the answer is unchanged.
+The phone keeps a "year" until an answer comes without it, for the paywall that opens before a launch's answer is in.
 """
 import hashlib
 import json

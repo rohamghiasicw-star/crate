@@ -416,7 +416,7 @@ async def main(html, only):
                 await ctx.close()
             if want(8):
                 ctx, pg = await page(sk={"buy": "pending", "buyMs": 3000})
-                await pg.evaluate(OPEN); await pg.wait_for_timeout(500)
+                await pg.evaluate(OPEN); await pg.wait_for_timeout(800)
                 await pg.click("#pwgo"); await pg.wait_for_timeout(300); await pg.click("#pwx"); await pg.wait_for_timeout(300)
                 await pg.evaluate(OPEN); await pg.wait_for_timeout(500); s = await pg.evaluate(SH)
                 leg0 = s["legal"]
@@ -432,7 +432,7 @@ async def main(html, only):
                       {"reopened": s, "tapped": s2, "after": s3})
                 await ctx.close()
                 ctx, pg = await page(sk={"buy": "cancelled", "buyMs": 3000})
-                await pg.evaluate(OPEN); await pg.wait_for_timeout(500)
+                await pg.evaluate(OPEN); await pg.wait_for_timeout(800)
                 await pg.click("#pwgo"); await pg.wait_for_timeout(300); await pg.click("#pwx"); await pg.wait_for_timeout(300)
                 await pg.evaluate(OPEN); await pg.wait_for_timeout(500); s = await pg.evaluate(SH)
                 await pg.wait_for_timeout(3000); s3 = await pg.evaluate(SH)
@@ -440,7 +440,7 @@ async def main(html, only):
                       s["goDis"] and all(s["plansDis"]) and not s3["goDis"] and not any(s3["plansDis"]), {"reopened": s, "after": s3})
                 await ctx.close()
                 ctx, pg = await page(sk={"buy": "busy"})
-                await pg.evaluate(OPEN); await pg.wait_for_timeout(500); await pg.click("#pwgo"); await pg.wait_for_timeout(600); s = await pg.evaluate(SH)
+                await pg.evaluate(OPEN); await pg.wait_for_timeout(800); await pg.click("#pwgo"); await pg.wait_for_timeout(600); s = await pg.evaluate(SH)
                 # ROUND 7 (IAP-R7-02): the held button has its reason line, never an error
                 check("R2-8b", "Build 28's 'busy' answer: no error text; the button stays off with its reason line", s["goDis"]
                       and s["msg"] == "A purchase is already in progress with the App Store.", s)
@@ -448,7 +448,7 @@ async def main(html, only):
             if want(9):
                 for mode in ("okNoPro", "unverified"):
                     ctx, pg = await page(sk={"buy": mode})
-                    await pg.evaluate(OPEN); await pg.wait_for_timeout(500); await pg.click("#pwgo"); await pg.wait_for_timeout(700); s = await pg.evaluate(SH)
+                    await pg.evaluate(OPEN); await pg.wait_for_timeout(800); await pg.click("#pwgo"); await pg.wait_for_timeout(700); s = await pg.evaluate(SH)
                     check("R2-9-" + mode, "Buy answer '%s': 'We got your purchase...' and the entitlement check keeps polling, never 'did not go through'" % mode,
                           s["msg"].startswith("We got your purchase.") and s["pend"] and (s["status"] >= 2 if mode == "unverified" else True), s)
                     await ctx.close()

@@ -3,17 +3,22 @@ the exact edit it turned into. Offline page + mock engine + a stand-in store; no
 the /onb/flags answer are compared with f1d9935, live when this was merged (read from git; once today's paywall is changed on purpose, move BASE).
 
 Runs without the real reels (test_pwd_kit makes its own); the `real` part needs CRATE_ONB_EX_DIR with pwd.json.
-Usage: PW_BROWSER=chrome CRATE_ONB_EX_DIR=... SEC=... /usr/bin/python3 test_paywall_d1226.py. In three runs, each under two minutes:
-  SEC=switch,off,uses,locked    SEC=own,states,hands    SEC=sizes,motion,phone,real"""
+Usage: PW_BROWSER=chrome CRATE_ONB_EX_DIR=... SEC=... /usr/bin/python3 test_paywall_d1226.py. In five runs, each under two minutes, and
+all five again with PW_FIRST=year (yearly first and picked, CRATE_PW_FIRST; the default is monthly):
+  SEC=switch,off,uses,locked    SEC=own,states,hands    SEC=sizes,motion,phone,real    SEC=said,early    SEC=turn,column"""
 import asyncio, copy, json, os, re, subprocess, sys, time, types, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import onbflags as F
 import test_promise_ledger as LG
 import test_pwd_kit as K
 BASE = "f1d9935ea7f8db5c2197f21daa97167206485eeb"
+FIRST = "year" if os.environ.get("PW_FIRST") == "year" else "month"; OTHER = "month" if FIRST == "year" else "year"   # which plan is first and picked (CRATE_PW_FIRST): everything here runs either way
+NAME, COST = {"month": "Monthly", "year": "Yearly"}, {"month": "$4.99", "year": "$24.99"}
+def bare(k, price=""): return "%s per %s." % (price or COST[k], k)
+def term(k, price=""): return "3 days free, then " + bare(k, price)
 HTML = open(os.path.join(HERE, "crate.html"), encoding="utf-8").read()
 REAL = os.environ.get("CRATE_ONB_EX_DIR", ""); DIR = K.folder()
-ENV = {"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "1", "CRATE_ONB_PAYWALL": "0", "CRATE_ONB_SHORT": "1", "CRATE_TRIAL_OFFER": "all", "CRATE_ONB_TRIAL": "skip", "CRATE_ONB_EX_DIR": DIR}
+ENV = {"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "1", "CRATE_ONB_PAYWALL": "0", "CRATE_ONB_SHORT": "1", "CRATE_TRIAL_OFFER": "all", "CRATE_ONB_TRIAL": "skip", "CRATE_ONB_EX_DIR": DIR, "CRATE_PW_FIRST": FIRST}
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Addify-iOS/1.1"
 YEARLY, MONTHLY = "com.addify.app.unlimited.yearly", "com.addify.app.unlimited.monthly"
 BIG, SE = (393, 852, 54, 30), (375, 667, 20, 0)
@@ -116,8 +121,11 @@ class Phone:
     def evs(self): return [u.split("e=")[1].split("&")[0] for u in self.reqs if "/ev?" in u]
     async def look(self, ms=0): await self.pg.wait_for_timeout(ms); return await self.pg.evaluate(LOOK)
     async def js(self, s, a=None): return await self.pg.evaluate(s, a)
-    async def scan(self, k):
-        await self.pg.fill("#url", LG.CLIP % k); await self.pg.click("#gobtn")
+    async def press(self, sel, how="click"):
+        """a tap inside the paywall once it takes them: its first half second does nothing, the X aside (pwdEarly)"""
+        await self.pg.wait_for_function("()=>typeof PWD_AT==='undefined'||performance.now()-PWD_AT>520"); await getattr(self.pg, how)(sel)
+    async def scan(self, k=0, link=""):
+        await self.pg.fill("#url", link or LG.CLIP % k); await self.pg.click("#gobtn")
         await self.pg.wait_for_function("()=>{var R=document.getElementById('result');return !!R.querySelector('.hero')&&!busy&&!HUNT_ON&&document.getElementById('app').getAttribute('data-state')==='locked';}", timeout=30000); await self.pg.wait_for_timeout(500)
     async def practise(self, i):
         await self.pg.click("#ob-ex%d" % i)
@@ -132,8 +140,9 @@ class Phone:
         await self.ctx.close()
 
 
-def is_example(s): return s["open"] and s["d"] and not s["old"] and s["who"] == K.EX["who"] and s["edit"] == K.EX["edit"] and s["by"] == "exampler on SoundCloud" and s["reel"]["ok"] and s["cov"]["ok"] and not s["lock"] and s["reel"]["src"] == K.EX["img"] and s["cov"]["src"] == K.EX["art"]
-def is_own(s, k, title, by, who="@ledger.test"): return s["open"] and s["d"] and s["edit"] == title and s["by"] == by and s["who"] == who and s["fade"] and s["reel"]["ok"] and s["cov"]["ok"] and "reel%d." % k in s["reel"]["src"] and "own%d-t500x500" % k in s["cov"]["src"]
+def by_ok(s, by, src="SoundCloud"): by = by.split(" on " + src)[0]; return s["by"] in (by, by + " on " + src)   # the whole line, or the name alone where that doesn't fit (`column` measures which)
+def is_example(s): return s["open"] and s["d"] and not s["old"] and s["who"] == K.EX["who"] and s["edit"] == K.EX["edit"] and by_ok(s, "exampler") and s["reel"]["ok"] and s["cov"]["ok"] and not s["lock"] and s["reel"]["src"] == K.EX["img"] and s["cov"]["src"] == K.EX["art"]
+def is_own(s, k, title, by, who="@ledger.test"): return s["open"] and s["d"] and s["edit"] == title and by_ok(s, by) and s["who"] == who and s["fade"] and s["reel"]["ok"] and s["cov"]["ok"] and "reel%d." % k in s["reel"]["src"] and "own%d-t500x500" % k in s["cov"]["src"]
 def kept(*finds, **k):
     """this phone's own copies, newest first, all of them in Finds"""
     ls = {"addify-vid-v1": {d["vkey"]: dict({"t": (NOW - 60 - i * 3600 - k.get("age", 0)) * 1000, "res": d}, **k.get("e", {})) for i, d in enumerate(finds)},
@@ -144,7 +153,7 @@ def kept(*finds, **k):
 # ------------------------------------------------------------------ the switch, no browser
 async def switch(b, o):
     old = types.ModuleType("old_onbflags"); src = git("onbflags.py"); page = git("crate.html")
-    check("bcf5752 is in this clone (the switch-off checks need it)", bool(src and page))
+    check("f1d9935 is in this clone (the switch-off checks need it)", bool(src and page))
     if src:
         old.__file__ = os.path.join(HERE, "onbflags.py"); exec(compile(src, "old_onbflags", "exec"), old.__dict__); diff = []
         for base in ({}, ENV, dict(ENV, CRATE_ONB_TRYIT="owners", CRATE_WAIT_CARD="owners", CRATE_TRIAL_OFFER="owners"), dict(ENV, CRATE_FREE_SCANS="4", CRATE_ONB_EXAMPLES="owners"), dict(ENV, CRATE_ONB_EX_DIR="/nowhere")):
@@ -195,9 +204,10 @@ async def switch(b, o):
 # ------------------------------------------------------------------ switch off: the same page, the same events
 async def off(b, o):
     page = git("crate.html")
-    if not page: check("bcf5752 is in this clone", False); return
+    if not page: check("f1d9935 is in this clone", False); return
     was = LG.Mock(page).start(); F.reload(ENV); full, seen = F.flags(None), F.flags(None, ex=False); F.reload(dict(ENV, CRATE_PAYWALL_D="1")); assert "paywall_d" not in seen
-    SNAP = "()=>['paywall','onbbody'].map(function(i){var e=document.getElementById(i); return e?e.outerHTML:'';}).join('\\n')+'\\n'+Object.keys(localStorage).sort().join()+'\\n'+[].map.call(document.querySelectorAll('#paywall *'),function(e){var r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height].map(Math.round).join();}).join(' ')"
+    # addify-pw-first is the plan order's own (CRATE_PW_FIRST, test_pwfirst1226), kept on the phone whichever look is on
+    SNAP = "()=>['paywall','onbbody'].map(function(i){var e=document.getElementById(i); return e?e.outerHTML:'';}).join('\\n')+'\\n'+Object.keys(localStorage).filter(function(k){return k!=='addify-pw-first';}).sort().join()+'\\n'+[].map.call(document.querySelectorAll('#paywall *'),function(e){var r=e.getBoundingClientRect();return [r.left,r.top,r.width,r.height].map(Math.round).join();}).join(' ')"
     async def walk(org, use, size):
         p = Phone(); first = use in ("practice", "skip", "card"); out = []
         fl = dict(full, onb_trial=False, short=False, onb_pw=True) if use == "card" else full if first else seen
@@ -208,9 +218,10 @@ async def off(b, o):
         elif use == "pill": await p.pg.click("#scanpill")
         elif use == "offer": await p.scan(60); await p.pg.click("#vfy"); await p.pg.wait_for_selector("#paywall:not([hidden])")
         elif use == "locked": await p.scan(63); await p.pg.click("#pwlkgo")
+        elif use == "x": await p.scan(60); await p.pg.click("#vfn"); await p.pg.wait_for_timeout(600); await p.js("()=>goHome()"); await p.pg.wait_for_timeout(600); await p.pg.click("#scanpill")
         await p.pg.wait_for_timeout(2400); out.append((await p.js(SNAP)).replace(org, "O"))
         if use != "card":
-            await p.pg.click('.pwplan[data-i="1"]'); await p.pg.click("#pwgo"); await p.pg.wait_for_timeout(300); out.append((await p.js(SNAP)).replace(org, "O"))
+            await p.press('.pwplan[data-i="1"]'); await p.press("#pwgo"); await p.pg.wait_for_timeout(300); out.append((await p.js(SNAP)).replace(org, "O"))
             await p.pg.click("#pwx"); await p.pg.wait_for_timeout(500); out.append((await p.js(SNAP)).replace(org, "O"))
         r = out, p.evs, p.errs, sorted(set(re.sub(r"\?.*", "", u.replace(org, "O")) for u in p.reqs)); await p.done(); return r
     async def same(use, size):
@@ -218,11 +229,11 @@ async def off(b, o):
         j = next((k for k in range(min(len(a[0][i]), len(c[0][i]))) if a[0][i][k] != c[0][i][k]), 0) if i is not None else 0
         check("off, %s %dx%d: the same screen, boxes and storage as bcf5752 (open, after a cancelled buy, closed)" % (use, size[0], size[1]), i is None and len(a[0]) == len(c[0]), "" if i is None else [a[0][i][max(0, j - 80):j + 120], c[0][i][max(0, j - 80):j + 120]])
         check("off, %s %dx%d: the same events and requests, no errors" % (use, size[0], size[1]), a[1] == c[1] and a[3] == c[3] and not c[2] and "pwd_open" not in c[1], [a[1], c[1], a[3], c[3], c[2]])
-    for use, size in (("practice", BIG), ("skip", SE), ("card", BIG), ("pill", SE), ("offer", BIG), ("locked", SE)): yield same(use, size)
+    for use, size in (("practice", BIG), ("skip", SE), ("card", BIG), ("pill", SE), ("offer", BIG), ("locked", SE), ("x", BIG)): yield same(use, size)
 
 
 # ------------------------------------------------------------------ what each use shows
-def look_ok(s, pair, free): return s["h"] == pair[0] and s["sub"] == pair[1] and s["free"] == free and s["x"] == "Close" and s["term"] == "3 days free, then $4.99 per month." and s["legal"] == REST and s["go"] == "Start 3-day free trial" and not s["off"] and [t["name"] for t in s["tiles"]] == ["Monthly", "Yearly"] and s["tiles"][0]["on"] and not s["tiles"][1]["on"] and s["tiles"][1]["save"] == "Save 58%" and s["focus"]
+def look_ok(s, pair, free): return s["h"] == pair[0] and s["sub"] == pair[1] and s["free"] == free and s["x"] == "Close" and s["term"] == term(FIRST) and s["legal"] == REST and s["go"] == "Start 3-day free trial" and not s["off"] and [(t["name"], t["price"], t["on"], t["save"]) for t in s["tiles"]] == [(NAME[k], COST[k], k == FIRST, "Save 58%" if k == "year" else "") for k in (FIRST, OTHER)] and s["focus"]
 
 
 async def uses(b, o):
@@ -231,13 +242,13 @@ async def uses(b, o):
     async def practice(i, who, edit, by, code, label, own=False):
         p = await Phone().open(b, o, new=True, owner=False); g = await p.js("()=>ONB_EX.every(function(x){return !!x.img&&x.res.thumb===x.img;})"); await p.practise(i); s = await p.look(900); ex = i == 0
         check("practice reel %d: its answer card still has the reel's small picture" % i, g and await p.js("()=>!document.querySelector('#result .clippill')||!!document.querySelector('#result .clippill img')"))
-        check("practice reel %d: that reel, its handle, its exact edit, the free button" % i, s["d"] and s["who"] == who and s["edit"] == edit and s["by"] == by and s["label"] == label and look_ok(s, PAIR1, FREE), s)
+        check("practice reel %d: that reel, its handle, its exact edit, the free button" % i, s["d"] and s["who"] == who and s["edit"] == edit and by_ok(s, by) and s["label"] == label and look_ok(s, PAIR1, FREE), s)
         check("practice reel %d: the sharp still and the 500 px cover, both in" % i, s["reel"]["ok"] and s["cov"]["ok"] and (s["reel"]["src"] == K.EX["img"] if ex else s["reel"]["src"].endswith("/onb/ex/pwd-%s.jpg" % code) and s["cov"]["src"].endswith("artworks-%s-t500x500.jpg" % code)), [s["reel"], s["cov"]])
         check("practice reel %d: counted as today, plus pwd_open last" % i, [e for e in p.evs if e in ("pw_open", "onb_pw_open", "pwd_open", "trial_open", "lock_tap")] == ["pw_open", "onb_pw_open", "pwd_open"] and not p.errs, [p.evs, p.errs])
-        await p.pg.click("#pwfree"); s = await p.look(500); check("practice reel %d: the free button lands on Home, counted once" % i, not s["open"] and s["state"] == "idle" and p.evs.count("onb_pw_not_now") == 1 and p.evs.count("pw_close") == 1, [s["state"], p.evs]); await p.done()
-    yield practice(1, "@practice.two", "Practice Song x Two (Slowed)", "two-uploader on SoundCloud", "TestReelB22", "A reel, found as its exact upload: Practice Song x Two (Slowed), by two-uploader on SoundCloud.")
-    yield practice(2, "@practice.three", "Loose - Dash song, that ends on one", "three-uploader on SoundCloud", "TestReelC33", "A reel, found as its exact upload: Loose -Dash song, that ends on one -, by three-uploader on SoundCloud.")
-    yield practice(0, "@example.reel", "Example Edit (Slowed)", "exampler on SoundCloud", "TestReelA11", "A reel, found as its exact upload: Example Edit (Slowed), by exampler on SoundCloud.")
+        await p.press("#pwfree"); s = await p.look(500); check("practice reel %d: the free button lands on Home, counted once" % i, not s["open"] and s["state"] == "idle" and p.evs.count("onb_pw_not_now") == 1 and p.evs.count("pw_close") == 1, [s["state"], p.evs]); await p.done()
+    yield practice(1, "@practice.two", "Practice Song x Two (Slowed)", "two-uploader", "TestReelB22", "A reel, found as its exact upload: Practice Song x Two (Slowed), by two-uploader on SoundCloud.")
+    yield practice(2, "@practice.three", "Loose - Dash song, that ends on one", "three-uploader", "TestReelC33", "A reel, found as its exact upload: Loose -Dash song, that ends on one -, by three-uploader on SoundCloud.")
+    yield practice(0, "@example.reel", "Example Edit (Slowed)", "exampler", "TestReelA11", "A reel, found as its exact upload: Example Edit (Slowed), by exampler on SoundCloud.")
 
     async def practice_bad(what, pics, want):
         p = await Phone().open(b, o, new=True, pics=pics); await p.practise(1); s = await p.look(500)
@@ -257,7 +268,7 @@ async def uses(b, o):
         if home: await p.js("()=>goHome()")
         else: await p.pg.click("#vfy")
         await p.pg.wait_for_selector("#paywall:not([hidden])"); s = await p.look(800); w = "back on Home" if home else "after a check"
-        if k == 60: check("offer %s: their own reel and their own exact edit" % w, is_own(s, 60, "Night Drive (Sped Up)", "own-uploader on SoundCloud") and look_ok(s, PAIR1, "") and s["label"] == "A reel, found as its exact upload: Night Drive (Sped Up), by own-uploader on SoundCloud.", s)
+        if k == 60: check("offer %s: their own reel and their own exact edit" % w, is_own(s, 60, "Night Drive (Sped Up)", "own-uploader") and look_ok(s, PAIR1, "") and s["label"] == "A reel, found as its exact upload: Night Drive (Sped Up), by own-uploader on SoundCloud.", s)
         else: check("offer, a find the card only calls the closest: the example", is_example(s) and look_ok(s, PAIR1, ""), s)
         check("offer %s, reel %d: counted as today, plus pwd_open last" % (w, k), [e for e in p.evs if re.match("pw_|trial_|pwd_|lock_t", e)] == ["pw_open", "trial_open", "pwd_open"] and not p.errs, [p.evs, p.errs])
         await p.pg.click("#pwx"); s = await p.look(400); check("offer %s, reel %d: closing it is counted as today" % (w, k), not s["open"] and p.evs[-2:] == ["pw_close", "trial_close"], p.evs[-4:]); await p.done()
@@ -265,10 +276,10 @@ async def uses(b, o):
 
     async def pill():
         p = await Phone().open(b, o, ls=kept(SCEN[60], SCEN[61]), wait=4200); n0 = len(p.reqs); await p.pg.click("#scanpill"); s = await p.look(700)
-        check("the scans pill: their own last exact find, pair 2, no free scans button", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader on SoundCloud") and look_ok(s, PAIR2, ""), s)
+        check("the scans pill: their own last exact find, pair 2, no free scans button", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader") and look_ok(s, PAIR2, ""), s)
         check("the scans pill: opening it asks the network for nothing but the two counts", sorted(re.sub(r"\?.*", "", u[len(o):]) + (u.split("e=")[1] if "/ev?" in u else "") for u in p.reqs[n0:]) == ["/evpw_open", "/evpwd_open"] and not p.errs, p.reqs[n0:])
         await p.pg.click("#pwx"); await p.pg.click("#tb-prof"); await p.pg.wait_for_timeout(500); await p.pg.click("#upbtn"); s = await p.look(500)
-        check("Upgrade on the You tab: the same", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader on SoundCloud") and p.evs.count("pwd_open") == 2, s); await p.done()
+        check("Upgrade on the You tab: the same", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader") and p.evs.count("pwd_open") == 2, s); await p.done()
     yield pill()
 
     async def nothing():
@@ -308,7 +319,7 @@ async def locked(b, o):
 
     async def before():
         p = await Phone().open(b, o, ls={"addify-scans-life": "1"}); await p.scan(60); await p.js("()=>goHome()"); await p.pg.wait_for_timeout(700); await p.js("()=>closePaywall()"); await p.scan(63); await p.js("()=>goHome()"); await p.pg.wait_for_selector("#paywall:not([hidden])"); s = await p.look(600)
-        check("the last free scan used up, back on Home: the exact find before it, never the held one", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader on SoundCloud") and not p.errs, [s, p.errs]); await p.done()
+        check("the last free scan used up, back on Home: the exact find before it, never the held one", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader") and not p.errs, [s, p.errs]); await p.done()
     yield before()
 
     async def dead():
@@ -319,14 +330,14 @@ async def locked(b, o):
     async def again():
         p = await Phone().open(b, o, ls={"addify-scans-life": "2"}); await p.scan(63); await p.js("()=>{PW_DUE=false; goHome();}"); await p.pg.wait_for_timeout(400); await p.scan(63); await p.pg.click("#pwlkgo"); s = await p.look(700)
         check("the locked reel opened again later: still their reel and the lock", s["d"] and s["lock"] and "reel63" in s["reel"]["src"], s)
-        await p.js("()=>{__pwm.buy='success';}"); await p.pg.click("#pwgo"); s = await p.look(900); t = await p.js("()=>[document.getElementById('result').classList.contains('pwlock'),document.getElementById('result').textContent.indexOf('hush-uploader')>=0]")
-        check("buying from it closes it, opens the card and counts lock_buy and lock_paid once", not s["open"] and t == [False, True] and [p.evs.count(e) for e in ("pw_buy", "pw_buy_monthly", "lock_buy", "pw_paid_monthly", "lock_paid")] == [1] * 5 and not p.errs, [s["open"], t, p.evs, p.errs]); await p.done()
+        await p.js("()=>{__pwm.buy='success';}"); await p.press("#pwgo"); s = await p.look(900); t = await p.js("()=>[document.getElementById('result').classList.contains('pwlock'),document.getElementById('result').textContent.indexOf('hush-uploader')>=0]")
+        check("buying from it closes it, opens the card and counts lock_buy and lock_paid once", not s["open"] and t == [False, True] and [p.evs.count(e) for e in ("pw_buy", "pw_buy_%sly" % FIRST, "lock_buy", "pw_paid_%sly" % FIRST, "lock_paid")] == [1] * 5 and not p.errs, [s["open"], t, p.evs, p.errs]); await p.done()
     yield again()
 
 
 # ------------------------------------------------------------------ their own last find, or the example
 async def own(b, o):
-    T1, B1 = "Night Drive (Sped Up)", "own-uploader on SoundCloud"; own60 = lambda s: is_own(s, 60, T1, B1)
+    T1, B1 = "Night Drive (Sped Up)", "own-uploader"; own60 = lambda s: is_own(s, 60, T1, B1)
     def v(k=60, **c): d = copy.deepcopy(SCEN[k]); x = c.pop("exact", {}); d.update(c); d["exact"].update(x); return d
 
     async def case(what, ls, want, pics=None, ms=0, asked=None):
@@ -334,26 +345,26 @@ async def own(b, o):
         ok = want(s) and look_ok(s, PAIR2, "") and not p.errs and (asked is None or asked(p.reqs)); check("own find: " + what, ok, [s["who"], s["edit"], s["by"], s["reel"], s["cov"], p.errs]); await p.done()
     no = lambda part: lambda reqs: not [u for u in reqs if part in u]
     yield case("the newest exact one with both pictures", kept(SCEN[60], SCEN[61]), own60)
-    yield case("its reel's address has run out: the next one, and the dead address is never asked", kept(v(thumb=ig("reel60", -1)), SCEN[61]), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader on SoundCloud"), asked=no("reel60"))
+    yield case("its reel's address has run out: the next one, and the dead address is never asked", kept(v(thumb=ig("reel60", -1)), SCEN[61]), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader"), asked=no("reel60"))
     yield case("a TikTok address that has run out", kept(v(thumb="https://p16.tiktokcdn-us.com/reel60.jpeg?x-expires=%d&x-signature=a" % (NOW - 60))), is_example, asked=no("tiktokcdn"))
     for w, pics in (("404", {"reel60": 404}), ("a web page instead of a picture", {"reel60": "html"}), ("never answers", {"reel60": "hang"})): yield case("its reel's picture: %s: the whole example" % w, kept(SCEN[60]), is_example, pics)
-    yield case("its reel's picture 404s and there's an older find: that one, whole", kept(SCEN[60], SCEN[61]), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader on SoundCloud"), {"reel60": 404})
+    yield case("its reel's picture 404s and there's an older find: that one, whole", kept(SCEN[60], SCEN[61]), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader"), {"reel60": 404})
     for w, pics in (("404", {"own60": 404}), ("never answers", {"own60": "hang"})): yield case("its cover: %s: the whole example, never one picture of each" % w, kept(SCEN[60]), is_example, pics)
     yield case("a picture that comes after the screen is up never swaps in", kept(SCEN[60]), is_example, {"reel60": 5.0}, ms=2600)
     yield case("no reel picture", kept(v(thumb=None)), is_example); yield case("no cover", kept(v(exact={"art": None})), is_example)
     yield case("the card only calls it the closest", kept(SCEN[65]), is_example)
     yield case("older than the phone's 90 days", kept(SCEN[60], age=91 * 86400), is_example)
     yield case("an unconfirmed copy past its 12 hours", kept(SCEN[60], age=13 * 3600, e={"soft": 1}), is_example)
-    yield case("held back by the edit lock", kept(SECRET, SCEN[61], ls={"addify-lock": {"keys": [SECRET["vkey"]], "finds": {}}}), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader on SoundCloud"))
-    yield case("the last counted scan with none left, lock not saved", kept(SECRET, SCEN[61], ls={"addify-scans-life": "3", "addify-scans-life-urls": [SCEN[61]["vkey"], "https://tiktok.com/a", SECRET["vkey"], "https://tiktok.com/b"]}), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader on SoundCloud"))
+    yield case("held back by the edit lock", kept(SECRET, SCEN[61], ls={"addify-lock": {"keys": [SECRET["vkey"]], "finds": {}}}), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader"))
+    yield case("the last counted scan with none left, lock not saved", kept(SECRET, SCEN[61], ls={"addify-scans-life": "3", "addify-scans-life-urls": [SCEN[61]["vkey"], "https://tiktok.com/a", SECRET["vkey"], "https://tiktok.com/b"]}), lambda s: is_own(s, 61, "Second One (Slowed)", "second-uploader"))
     yield case("they cleared their finds", kept(SCEN[60], finds=False), is_example)
     yield case("they never save finds by themselves (that setting off): their copy still counts", kept(SCEN[60], finds=False, ls={"addify-autosave": "off"}), own60)
     yield case("no handle: the reel without a name, and no fade under one", kept(v(url="https://www.instagram.com/reel/AAAAAAAAA/", handle="", poster="")), lambda s: s["d"] and s["who"] == "" and s["edit"] == T1 and s["reel"]["ok"] and not s["fade"] and "@" not in s["words"])
-    yield case("a title of 120 characters is cut, not swapped for the example", kept(v(exact={"title": "Don't Stop The Music x Memories x Time To Pretend (Slowed + Reverb) - Festival Edit - VIP Mix For The Summer - Part Two Extended"})), lambda s: s["d"] and s["edit"].startswith("Don't Stop The Music x Memories") and s["edit"].endswith("\u2026") and not re.search(r"[-\s]\u2026$", s["edit"]) and s["by"] == B1)
-    yield case("markup in a title or a name is only text", kept(v(exact={"title": "<img src=x onerror=alert(1)> & \"it\"", "uploader": "<b>me</b>"})), lambda s: s["edit"] == "<img src=x onerror=alert(1)> & \"it\"" and s["by"] == "<b>me</b> on SoundCloud" and s["imgs"] == 2)
+    yield case("a title of 120 characters is cut, not swapped for the example", kept(v(exact={"title": "Don't Stop The Music x Memories x Time To Pretend (Slowed + Reverb) - Festival Edit - VIP Mix For The Summer - Part Two Extended"})), lambda s: s["d"] and s["edit"].startswith("Don't Stop The Music x Memories") and s["edit"].endswith("\u2026") and not re.search(r"[-\s]\u2026$", s["edit"]) and by_ok(s, B1))
+    yield case("markup in a title or a name is only text", kept(v(exact={"title": "<img src=x onerror=alert(1)> & \"it\"", "uploader": "<b>me</b>"})), lambda s: s["edit"] == "<img src=x onerror=alert(1)> & \"it\"" and by_ok(s, "<b>me</b>") and s["imgs"] == 2)
     yt = v(exact={"source": "youtube", "url": "https://www.youtube.com/watch?v=AAAAAAAAAAA", "art": None}); yt["candidates"] = [dict(yt["exact"])]; yt["closest"]["url"] = yt["exact"]["url"]
-    yield case("a YouTube upload: its large cover", kept(yt), lambda s: s["by"] == "own-uploader on YouTube" and "AAAAAAAAAAA/hq720.jpg" in s["cov"]["src"] and s["cov"]["ok"])
-    yield case("a YouTube upload with no large one (YouTube's grey stand-in): the small one", kept(yt), lambda s: s["by"] == "own-uploader on YouTube" and "mqdefault.jpg" in s["cov"]["src"] and s["cov"]["ok"], {"hq720": K.png(120, 90, (128, 128, 128)), "mqdefault": K.png(320, 180, (9, 99, 9))})
+    yield case("a YouTube upload: its large cover", kept(yt), lambda s: by_ok(s, "own-uploader", "YouTube") and s["label"].endswith("by own-uploader on YouTube.") and "AAAAAAAAAAA/hq720.jpg" in s["cov"]["src"] and s["cov"]["ok"])
+    yield case("a YouTube upload with no large one (YouTube's grey stand-in): the small one", kept(yt), lambda s: by_ok(s, "own-uploader", "YouTube") and s["label"].endswith("by own-uploader on YouTube.") and "mqdefault.jpg" in s["cov"]["src"] and s["cov"]["ok"], {"hq720": K.png(120, 90, (128, 128, 128)), "mqdefault": K.png(320, 180, (9, 99, 9))})
     yield case("the phone's copies are junk", {"addify-vid-v1": "[1,{", "crate-saved": "nope"}, is_example)
     yield case("odd copies among good ones", {"addify-vid-v1": {"tt:1": None, "tt:2": {"t": "x"}, "tt:3": {"t": NOW * 1000, "res": {"exact": {"url": "x"}, "thumb": 5}}, SCEN[60]["vkey"]: {"t": NOW * 1000 - 9e6, "res": SCEN[60]}}, "crate-saved": kept(SCEN[60])["crate-saved"]}, own60)
 
@@ -379,43 +390,43 @@ async def states(b, o):
         s = await p.look(1500); c = await p.js(BOX); check(t + "prices land: nothing moves", look_ok(s, PAIR1, "Start with 3 free scans") and a == c, [a, c])
         await p.js("()=>{__pwm.products='fail';}"); await p.pg.click("#pwx"); await p.js("()=>openPaywall()"); s = await p.look(500)
         check(t + "couldn't load: says so, Try again, no price", s["wait"] == "Couldn't load prices right now." and s["go"] == "Try again" and not s["off"] and not s["term"] and not s["legal"], s)
-        await p.js("()=>{__pwm.products='never';}"); await p.pg.click("#pwgo"); s = await p.look(300); check(t + "Try again while it loads: the button is off again", s["wait"] == "Loading prices..." and s["off"], s)
+        await p.js("()=>{__pwm.products='never';}"); await p.press("#pwgo"); s = await p.look(300); check(t + "Try again while it loads: the button is off again", s["wait"] == "Loading prices..." and s["off"], s)
         await p.pg.click("#pwx"); await p.js("()=>{__pwm.products=''; openPaywall();}"); await p.look(300); await p.js("()=>{__pwm.products='never';}"); s = await p.look(200); check(t + "and the next opening has them", s["term"].startswith("3 days free") and not p.errs, [s["term"], p.errs]); await p.done()
-    yield loading(BIG); yield loading(SE)
+    yield loading(BIG); yield loading(SE); yield loading((320, 568, 20, 0))
 
     async def odd():
         for k in ("empty", "garbage"):
             p = await up(use="pill", pwm={"products": k}); s = await p.look(500); check("the store answers with %s: couldn't load, never a blank" % k, s["wait"] == "Couldn't load prices right now." and s["go"] == "Try again" and not s["tiles"] and not p.errs, [s, p.errs])
-            await p.js("()=>{__pwm.products='';}"); await p.pg.click("#pwgo"); s = await p.look(400); check("then Try again brings the plans", len(s["tiles"]) == 2 and s["term"] == "3 days free, then $4.99 per month.", s); await p.done()
+            await p.js("()=>{__pwm.products='';}"); await p.press("#pwgo"); s = await p.look(400); check("then Try again brings the plans", len(s["tiles"]) == 2 and s["term"] == term(FIRST), s); await p.done()
         p = await up(use="pill", pwm={"products": "never"}); s = await p.look(500); check("the store never answers: the screen is there and closes", s["wait"] == "Loading prices..." and is_example(s), s); await p.pg.click("#pwx"); s = await p.look(200); check("never answers: X works", not s["open"]); await p.done()
     yield odd()
 
     async def plans(size):
-        t = "%dx%d " % size[:2]; p = await up(size); await p.look(600); a = await p.js(BOX); await p.pg.tap('.pwplan[data-i="1"]'); s = await p.look(300)
-        check(t + "yearly: the price line and Apple's line follow, the trial stays, nothing moves", s["tiles"][1]["on"] and not s["tiles"][0]["on"] and s["term"] == "3 days free, then $24.99 per year." and s["legal"] == REST and s["go"] == "Start 3-day free trial" and a == await p.js(BOX), s)
+        t = "%dx%d " % size[:2]; p = await up(size); await p.look(600); a = await p.js(BOX); await p.press('.pwplan[data-i="1"]', "tap"); s = await p.look(300)
+        check(t + "%s: the price line and Apple's line follow, the trial stays, nothing moves" % NAME[OTHER].lower(), s["tiles"][1]["on"] and not s["tiles"][0]["on"] and s["term"] == term(OTHER) and s["legal"] == REST and s["go"] == "Start 3-day free trial" and a == await p.js(BOX), s)
         await p.pg.focus('.pwplan[data-i="1"]')
-        for key, i, term in (("ArrowLeft", "0", "month"), ("ArrowUp", "1", "year"), ("ArrowRight", "0", "month"), ("ArrowDown", "1", "year")):
-            await p.pg.keyboard.press(key); g = await p.js("()=>[document.activeElement.getAttribute('data-i'),document.getElementById('pwterm').textContent]"); check(t + key + " moves the choice and the focus together", g[0] == i and term in g[1], g)
+        for key, i, k in (("ArrowLeft", "0", FIRST), ("ArrowUp", "1", OTHER), ("ArrowRight", "0", FIRST), ("ArrowDown", "1", OTHER)):
+            await p.pg.keyboard.press(key); g = await p.js("()=>[document.activeElement.getAttribute('data-i'),document.getElementById('pwterm').textContent]"); check(t + key + " moves the choice and the focus together", g[0] == i and g[1] == term(k), g)
         await p.done()
         p = await up(size, "pill", pwm={"trial": 0}); s = await p.look(500)
-        check(t + "no trial for this Apple ID: '$4.99 per month.' and Continue", s["term"] == "$4.99 per month." and s["go"] == "Continue" and "free" not in s["words"] and s["legal"] == REST and s["scroll"] <= 0, s); await p.done()
+        check(t + "no trial for this Apple ID: '%s' and Continue" % bare(FIRST), s["term"] == bare(FIRST) and s["go"] == "Continue" and "free" not in s["words"] and s["legal"] == REST and s["scroll"] <= 0, s); await p.done()
         for one, name, price in (("month", "Monthly", "$4.99"), ("year", "Yearly", "$24.99")):
             p = await up(size, "pill", pwm={"one": one}); s = await p.look(500); w = await p.js("()=>{var a=document.querySelector('.pwplan').getBoundingClientRect(),c=document.getElementById('pwgo').getBoundingClientRect();return Math.round(a.width-c.width)}")
             check(t + "one plan only (%s): full width, picked, no saving claimed" % one, len(s["tiles"]) == 1 and s["tiles"][0]["name"] == name and s["tiles"][0]["price"] == price and s["tiles"][0]["on"] and not s["tiles"][0]["save"] and w == 0, [s["tiles"], w]); await p.done()
     yield plans(BIG); yield plans(SE)
 
     async def buying():
-        p = await up(use="pill", pwm={"buy": "never"}); await p.look(400); a = await p.js(BOX); await p.pg.tap('.pwplan[data-i="1"]'); await p.pg.click("#pwgo"); s = await p.look(300); f = await p.js("()=>document.querySelector('#paywall .pwes').contains(document.activeElement)")
+        p = await up(use="pill", pwm={"buy": "never"}); await p.look(400); a = await p.js(BOX); await p.press('.pwplan[data-i="1"]', "tap"); await p.press("#pwgo"); s = await p.look(300); f = await p.js("()=>document.querySelector('#paywall .pwes').contains(document.activeElement)")
         check("buying: the button and the tiles are off, the plan stays picked, nothing moves, the focus stays inside", s["off"] and all(t["off"] for t in s["tiles"]) and s["tiles"][1]["on"] and s["go"] == "Start 3-day free trial" and a == await p.js(BOX) and f, s)
         await p.js("()=>{document.getElementById('pwgo').click(); document.querySelector('.pwplan').click();}"); await p.pg.click("#pwx"); await p.js("()=>openPaywall()"); s = await p.look(400)
-        check("reopened while it runs: still off, on the plan being bought, one buy only", s["d"] and s["off"] and s["tiles"][1]["on"] and s["term"].endswith("$24.99 per year.") and await p.js("()=>__calls.filter(function(c){return c.indexOf('buy')===0}).join()") == "buy:yearly", s); await p.done()
+        check("reopened while it runs: still off, on the plan being bought, one buy only", s["d"] and s["off"] and s["tiles"][1]["on"] and s["term"] == term(OTHER) and await p.js("()=>__calls.filter(function(c){return c.indexOf('buy')===0}).join()") == "buy:%sly" % OTHER, s); await p.done()
     yield buying()
 
     async def ends():
-        for how, ev, msg, held in (("cancelled", "pw_cancel_monthly", "", False), ("failed", "pw_fail_monthly", "The purchase did not go through. Try again.", False), ("reject", "pw_err_monthly", "The purchase did not go through. Try again.", False), ("busy", "pw_busy_monthly", "A purchase is already in progress with the App Store.", True),
-                                   ("pending", "pw_pend_monthly", "Your purchase is pending. Addify Plus turns on as soon as the App Store confirms it.", True), ("unverified", "pw_unver_monthly", "We got your purchase. Addify Plus turns on as soon as the App Store confirms it.", True), ("got", "pw_paid_monthly", "We got your purchase. Addify Plus turns on as soon as the App Store confirms it.", True)):
-            p = await up(SE, "pill", pwm={"buy": how}); await p.look(600); a = await p.js(BOX); await p.pg.click("#pwgo"); s = await p.look(500); z = await p.js(BOX)
-            check("a buy that ends %s: its line, its event once, nothing moves" % how, s["msg"] == msg and s["off"] is held and [e for e in p.evs if e.startswith("pw_")] == ["pw_open", "pw_buy", "pw_buy_monthly", ev] and a == z, [s["msg"], s["off"], p.evs, a, z])
+        for how, ev, msg, held in (("cancelled", "pw_cancel_", "", False), ("failed", "pw_fail_", "The purchase did not go through. Try again.", False), ("reject", "pw_err_", "The purchase did not go through. Try again.", False), ("busy", "pw_busy_", "A purchase is already in progress with the App Store.", True),
+                                   ("pending", "pw_pend_", "Your purchase is pending. Addify Plus turns on as soon as the App Store confirms it.", True), ("unverified", "pw_unver_", "We got your purchase. Addify Plus turns on as soon as the App Store confirms it.", True), ("got", "pw_paid_", "We got your purchase. Addify Plus turns on as soon as the App Store confirms it.", True)):
+            p = await up(SE, "pill", pwm={"buy": how}); await p.look(600); a = await p.js(BOX); await p.press("#pwgo"); s = await p.look(500); z = await p.js(BOX)
+            check("a buy that ends %s: its line, its event once, nothing moves" % how, s["msg"] == msg and s["off"] is held and [e for e in p.evs if e.startswith("pw_")] == ["pw_open", "pw_buy", "pw_buy_%sly" % FIRST, ev + FIRST + "ly"] and a == z, [s["msg"], s["off"], p.evs, a, z])
             if how == "pending":
                 await p.pg.click("#pwx"); await p.js("()=>openPaywall()"); s = await p.look(400); check("a pending buy keeps its line on a reopened screen", s["d"] and s["msg"] == msg and s["off"], s["msg"])
                 await p.js("()=>{__pwm.pro=true; storeRefresh();}"); s = await p.look(400); check("Plus turns on while it's up: it closes by itself", not s["open"])
@@ -425,23 +436,23 @@ async def states(b, o):
     async def restore():
         p = await up(SE, "pill"); await p.look(400); a = await p.js(BOX)
         for r, msg in (("", "No active subscription found on this Apple ID."), ("failed", "Couldn\u2019t reach the App Store. Try again."), ("cancelled", "")):
-            await p.js("(r)=>{__pwm.restore=r;}", r); await p.pg.click("#pwr"); s = await p.look(300); check("restore, answered %r: its line, nothing moves" % r, s["msg"] == msg and a == await p.js(BOX), [s["msg"], a, await p.js(BOX)])
+            await p.js("(r)=>{__pwm.restore=r;}", r); await p.press("#pwr"); s = await p.look(300); check("restore, answered %r: its line, nothing moves" % r, s["msg"] == msg and a == await p.js(BOX), [s["msg"], a, await p.js(BOX)])
         await p.js("()=>{__pwm.restore='never';}"); await p.pg.focus("#pwr"); await p.pg.keyboard.press(" "); s = await p.look(300)
         check("restoring (from the Space key): says so, nothing moves", s["msg"] == "Checking your Apple ID..." and s["links"][2][0] == "Restoring..." and a == await p.js(BOX), [s["msg"], s["links"], a, await p.js(BOX)]); await p.done()
-        p = await up(use="pill", pwm={"restore": "active"}); await p.look(500); await p.pg.click("#pwr"); s = await p.look(400); check("restore finds a subscription: it closes, no errors", not s["open"] and not p.errs, p.errs); await p.done()
+        p = await up(use="pill", pwm={"restore": "active"}); await p.look(500); await p.press("#pwr"); s = await p.look(400); check("restore finds a subscription: it closes, no errors", not s["open"] and not p.errs, p.errs); await p.done()
     yield restore()
 
     async def money(size):
         for pr in (["₹499.00", 499, "₹2,499.00", 2499], ["CA$6.99", 6.99, "CA$34.99", 34.99], ["€5,99", 5.99, "€29,99", 29.99], ["Rp 79.000", 79000, "Rp 399.000", 399000], ["NT$170.00", 170, "NT$830.00", 830], ["R$ 29,90", 29.9, "R$ 149,90", 149.9], ["TSh 12,900.00", 12900, "TSh 64,900.00", 64900]):
-            p = await up(size, "pill", pwm={"price": pr}); await p.pg.tap('.pwplan[data-i="1"]'); s = await p.look(400); z = [t["fs"] for t in s["tiles"]]
+            p = await up(size, "pill", pwm={"price": pr}); await p.press('.pwplan[data-i="1"]', "tap"); s = await p.look(400); z = [t["fs"] for t in s["tiles"]]
             h = await p.js("()=>[].map.call(document.querySelectorAll('.tpr,#pwterm'),function(e){return Math.round(e.getBoundingClientRect().height/parseFloat(getComputedStyle(e).lineHeight))})")
-            check("%dx%d %s: both prices whole on one line at one size, the line under them too" % (size[0], size[1], pr[2]), [t["price"] for t in s["tiles"]] == [pr[0], pr[2]] and not any(t["cut"] for t in s["tiles"]) and z[0] == z[1] >= 16 and h == [1, 1, 1] and s["term"] == "3 days free, then %s per year." % pr[2], [s["tiles"], h, s["term"]]); await p.done()
+            check("%dx%d %s: both prices whole on one line at one size, the line under them too" % (size[0], size[1], pr[2]), [t["price"] for t in s["tiles"]] == ([pr[0], pr[2]] if FIRST == "month" else [pr[2], pr[0]]) and not any(t["cut"] for t in s["tiles"]) and z[0] == z[1] >= 16 and h == [1, 1, 1] and s["term"] == term(OTHER, pr[2] if OTHER == "year" else pr[0]), [s["tiles"], h, s["term"]]); await p.done()
     yield money(SE)
 
     async def android():
         p = await Phone().open(b, o, plat="android", pwm={"buy": "pending"}); await p.pg.click("#scanpill"); s = await p.look(500)
-        check("Android: the same screen with Google Play's words", is_example(s) and s["legal"] == "Auto-renews until cancelled. Cancel anytime in the Google Play app under Payments and subscriptions." and s["term"] == "3 days free, then $4.99 per month." and "Apple" not in s["words"], s)
-        await p.pg.click("#pwgo"); s = await p.look(300); check("Android: the store's line names Google Play", s["msg"].endswith("as soon as Google Play confirms it."), s["msg"])
+        check("Android: the same screen with Google Play's words", is_example(s) and s["legal"] == "Auto-renews until cancelled. Cancel anytime in the Google Play app under Payments and subscriptions." and s["term"] == term(FIRST) and "Apple" not in s["words"], s)
+        await p.press("#pwgo"); s = await p.look(300); check("Android: the store's line names Google Play", s["msg"].endswith("as soon as Google Play confirms it."), s["msg"])
         await p.js("()=>closePaywall()"); s = await p.look(200); check("Android's back button closes it", not s["open"] and not p.errs, p.errs); await p.done()
     yield android()
 
@@ -490,16 +501,16 @@ async def motion(b, o):
         await p.pg.wait_for_function("()=>document.querySelector('.pwd-pic').classList.contains('on')"); s = await p.look(); c = await p.js(PIXEL)
         check("then it plays muted and inline, and shows only from its own moment (never the frames before it)", s["video"]["muted"] and s["video"]["inline"] and s["video"]["t"] >= .8 and c and c[1] > 60 > c[0], [s["video"], c])
         s = await p.look(1300); c = await p.js(PIXEL); check("it stops after its moment and holds the last frame", s["video"]["paused"] and 1.4 <= s["video"]["t"] <= 1.62 and s["video"]["shown"] and c[1] > 60, [s["video"], c])
-        s = await p.look(900); check("and doesn't start again by itself", s["video"]["paused"], s["video"]); await p.pg.tap(".pwd-reel"); s = await p.look(250); check("a tap plays it again from its start", not s["video"]["paused"] and .8 <= s["video"]["t"] <= 1.4, s["video"]); s = await p.look(1200); check("once", s["video"]["paused"], s["video"])
-        await p.pg.tap(".pwd-reel"); await p.pg.wait_for_timeout(120); await p.pg.click("#pwx"); v = await p.js("()=>{var v=document.querySelector('#paywall video'); return !v||(v.paused&&!v.getAttribute('src'));}"); check("closing the screen stops it for good", v and not p.errs, p.errs); await p.done()
-        p = await Phone().open(b, o, pwm={"buy": "success"}); await p.pg.click("#scanpill"); await p.pg.wait_for_function("()=>document.querySelector('.pwd-pic').classList.contains('on')"); await p.pg.tap(".pwd-reel"); await p.js("()=>proOn()"); v = await p.js("()=>{var v=document.querySelector('#paywall video'); return !v||(v.paused&&!v.getAttribute('src'));}"); check("so does Plus turning on", v); await p.done()
+        s = await p.look(900); check("and doesn't start again by itself", s["video"]["paused"], s["video"]); await p.press(".pwd-reel", "tap"); s = await p.look(250); check("a tap plays it again from its start", not s["video"]["paused"] and .8 <= s["video"]["t"] <= 1.4, s["video"]); s = await p.look(1200); check("once", s["video"]["paused"], s["video"])
+        await p.press(".pwd-reel", "tap"); await p.pg.wait_for_timeout(120); await p.pg.click("#pwx"); v = await p.js("()=>{var v=document.querySelector('#paywall video'); return !v||(v.paused&&!v.getAttribute('src'));}"); check("closing the screen stops it for good", v and not p.errs, p.errs); await p.done()
+        p = await Phone().open(b, o, pwm={"buy": "success"}); await p.pg.click("#scanpill"); await p.pg.wait_for_function("()=>document.querySelector('.pwd-pic').classList.contains('on')"); await p.press(".pwd-reel", "tap"); await p.js("()=>proOn()"); v = await p.js("()=>{var v=document.querySelector('#paywall video'); return !v||(v.paused&&!v.getAttribute('src'));}"); check("so does Plus turning on", v); await p.done()
         p = await Phone().open(b, o); await p.js("()=>{openPaywall(); setTimeout(closePaywall,150);}"); await p.pg.wait_for_timeout(900); s = await p.look(); check("closed before it starts: it never loads", not s["open"] and not [u for u in p.reqs if ".mp4" in u], p.reqs); await p.done()
     yield plays()
 
     async def still():
         p = await Phone().open(b, o, new=True, reduced=True); await p.pg.click("#ob-skip"); s = await p.look(900); r = await p.js("()=>document.getAnimations().filter(function(a){var t=a.effect&&a.effect.target;return t&&document.getElementById('paywall').contains(t)}).length")
         check("Reduce Motion: no video in the page, no request for one, nothing animates", is_example(s) and s["video"] is None and not [u for u in p.reqs if ".mp4" in u] and r == 0, [s["video"], r]); await p.done()
-        p = await Phone().open(b, o, pics={"pwd-TestReelA11.mp4": 404}); await p.pg.click("#scanpill"); s = await p.look(1200); await p.pg.tap(".pwd-reel"); s = await p.look(300)
+        p = await Phone().open(b, o, pics={"pwd-TestReelA11.mp4": 404}); await p.pg.click("#scanpill"); s = await p.look(1200); await p.press(".pwd-reel", "tap"); s = await p.look(300)
         check("a clip that won't load: the still stays, a tap breaks nothing", is_example(s) and not s["video"]["shown"] and not p.errs, [s["video"], p.errs]); await p.done()
         p = await Phone().open(b, o); await p.js("()=>{HTMLMediaElement.prototype.play=function(){return Promise.reject(new DOMException('no','NotAllowedError'));};}"); await p.pg.click("#scanpill"); s = await p.look(900); check("a phone that refuses to play it (Low Power Mode): the still stays, no errors", is_example(s) and not s["video"]["shown"] and not p.errs, [s["video"], p.errs]); await p.done()
         p = await Phone().open(b, o, ls=kept(SCEN[60]), wait=4200); await p.pg.click("#scanpill"); s = await p.look(700); check("their own reel is a still: no video, no request", s["video"] is None and s["who"] == "@ledger.test" and not [u for u in p.reqs if ".mp4" in u], s["video"]); await p.done()
@@ -516,10 +527,10 @@ async def phone(b, o):
         n0 = len(p.reqs); await p.pg.reload(wait_until="load"); await p.pg.wait_for_timeout(1200); a = [u for u in p.reqs[n0:] if "/onb/flags" in u]; v = F.flags(None, ex=False)["pwd_ex"]["v"]
         check("the next launch says which one it holds, so it isn't sent again, and keeps it", len(a) == 1 and a[0].endswith("/onb/flags?pwd=" + v) and k == await p.js("()=>localStorage.getItem('addify-pwd')"), a)
         await p.pg.click("#scanpill"); s = await p.look(500); check("and the screen has it", is_example(s) and not p.errs, [s, p.errs]); await p.done()
-        kv = {"addify-pwd": k, "addify-scans-life": "3"}
+        kv = {"addify-pwd": k, "addify-scans-life": "3", **({"addify-pw-first": "year"} if FIRST == "year" else {})}   # a phone that has had the server's answer before
         p = await Phone().open(b, o, ls=kv, late=4, path=share(), wait=900); s = await p.look(); check("a reel shared into the closed app with no scans left, the answer still on its way: the new screen, whole", is_example(s) and look_ok(s, PAIR2, ""), s)
         await p.pg.wait_for_timeout(3800); check("the answer landing under it changes nothing", (await p.look()) == s or is_example(await p.look()), ""); await p.done()
-        p = await Phone().open(b, o, ls=dict(kept(SCEN[60]), **kv), late=4, path=share(), wait=900); s = await p.look(); check("the same, with an exact find of their own on the phone: that one", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader on SoundCloud") and look_ok(s, PAIR2, "") and not p.errs, [s, p.errs]); await p.done()
+        p = await Phone().open(b, o, ls=dict(kept(SCEN[60]), **kv), late=4, path=share(), wait=900); s = await p.look(); check("the same, with an exact find of their own on the phone: that one", is_own(s, 60, "Night Drive (Sped Up)", "own-uploader") and look_ok(s, PAIR2, "") and not p.errs, [s, p.errs]); await p.done()
         p = await Phone().open(b, o, ls=kv, flags=OFF); await p.pg.click("#scanpill"); s = await p.look(500); check("switched off: the kept example goes with the first answer, and it's today's screen", s["old"] and not s["d"] and await p.js("()=>localStorage.getItem('addify-pwd')") is None and "pwd_open" not in p.evs, s); await p.done()
         old = json.loads(k); old["v"] = "older"; old["ex"]["edit"] = "Old Example"; p = await Phone().open(b, o, ls={"addify-pwd": old}); await p.pg.click("#scanpill"); s = await p.look(500); check("a newer example replaces the kept one", is_example(s) and "Old Example" not in await p.js("()=>localStorage.getItem('addify-pwd')"), s["edit"]); await p.done()
         o2 = dict(json.loads(k), on="owner"); p = await Phone().open(b, o, ls={"addify-pwd": o2, "addify-scans-life": "3"}, late=4, path=share(), wait=900); s = await p.look(); check("an owner's copy on a phone that isn't one: today's screen", s["open"] and s["old"], s); await p.done()
@@ -540,7 +551,7 @@ async def hands(b, o):
         p = await Phone().open(b, o, new=True); await p.pg.click("#ob-skip"); s = await p.look(700); await p.js("()=>pwMsg('A line from the store')")
         r = await p.js(r"""()=>{var out=[]; (function w(e){if(e.nodeType!==1||e.hidden||e.getAttribute('aria-hidden')==='true'||getComputedStyle(e).visibility==='hidden') return; var role=e.getAttribute('role'), tag=e.tagName, l=e.getAttribute('aria-label'), t=(e.textContent||'').replace(/\u00a0/g,' ').trim();
           if(role==='img'||role==='radio'||role==='status'||role==='button'||/^(BUTTON|H2|A)$/.test(tag)||(tag==='P'&&!e.children.length)){out.push((role||tag.toLowerCase())+': '+(l||t)); return;} [].forEach.call(e.children,w);})(document.querySelector('#paywall .pwes')); return out;}""")
-        want = ["button: Close", "img: A reel, found as its exact upload: Example Edit (Slowed), by exampler on SoundCloud.", "status: A line from the store", "h2: " + PAIR1[0], "p: " + PAIR1[1], "radio: Addify Plus Monthly, 3 days free, $4.99 per month", "radio: Addify Plus Yearly, Save 58%, 3 days free, $24.99 per year", "p: 3 days free, then $4.99 per month.", "button: Start 3-day free trial", "p: " + REST, "button: Start with 3 free scans", "a: Terms of Use", "a: Privacy Policy", "button: Restore purchases"]
+        want = ["button: Close", "img: A reel, found as its exact upload: Example Edit (Slowed), by exampler on SoundCloud.", "status: A line from the store", "h2: " + PAIR1[0], "p: " + PAIR1[1], *["radio: " + {"month": "Addify Plus Monthly, 3 days free, $4.99 per month", "year": "Addify Plus Yearly, Save 58%, 3 days free, $24.99 per year"}[k] for k in (FIRST, OTHER)], "p: " + term(FIRST), "button: Start 3-day free trial", "p: " + REST, "button: Start with 3 free scans", "a: Terms of Use", "a: Privacy Policy", "button: Restore purchases"]
         check("VoiceOver, in order", r == want, [x for x in zip(r + [None] * 20, want) if x[0] != x[1]]); g = await p.js("()=>{var d=document.querySelector('#paywall [role=dialog]'); return [d.getAttribute('aria-label'),d.getAttribute('aria-modal'),d===document.activeElement,document.getElementById('app').hasAttribute('inert'),document.getElementById('pwb').getAttribute('role')]}")
         check("a dialog named Addify Plus with the focus, the page behind it out of reach", g == ["Addify Plus", "true", True, True, "radiogroup"], g); check("Terms and Privacy open where they do today", s["links"] == [["Terms of Use", "https://support.addify.app/terms.html", "_blank"], ["Privacy Policy", "https://support.addify.app/privacy.html", "_blank"], ["Restore purchases", "#", None]], s["links"])
         await p.pg.keyboard.press("Escape"); s = await p.look(300); check("Escape closes it", not s["open"] and s["state"] == "idle" and p.evs.count("onb_pw_not_now") == 1 and "pw_close" not in p.evs, p.evs); await p.done()
@@ -566,11 +577,232 @@ async def hands(b, o):
 
     async def twice():
         p = await Phone().open(b, o); await p.js("()=>{openPaywall(); openPaywall(undefined,{onbt:{proof:null}}); openPaywall();}"); s = await p.look(700); c = await p.js("()=>[document.querySelectorAll('#paywall').length,document.querySelectorAll('.pwd').length,document.querySelectorAll('#pwgo').length,document.querySelectorAll('#paywall video').length]")
-        check("opened three times in a row: one screen, one clip, still whole", c == [1, 1, 1, 1] and is_example(s) and look_ok(s, PAIR2, ""), [c, s]); await p.pg.dblclick("#pwgo"); s = await p.look(300); k = await p.js("()=>__calls.filter(function(c){return c.indexOf('buy')===0}).length"); check("two quick taps on the button: Apple is asked once at a time", k <= 2 and p.evs.count("pw_buy") == k and not p.errs, [k, p.errs]); await p.done()
+        check("opened three times in a row: one screen, one clip, still whole", c == [1, 1, 1, 1] and is_example(s) and look_ok(s, PAIR2, ""), [c, s]); await p.press("#pwgo", "dblclick"); s = await p.look(300); k = await p.js("()=>__calls.filter(function(c){return c.indexOf('buy')===0}).length"); check("two quick taps on the button: Apple is asked once at a time", k <= 2 and p.evs.count("pw_buy") == k and not p.errs, [k, p.errs]); await p.done()
         p = await Phone().open(b, o, (852, 393, 0, 20)); await p.pg.click("#scanpill"); s = await p.look(500); m = await p.js("()=>{var S=document.querySelector('.pwd');S.scrollTop=9999;var r=document.querySelector('.pwelinks').getBoundingClientRect();return [S.scrollWidth-S.clientWidth,r.bottom<=innerHeight]}"); check("turned on its side: it scrolls to the end, nothing sideways", is_example(s) and m == [0, True], m)
         await p.pg.set_viewport_size({"width": 393, "height": 852}); await p.pg.wait_for_timeout(300); m = await p.js(MEASURE); check("and turned back it fits again", m["down"] <= 0 and m["side"] <= 0 and m["h2"] == 2, m); await p.done()
         p = await Phone().open(b, o, ls={"addify-theme": "light"}); await p.js("()=>document.documentElement.setAttribute('data-theme','light')"); await p.pg.click("#scanpill"); await p.look(400); g = await p.js("()=>['.pwd','.pwplan[aria-checked=true]','#pwgo'].map(function(s){return getComputedStyle(document.querySelector('#paywall '+s)).backgroundColor})"); check("a light phone still gets the dark screen", g == ["rgb(23, 20, 31)", "rgb(42, 36, 57)", "rgb(107, 95, 224)"], g); await p.done()
     yield twice()
+
+
+# ------------------------------------------------------------------ the newest answer counts, and an edit marked wrong is out for good
+SHORT = "https://vt.tiktok.com/ZS%02d%s/"   # TikTok makes a new one for every share, and the video's key can't be read off it
+_of = LG.scen_of
+LG.scen_of = lambda u: (lambda m: LG.SCEN.get(int(m[1])) if m else _of(u))(re.search(r"vt\.tiktok\.com/ZS(\d\d)", u or ""))
+REPLAY, BUSY = dict(replay=True, soft_hit=True, vid_ok=False), dict(uncached=True, vid_ok=False)   # answers the phone keeps no copy of
+
+
+async def said(b, o):
+    A, R = ("Night Drive (Sped Up)", "own"), ("Corrected Upload (Slowed)", "right")
+    def ans(k, e=A, near=False, **c):
+        d = find(k, e[0], e[1] + "-up", art=sc("%s%d" % (e[1], k)), **({"vspeed": 1.03} if near else {})); d.update(c); LG.SCEN[k] = {"final": d, "hold": 200}; return d
+    shows = lambda s, k, e: s["open"] and s["d"] and s["edit"] == e[0] and s["by"].startswith(e[1] + "-up") and "reel%d." % k in s["reel"]["src"] and "%s%d-t500x500" % (e[1], k) in s["cov"]["src"]
+    NOOFFER = {"addify-trial-offer": "1"}
+
+    async def home(p, ms=700): await p.js("()=>goHome()"); await p.pg.wait_for_timeout(ms)
+    async def pill(p, ms=0): await home(p, 700 + ms); await p.pg.click("#scanpill"); s = await p.look(500); await p.js("()=>closePaywall()"); return s
+
+    async def wrong(k, what, first):
+        ans(k, **first); p = await Phone().open(b, o, ls=NOOFFER); await p.scan(link=SHORT % (k, "a")); await p.pg.click("#vfn"); s = await pill(p)
+        check("an X on a short link the phone can't read, %s: that edit is off the paywall" % what, is_example(s), [s["who"], s["edit"]])
+        ans(k, R); await p.scan(link=SHORT % (k, "a")); s = await pill(p); check("scanned again, the right edit this time (%s): that one" % what, shows(s, k, R), [s["edit"], s["by"], s["cov"]])
+        ans(k, **first); p2 = p; p = await Phone().open(b, o); await p.scan(link=SHORT % (k, "a")); await p.pg.click("#vfn"); await home(p); ans(k, R); await p.scan(link=SHORT % (k, "a")); await p.pg.click("#vfy"); await p.pg.wait_for_selector("#paywall:not([hidden])"); s = await p.look(700); p.errs += p2.errs; await p2.done()
+        check("and the offer after the check shows what the card behind it does (%s)" % what, shows(s, k, R) and p.evs.count("trial_open") == 1 and not p.errs, [s["edit"], p.evs, p.errs]); await p.done()
+    yield wrong(70, "the engine's own replay", REPLAY); yield wrong(71, "an answer marked uncached", BUSY)
+
+    async def changed():
+        for k, near, e in ((72, False, R), (73, True, A)):
+            ans(k, **BUSY); p = await Phone().open(b, o, ls=NOOFFER); await p.scan(k); s = await pill(p); one = shows(s, k, A); ans(k, e, near, **(BUSY if near else {})); await p.scan(k); s = await pill(p, 2600)
+            check("the same reel again, " + ("now only the closest version: the example" if near else "another edit: the new one"), one and (is_example(s) if near else shows(s, k, R)) and not p.errs, [one, s["edit"], s["by"], p.errs]); await p.done()
+    yield changed()
+
+    async def again():
+        ans(74); p = await Phone().open(b, o, ls=NOOFFER); await p.scan(link=SHORT % (74, "a")); await p.pg.click("#vfn"); await home(p); await p.scan(link=SHORT % (74, "b")); s = await pill(p, 2600)
+        check("marked wrong, shared again, and the engine says the same: still not theirs", is_example(s) and await p.js("(k)=>!!(lsGet('addify-vid-v1','{}')||{})[k]", LG.SCEN[74]["final"]["vkey"]), s["edit"])
+        await p.pg.reload(wait_until="load"); await p.pg.wait_for_timeout(4200); await p.pg.click("#scanpill"); s = await p.look(500); check("nor after a relaunch, with the phone's own copy there", is_example(s), s["edit"]); await p.js("()=>closePaywall()")
+        await p.scan(link=SHORT % (74, "b")); await p.pg.click("#vfy"); await home(p); await p.scan(link=SHORT % (74, "b")); s = await pill(p); check("a check takes the X back", shows(s, 74, A) and not p.errs, [s["edit"], p.errs]); await p.done()
+    yield again()
+
+    async def older():
+        ans(75); p = await Phone().open(b, o, ls=dict(kept(SCEN[61]), **NOOFFER), wait=4200); await p.scan(75); s = await pill(p); one = shows(s, 75, A); await p.scan(75); await p.pg.click("#vfn"); s = await pill(p, 2600)
+        check("marked wrong with an older exact find on the phone: that one", one and is_own(s, 61, "Second One (Slowed)", "second-uploader") and not p.errs, [one, s["edit"], p.errs]); await p.done()
+    yield older()
+
+    async def copy_left():
+        d = copy.deepcopy(ans(76)); p = await Phone().open(b, o, ls=dict(kept(d), **NOOFFER), wait=4200); await p.pg.click("#scanpill"); s = await p.look(500); one = shows(s, 76, A); await p.js("()=>closePaywall()"); ans(76, A, True, **BUSY); await p.scan(link=SHORT % (76, "z")); s = await pill(p, 2600)
+        check("a copy the phone still holds doesn't come back once a newer card said otherwise", one and is_example(s) and not p.errs, [one, s["edit"], p.errs]); await p.done()
+        p = await Phone().open(b, o, ls=dict(kept(d), **{"addify-verdicts": {d["url"]: "wrong"}}), wait=4200); await p.pg.click("#scanpill"); s = await p.look(500); check("a copy whose X is still on (marked while this look was off): the example", is_example(s) and not p.errs, s["edit"]); await p.done()
+    yield copy_left()
+
+    async def before():
+        url = LG.CLIP % 78; ans(78); p = await Phone().open(b, o, ls=dict(NOOFFER, **{"addify-verdicts": {url: "wrong"}})); await p.scan(78); s = await pill(p, 2600)
+        check("an X from before this version, where only the link was kept: scanned again and still marked, that reel has no edit here", is_example(s) and not p.errs, [s["edit"], p.errs])
+        await p.scan(78); await p.pg.click("#vfy"); await home(p); await p.scan(78); s = await pill(p); check("until a check takes it back", shows(s, 78, A) and not p.errs, [s["edit"], p.errs]); await p.done()
+    yield before()
+
+    async def twolinks():
+        ans(77); p = await Phone().open(b, o); await p.scan(link=SHORT % (77, "a")); await p.js("()=>trialOff()"); await home(p); await p.scan(link=SHORT % (77, "b")); await p.pg.click("#vfy"); await p.pg.wait_for_selector("#paywall:not([hidden])"); s = await p.look(500); n = sum("own77-t500x500" in u for u in p.reqs if "/ev" not in u)
+        check("the same reel by two links, the same edit: theirs in the offer", shows(s, 77, A) and not p.errs, [s["edit"], n, p.errs]); await p.done()
+    yield twolinks()
+
+
+# ------------------------------------------------------------------ a tap already on its way when the screen slides in
+WATCH = """()=>{window.__t={open:0,taps:[]}; var up, o=openPaywall; window.__up=new Promise(function(r){up=r;}); openPaywall=function(f,x){var r=o(f,x), p=document.getElementById('paywall'); if(p&&!p.hidden){window.__t.open=performance.now(); up();} return r;};
+  var h=window.webkit.messageHandlers.addifyStore, m=h.postMessage; h.postMessage=function(q){if(q.op==='buy'||q.op==='restore') window.__t.taps.push([q.op,Math.round(performance.now()-window.__t.open)]); return m.call(h,q);};}"""
+MID = "(s)=>{var r=document.querySelector(s).getBoundingClientRect(); return [r.left+r.width/2,r.top+r.height/2];}"
+
+
+async def early(b, o):
+    async def tries(what, go):
+        for i in range(4):   # a tap this Mac got there later than half a second doesn't count, it's done again
+            p = await go(i); await p.pg.wait_for_timeout(500); t = await p.js("()=>window.__t.taps"); s = await p.look(); e = p.errs; await p.done()
+            if not t or t[0][1] <= 500: break
+        check(what, s["open"] and s["d"] and not t and not e, [t, e] if t or e else s)
+    async def twice(p, sel, ms): xy = await p.js(MID, sel); await p.pg.touchscreen.tap(*xy); await p.pg.wait_for_timeout(ms); await p.pg.touchscreen.tap(*xy)
+
+    def back(k, xy, ls=None):
+        async def go(i):   # Home, and a finger that comes down as the paywall slides in by itself
+            p = await Phone().open(b, o, ls=ls); await p.scan(k); await p.js(WATCH); await p.pg.click("#back"); await p.js("()=>window.__up"); await p.pg.wait_for_timeout(200 - 40 * i); await p.pg.touchscreen.tap(*xy); return p
+        return go
+    LAST = {"addify-scans-life": "2"}
+    yield tries("back Home after the last free scan, a tap meant for the paste box: Apple isn't asked", back(61, (140, 718), LAST)); yield tries("the same with the offer after the first answer", back(60, (140, 718))); yield tries("the same with the You tab, where Restore purchases comes up", back(61, (332, 801), LAST))
+
+    async def see(i): p = await Phone().open(b, o, ls=LAST); await p.scan(63); await p.pg.wait_for_selector("#pwlkgo"); await p.js(WATCH); await twice(p, "#pwlkgo", 400 - 30 * i); return p
+    async def skip(i): p = await Phone().open(b, o, new=True); await p.js(WATCH); await twice(p, "#ob-skip", 400 - 30 * i); return p
+    yield tries("See the exact edit tapped twice, 0.4 s apart: nothing bought", see); yield tries("Skip tapped twice, 0.4 s apart: nothing bought", skip)
+
+    async def real():
+        p = await Phone().open(b, o); await p.pg.click("#scanpill"); await p.pg.wait_for_timeout(650); await p.pg.touchscreen.tap(*await p.js(MID, "#pwgo")); s = await p.look(300); check("a real tap on the button, 0.65 s after it opened: asks Apple, once", p.evs.count("pw_buy") == 1 and await p.js("()=>__calls.filter(function(c){return c.indexOf('buy')===0}).length") == 1 and not p.errs, p.evs)
+        await p.js("()=>{closePaywall(); openPaywall();}"); await p.pg.wait_for_timeout(200); await p.pg.touchscreen.tap(*await p.js(MID, "#pwx")); s = await p.look(300); check("the X works from the start", not s["open"] and p.evs.count("pw_close") == 1, p.evs); await p.done()
+    yield real()
+
+    async def late():   # the page is busy for 0.7 s right as the screen opens (a slow phone): nobody saw it before that
+        p = await Phone().open(b, o); await p.js(WATCH); await p.js("()=>{setTimeout(function(){openPaywall(); var t=performance.now(); while(performance.now()-t<700);},50);}")
+        await p.js("()=>new Promise(function(r){setTimeout(function(){requestAnimationFrame(r);},60);})"); await p.pg.touchscreen.tap(*await p.js(MID, "#pwgo")); await p.pg.wait_for_timeout(300); t = await p.js("()=>[window.__t.taps,Math.round(performance.now()-PWD_AT)]")
+        check("a phone busy for 0.7 s as it opens: the half second starts when it can be seen", not t[0] and t[1] < 1000 and not p.errs, t); await p.done()
+        p = await Phone().open(b, o); await p.js("()=>{pwdLay=function(){throw new Error('x');}; pwdClip=pwdLay;}"); await p.pg.click("#scanpill"); await p.pg.wait_for_timeout(700); await p.press("#pwgo"); await p.pg.wait_for_timeout(200)
+        check("the tidying up breaks: the button still buys", p.evs.count("pw_buy") == 1 and not p.errs, [p.evs, p.errs]); await p.pg.click("#pwx"); check("and the X still closes", not (await p.look(300))["open"], p.evs); await p.done()
+    yield late()
+
+    F.reload(dict(ENV, CRATE_PAYWALL_D="0")); plain = F.flags(None, ex=False); F.reload(dict(ENV, CRATE_PAYWALL_D="1"))
+
+    async def e2():   # a phone the server hasn't told about this look yet draws the one before it
+        p = await Phone().open(b, o, flags=plain, ls=LAST); await p.scan(61); await p.js(WATCH); await p.pg.click("#back"); await p.js("()=>window.__up"); await p.pg.wait_for_timeout(150); await p.pg.touchscreen.tap(*await p.js(MID, "#pwgo")); await p.pg.wait_for_timeout(500); t = await p.js("()=>window.__t.taps"); s = await p.look()
+        check("the look before this one: a tap in the first half second doesn't ask Apple either", s["open"] and s["old"] and not t, t); await p.press("#pwgo"); await p.pg.wait_for_timeout(200); check("and one after it does", p.evs.count("pw_buy") == 1 and not p.errs, [p.evs, p.errs]); await p.done()
+    yield e2()
+
+    async def after():
+        p = await Phone().open(b, o, new=True); await p.pg.click("#ob-skip"); await p.look(700); g = await p.js("()=>{var r=document.getElementById('pwfree').getBoundingClientRect(); return [r.left+120,r.top+12];}"); await p.pg.touchscreen.tap(*g); await p.pg.wait_for_timeout(140); await p.pg.touchscreen.tap(*g); s = await p.look(400); f = await p.js("()=>[(document.activeElement||{}).id,(document.elementFromPoint(%f,%f)||{}).id]" % tuple(g))
+        check("Start with 3 free scans tapped twice: Home, and the paste box under the finger doesn't take the cursor", not s["open"] and s["state"] == "idle" and f[0] != "url" and not p.errs, [f, p.errs]); await p.done()
+        p = await Phone().open(b, o, pwm={"products": "fail"}); await p.pg.click("#scanpill"); await p.look(700); await p.js("()=>{__pwm.products=40;}"); await twice(p, "#pwgo", 170); s = await p.look(500); check("Try again tapped twice, the prices back at once: the second tap doesn't buy", s["go"] == "Start 3-day free trial" and "pw_buy" not in p.evs, [s["go"], p.evs])
+        await p.press("#pwgo"); await p.pg.wait_for_timeout(200); check("and a tap after that does", p.evs.count("pw_buy") == 1 and not p.errs, [p.evs, p.errs]); await p.done()
+    yield after()
+
+
+# ------------------------------------------------------------------ a pull that never ends, a phone on its side, large text
+async def turn(b, o):
+    PULL = """(how)=>{var S=document.querySelector('#paywall .pwes'), g=document.querySelector('.pwd-reel'), r=g.getBoundingClientRect(), y=r.top+40, x=r.left+20;
+      var mk=function(i,yy){return new Touch({identifier:i,target:g,clientX:x+40*i,clientY:yy,pageX:x+40*i,pageY:yy});}, ev=function(t,T,C){g.dispatchEvent(new TouchEvent(t,{bubbles:true,cancelable:true,touches:T,changedTouches:C,targetTouches:T}));};
+      ev('touchstart',[mk(1,y)],[mk(1,y)]); ev('touchmove',[mk(1,y+60)],[mk(1,y+60)]); ev('touchmove',[mk(1,y+120)],[mk(1,y+120)]); var m=S.style.transform;
+      if(how==='cancel') ev('touchcancel',[],[mk(1,y+120)]); else {ev('touchstart',[mk(1,y+120),mk(2,y)],[mk(2,y)]); ev('touchend',[mk(1,y+120)],[mk(2,y)]); ev('touchend',[],[mk(1,y+120)]);} return m;}"""
+
+    async def pull():
+        for how, what in (("cancel", "the phone takes over (Notification Center, a call)"), ("two", "a second finger lands on")):
+            p = await Phone().open(b, o); await p.pg.click("#scanpill"); await p.look(500); m = await p.js(PULL, how); s = await p.look(400); t = await p.js("()=>Math.round(document.querySelector('#paywall .pwes').getBoundingClientRect().top)"); check("a pull %s: the screen goes back up, and stays" % what, s["open"] and t == 0 and "120" in m and not p.errs, [t, m, p.errs]); await p.done()
+    yield pull()
+
+    async def side(size):
+        p = await Phone().open(b, o, size + (0, 0), plat="android"); await p.pg.click("#scanpill"); await p.look(500); m = await p.js("()=>{var S=document.querySelector('.pwd'), t=function(s){return document.querySelector(s).getBoundingClientRect();}, o; S.scrollTop=0; o=[Math.round(t('.pwd-reel').top),Math.round(t('.pwd-cov').top),Math.round(t('#pwx').top)]; S.scrollTop=99999; o.push(Math.round(innerHeight-t('.pwelinks').bottom)); return o;}")
+        check("%dx%d, a phone on its side: the top of the reel and the X at the top of the scroll, the links at its end" % size, min(m) >= 0 and not p.errs, m); await p.done()
+    for z in ((852, 393), (740, 360), (915, 412), (640, 360)): yield side(z)
+
+    async def tablet():
+        for h in (1024, 900, 760):
+            p = await Phone().open(b, o, (768, h, 24, 20)); await p.pg.click("#scanpill"); await p.look(400); m = await p.js("()=>{var S=document.querySelector('.pwd'); return [Math.round(document.querySelector('.pwd-reel').getBoundingClientRect().top),Math.round(innerHeight-document.querySelector('.pwelinks').getBoundingClientRect().bottom),S.scrollHeight-S.clientHeight];}")
+            check("a tablet 768x%d: centred, or from the top when it doesn't fit" % h, m[0] >= 24 and (m[2] > 0 or abs(m[0] - m[1]) < 40), m); await p.done()
+    yield tablet()
+
+    async def turned():
+        d = find(78, "Don\u2019t Stop The Music x Memories x Time To Pretend (Slowed + Reverb) - Festival Edit 2026 VIP Mix", "own-uploader"); k = dict(plat="android", pwm={"price": ["TSh 12,900.00", 12900, "TSh 64,900.00", 64900]}, ls=kept(d), wait=4200); out = []
+        for size in ((852, 393, 0, 0), (393, 852, 0, 0)):
+            p = await Phone().open(b, o, size, **k); await p.pg.click("#scanpill"); s = await p.look(500)
+            if size[0] == 852: a = s; await p.pg.set_viewport_size({"width": 393, "height": 852}); s = await p.look(400)
+            f = await p.js("()=>[].map.call(document.querySelectorAll('.pwplan'),function(e){var p=e.querySelector('.tpr'), r=document.createRange(); r.selectNodeContents(p); return Math.round(e.getBoundingClientRect().right-r.getBoundingClientRect().right-parseFloat(getComputedStyle(e).paddingRight));})")
+            out.append((s["edit"], s["by"], [t["fs"] for t in s["tiles"]])); check("prices keep off the tile's edge" + (", opened on its side and turned upright" if size[0] == 852 else ""), min(f) >= -1 and not p.errs, f); await p.done()
+        check("turned upright, the title, the uploader and the prices are what they'd be opened upright", out[0] == out[1] and a["edit"].endswith("Mix") and " on SoundCloud" in a["by"] and out[1][0].endswith("\u2026") and out[1][1] == "own-uploader", [out, a["edit"], a["by"]])
+    yield turned()
+
+    async def large(size, use):
+        ls = kept(SCEN[60]) if use == "own" else {"addify-scans-life": "2"}; p = await Phone().open(b, o, size + (0, 0), plat="android", ls=ls, wait=4200 if use == "own" else 1500)
+        if use == "locked": await p.scan(63)
+        await p.js("()=>{var s=document.createElement('style'); s.textContent='html{-webkit-text-size-adjust:200%;text-size-adjust:200%}'; document.head.appendChild(s);}"); await p.pg.wait_for_timeout(200); await p.js("(u)=>{if(u==='locked') document.getElementById('pwlkgo').click(); else openPaywall();}", use); await p.look(600)
+        m = await p.js("""()=>{var r=function(s){return document.querySelector('#paywall '+s).getBoundingClientRect();}, h=r('.pwd-reel'), c=r('.pwd-cov,.pwd-lock'), e=r('.pwd-edit'), g=document.createRange(), G=function(s){g.selectNodeContents(document.querySelector('#paywall '+s)); return g.getBoundingClientRect();}, go=r('#pwgo'), t=G('#pwgo');
+          return {big:e.height/Math.round(e.height/44)>30, cover:Math.round(c.height), top:Math.round(c.top-h.top), title:Math.round(e.top-c.bottom), reel:h.height/h.width>1.24, name:Math.round(r('.pwplan .pwedot').left-G('.pwplan .tn').right), button:t.top>=go.top&&t.bottom<=go.bottom&&t.left>=go.left&&t.right<=go.right};}""")
+        check("%dx%d with Android's largest text, %s: the edit keeps its picture, nothing above the screen, the plan's name clear of its dot, the button round its words" % (size + (use,)), m["big"] and m["cover"] >= 40 and m["top"] >= 0 and m["title"] >= 0 and m["reel"] and m["name"] >= 0 and m["button"] and not p.errs, [m, p.errs]); await p.done()
+    for z in ((360, 740), (412, 915)): yield large(z, "own"); yield large(z, "locked")
+
+    async def quiet():
+        p = await Phone().open(b, o); await p.pg.click("#scanpill"); await p.look(500); check("the clip is no stop of its own for a screen reader", await p.js("()=>document.querySelector('#paywall video').getAttribute('aria-hidden')") == "true"); await p.done()
+    yield quiet()
+
+
+# ------------------------------------------------------------------ the right column: the uploader's line, long titles, the cover's edge, the store's line
+GAP = """()=>{var r=function(s){return document.querySelector('#paywall '+s).getBoundingClientRect();}, h=r('.pwd-set'), c=r('.pwd-cov,.pwd-lock'), e=document.querySelector('.pwd-edit'), x=h.right-32, f=function(n){return Math.round(n*10)/10;};
+ return {lines:Math.round(e.getBoundingClientRect().height/22), under:f(c.top-(h.top+32)), side:f(x-c.right), edge:f(h.right-c.right), foot:f(r('.pwd-by,.pwd-edit').bottom), down:document.querySelector('.pwd').scrollHeight-document.querySelector('.pwd').clientHeight};}"""
+
+
+async def column(b, o):
+    LONG5 = "Don\u2019t Stop The Music x Memories x Time To Pretend (Slowed + Reverb) - Festival Edit 2026 VIP"
+    async def size_to(p, w, h, st, sb): await p.js("()=>closePaywall()"); await p.pg.set_viewport_size({"width": w, "height": h}); await p.js("(a)=>{document.getElementById('inset').textContent='#onb,#paywall.pwe{--ob-st:'+a[0]+'px;--ob-sb:'+a[1]+'px}';}", [st, sb])
+
+    async def uploader(size):
+        seen = set()
+        for by, src in (("Joakin", "soundcloud"), ("wavemagnitude", "soundcloud"), ("SongAudios Channel", "youtube"), ("own-uploader", "soundcloud"), ("QUIET RIVER RECORDS OFFICIAL AND FRIENDS", "soundcloud"), ("\u0646\u0648\u0631 \u0627\u0644\u062f\u064a\u0646 \u0627\u0644\u0645\u0648\u0633\u064a\u0642\u0649", "soundcloud")):
+            d = find(79, "Night Drive (Sped Up)", by, source=src); p = await Phone().open(b, o, size, ls=kept(d), wait=4200); await p.pg.click("#scanpill"); s = await p.look(400); name = {"soundcloud": "SoundCloud", "youtube": "YouTube"}[src]; full = by + " on " + name
+            m = await p.js("(t)=>{var y=document.querySelector('.pwd-by'), w=document.querySelector('.pwd-find').getBoundingClientRect().width, f=function(x){var c=y.cloneNode(false); c.style.cssText='position:absolute;max-width:none;width:max-content;visibility:hidden'; c.textContent=x; y.parentNode.appendChild(c); var n=c.getBoundingClientRect().width; c.remove(); return n;}; return [f(t[0])<=w-.5,f(t[1])<=w,y.scrollWidth>y.clientWidth];}", [full, by])
+            want = full if m[0] else by; seen.add((m[0], m[1])); check("%dx%d, by %s: %s" % (size[0], size[1], full, "the whole line" if m[0] else "the name alone, whole" if m[1] else "the name alone, cut at its end"), s["by"] == want and m[2] is (not m[0] and not m[1]) and s["label"].endswith(", by %s." % full) and not p.errs, [s["by"], s["label"], m]); await p.done()
+        check("%dx%d: a line that fits, one that doesn't and a name too long by itself were all there" % size[:2], seen == {(True, True), (False, True), (False, False)}, list(seen))
+    yield uploader(BIG); yield uploader(SE)
+
+    async def long():
+        for t, n in ((LONG5, 5), ("Silver Maple -Your hands, What A Sudden Kind Of Quietness -", 0)):
+            p = await Phone().open(b, o, ls=kept(find(79, t, "dj")), wait=4200); bad5 = []
+            for name, w, h, st, sb in PHONES:
+                if w > 599: continue
+                await size_to(p, w, h, st, sb); await p.js("()=>openPaywall()"); await p.pg.wait_for_timeout(420); m = await p.js(GAP)
+                if (m["side"] < 0 and m["under"] < (12 if h >= 780 else 0)) or m["down"] > (0 if h > 640 else 60) or (n and w > 340 and w < 430 and m["lines"] != n): bad5.append([name, m])
+            check("a title of %s lines on every phone: the cover never reaches under the X, 12 px clear where they meet" % (n or "3 or 4"), not bad5 and not p.errs, bad5 or p.errs); await p.done()
+    yield long()
+
+    async def edge():
+        p = await Phone().open(b, o, ls={"addify-scans-life": "2"}); await p.scan(63); off = []
+        for w, h, st, sb in ((414, 896, 48, 34), (420, 912, 68, 34), (430, 932, 59, 34), (440, 956, 62, 34), (412, 915, 0, 0)):
+            for u in ("example", "locked"):
+                await size_to(p, w, h, st, sb); await p.js("(u)=>openPaywall(undefined,u==='locked'?{lock:lastResult}:{})", u); await p.pg.wait_for_timeout(420); m = await p.js(GAP)
+                if abs(m["edge"]) > .6 or m["down"] > 0: off.append([w, h, u, m])
+        check("the biggest phones, without the free button: the cover (or the lock) ends on the column's edge", not off, off)
+        await size_to(p, 440, 956, 62, 34); await p.js("()=>openPaywall(undefined,{onbt:{proof:null}})"); await p.pg.wait_for_timeout(420); m = await p.js(GAP); check("and with it, the cover stays the smaller one", m["edge"] > 30 and not p.errs, [m, p.errs]); await p.done()
+    yield edge()
+
+    async def lines():
+        p = await Phone().open(b, o); await p.pg.click("#scanpill"); await p.look(400)
+        r = await p.js("(T)=>{var e=document.querySelector('.pwd-edit'), n=function(){return Math.round(e.getBoundingClientRect().height/22);}, o=[]; e.style.webkitLineClamp='99'; T.forEach(function(t){e.textContent=pwdTitle(t); var a=n(); e.style.textWrap='wrap'; var w=n(); e.style.textWrap=''; if(a>w) o.push([t,a,w]);}); return o;}",
+                       ["Silver Maple -Your hands, What A Sudden Kind Of Quietness -", LONG5, "Lanterns x Good Day (Slowed)", "MONTAGEM FAROL (SUPER SLOWED + REVERB) - DJ PALMARES", "Teach Me How to Dougie x Only Time - Cali Swag District x Enya (Mashup)", "after hours x blinding lights but it's the best transition ever", "Somebody That I Used To Know (HARDTEKK REMIX)", "Night Drive (Sped Up)"])
+        check("a title never takes more lines than it needs (Safari did, one in ten)", not r and not p.errs, r); await p.done()
+    yield lines()
+
+    async def line(size):
+        t = "%dx%d " % size[:2]; p = await Phone().open(b, o, size, new=True); await p.pg.click("#ob-skip"); await p.look(500); out = []
+        for msg in ("Checking your Apple ID...", "Your purchase is pending. Addify Plus turns on as soon as the App Store confirms it.", "Couldn\u2019t reach the App Store. Your purchase is pending. Addify Plus turns on as soon as the App Store confirms it."):
+            await p.js("(m)=>pwMsg(m)", msg); m = await p.js("()=>{var r=function(s){return document.querySelector('#paywall '+s).getBoundingClientRect();}, a=r('.pwemsg'), g=document.createRange(); g.selectNodeContents(document.querySelector('#paywall .pwemsg')); var w=g.getBoundingClientRect(); return {h:Math.round(a.height),over:Math.round(r('.pwd-edit').top-a.top),mid:Math.round((w.top-a.top)-(a.bottom-w.bottom)),wide:Math.round(a.width-r('.pwd-set').width),ring:getComputedStyle(document.querySelector('#paywall .pwemsg')).boxShadow};}")
+            out.append(m)
+        check(t + "the store's line covers a two-line title whole, its words in the middle, on a hairline of its own", [x["h"] for x in out] == [68, 68, 90] and all(x["over"] >= -2 and abs(x["mid"]) <= 1 and x["wide"] == 0 and "0px 0px 0px 1px" in x["ring"] for x in out) and not p.errs, out); await p.done()
+    yield line(BIG); yield line(SE)
+
+    async def small():
+        TINY = (320, 568, 20, 0); p = await Phone().open(b, o, TINY, pwm={"price": ["NGN 7,900.00", 7900, "NGN 39,900.00", 39900]}); await p.pg.click("#scanpill"); s = await p.look(500)
+        m = await p.js("()=>[].map.call(document.querySelectorAll('.pwplan'),function(e){var p=e.querySelector('.tpr'), r=document.createRange(); r.selectNodeContents(p); return Math.round(e.getBoundingClientRect().right-r.getBoundingClientRect().right-parseFloat(getComputedStyle(e).paddingRight));})"); c = await p.js("()=>getComputedStyle(document.querySelector('.pwd-pic img')).objectPosition")
+        check("320x568: the longest price stays in its tile, never under 14 px", min(m) >= -4 and s["tiles"][0]["fs"] == s["tiles"][1]["fs"] >= 14 and not p.errs, [m, s["tiles"]]); check("320x568: the crop sits a sixth higher, clear of the top of a head", c.startswith("50% 69.7"), c); await p.done()
+    yield small()
 
 
 # ------------------------------------------------------------------ the reels it ships with
@@ -593,7 +825,7 @@ async def real(b, o):
     for i in (None, 0, 1, 2): yield play(i)
 
 
-PARTS = {"switch": switch, "off": off, "uses": uses, "locked": locked, "own": own, "states": states, "sizes": sizes, "motion": motion, "phone": phone, "hands": hands, "real": real}
+PARTS = {"switch": switch, "off": off, "uses": uses, "locked": locked, "own": own, "states": states, "sizes": sizes, "motion": motion, "phone": phone, "hands": hands, "said": said, "early": early, "turn": turn, "column": column, "real": real}
 
 
 async def main():
