@@ -182,12 +182,13 @@ def _bars(sid, n=34):
 
 
 def _free_scans():
-    """FREE SCANS 1219: the friend's page offers the same number of free scans the app gives (onbflags, CRATE_FREE_SCANS)."""
+    """FREE SCANS 1219: the friend's page offers the same number of free scans the app gives (onbflags, CRATE_FREE_SCANS).
+    TRIAL FIRST 1229: while new people start with the trial, it offers none."""
     try:
         import onbflags
-        return onbflags.free_scans()
+        return "" if onbflags.trial_first(None) else " &middot; %d free scans" % onbflags.free_scans()
     except Exception:
-        return 3
+        return " &middot; 3 free scans"
 
 
 def page(s):
@@ -299,7 +300,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--pur2);outline-offse
 %(openin)s
 <div class="cta">
 <p>Hear a song in a reel and want the exact edit?</p>
-<a class="get" href="/get?src=share">Get Addify &middot; %(free)d free scans</a>
+<a class="get" href="/get?src=share">Get Addify%(free)s</a>
 <div class="small">Free on the App Store</div>
 </div>
 </main>

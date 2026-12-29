@@ -86,12 +86,12 @@ BOX = r"""()=>JSON.stringify(['.pwd-reel','.pwd-cov','h2','.pwd-sub','#pwb','.pw
 
 class Phone:
     """one phone: its page, the events it sent, every request it made. k: ls (localStorage before the first load), pwm (the store), pics (address part: bytes, 404, 'html', 'hang' or seconds to wait), flags"""
-    async def open(self, b, o, size=BIG, new=False, owner=False, plat="ios", ls=None, pwm=None, pics=None, flags=None, late=0, reduced=False, path="", wait=1500, touch=True):
+    async def open(self, b, o, size=BIG, new=False, owner=False, plat="ios", ls=None, pwm=None, pics=None, flags=None, late=0, reduced=False, path="", wait=1500, touch=True, hook=None, init="", ua=None):
         self.o, self.reqs, self.hung = o, [], []
-        self.ctx = c = await b.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, has_touch=touch, is_mobile=touch, color_scheme="dark", user_agent=UA, reduced_motion="reduce" if reduced else "no-preference")
+        self.ctx = c = await b.new_context(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2, has_touch=touch, is_mobile=touch, color_scheme="dark", user_agent=ua or UA, reduced_motion="reduce" if reduced else "no-preference")
         first = dict({} if new else {"addify-onboarded": "1", "addify-pin-shown": "1", "addify-free-checked": "1"}, **({"addify-own": "1"} if owner else {}))
         first.update({k: v if isinstance(v, str) else json.dumps(v) for k, v in (ls or {}).items()})
-        await c.add_init_script("window.__pwm=" + json.dumps(pwm or {}) + ";" + STORE % {"P": plat, "M": MONTHLY, "Y": YEARLY} + INSET % size[2:] +
+        await c.add_init_script(init + "window.__pwm=" + json.dumps(pwm or {}) + ";" + STORE % {"P": plat, "M": MONTHLY, "Y": YEARLY} + INSET % size[2:] +
                                 "try{if(!sessionStorage.t){sessionStorage.t=1; var L=" + json.dumps(first) + "; for(var k in L) localStorage.setItem(k,L[k]);}}catch(e){}")
         mine = pics or {}; who = "roham" if owner else None
 
@@ -105,6 +105,7 @@ class Phone:
                 if v == "html": return await route.fulfill(status=200, content_type="text/html", body="<!doctype html><p>Log in</p>")
                 return await route.fulfill(status=404, body="") if v == 404 else await route.fulfill(status=200, content_type="image/png", body=v)
             p = u[len(o):]
+            if hook and await hook(route, p): return      # a later test's own answers (test_trialfirst1229, test_nyoffer1229)
             if p.startswith("/onb/ex/"):
                 if any(k in p for k in mine): return await route.fulfill(status=404, body="")
                 s, h, body = F.clip(p, route.request.headers.get("range")); return await route.fulfill(status=s, headers=dict(h), body=body)

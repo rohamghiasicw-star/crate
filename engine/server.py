@@ -377,7 +377,7 @@ _FREE_LOCK = threading.Lock()
 def _free_guard(path, ip, now=None):
     """/free -> {"block": bool}; /free/spent -> {"ok": True}. Never blocks an unknown network."""
     if not FREE_GUARD_ON or not ip or ip == "unknown":
-        return {"block": False} if path == "/free" else {"ok": True}
+        return dict({"block": False}, **({"seen": True} if ONBF.TF != "0" else {})) if path == "/free" else {"ok": True}
     now = time.time() if now is None else now
     bid = RL._bid(ip)
     with _FREE_LOCK:
@@ -394,6 +394,8 @@ def _free_guard(path, ip, now=None):
             _FREE_SPENT[bid] = ts
             n = len(ts)
             out = {"block": n >= FREE_GUARD_MAX}
+            if ONBF.TF != "0":                  # TRIAL FIRST 1229: any install on this network that used its free scans up: the phone treats this one as a returning person
+                out["seen"] = n > 0
     E.tlog("free_guard", 0.0, path=path, n=n, block=out.get("block"))
     return out
 
@@ -14585,8 +14587,10 @@ class H(BaseHTTPRequestHandler):
         # was a fixed bug still running on his phone. The page compares this stamp to
         # /health's `build` before every scan and reloads itself when they differ, so a
         # stale shell can never run a scan on old code.
-        b = b.replace(b"<script>", ('<script>window.ADDIFY_BUILD="%s";</script><script>'
-                                    % _page_build()).encode(), 1)
+        # TRIAL FIRST 1229: a phone the switch is on for knows it from its first line, so a brand new one can wait for /onb/flags
+        # before its first scan. Off: nothing is added.
+        b = b.replace(b"<script>", ('<script>window.ADDIFY_BUILD="%s";%s</script><script>'
+                                    % (_page_build(), "window.ADDIFY_TF=1;" if ONBF.trial_first(OWN.who(self)) else "")).encode(), 1)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -14941,6 +14945,10 @@ class H(BaseHTTPRequestHandler):
             # gives the new flow only to a phone holding an owner cookie. Read-only, nothing kept.
             _oq = parse_qs(u.query)     # PAYWALL D 1226: ?pwd= is the paywall example this phone already holds
             return self._send(200, ONBF.flags(OWN.who(self), ex="1" in _oq.get("ex", []), have=(_oq.get("pwd") or [""])[0]))
+        if u.path == "/onb/ny":
+            # NEW YEAR OFFER 1229: the page asks right before it shows the offer; this server's clock and price list decide.
+            _nq = parse_qs(u.query)
+            return self._send(200, ONBF.ny(OWN.who(self), (_nq.get("p") or [""])[0], (_nq.get("a") or [""])[0]))
         if u.path.startswith("/onb/ex/"):
             # ONBOARDING EXAMPLES 1222: the short clips behind slide 1's three reels (onbflags.clip). Byte ranges, because
             # an iPhone's player asks for bytes=0-1 first and won't play a video that answers without them.

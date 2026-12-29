@@ -2916,6 +2916,50 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
 @media (prefers-reduced-motion:reduce){.pwd,.pwd *,.pwd ::before{animation:none!important;transition:none!important}
   .pwd :is(.obcta,.obfree):active:not(:disabled){transform:none}}
 </style>
+<style id="tfcss">
+/* TRIAL FIRST 1229 (the mock Konnor and Roham picked, Mon 28 Dec 2026): paywall D with one plan. The reel, the edit it turned into and the links are D's
+   own; the two tiles and their price line wait behind "View all plans", which only takes .pwd-one off. The new lines are here and nowhere else. */
+.pwd:not(.pwd-one) :is(.one-ok,.one-pr,.one-all){display:none}
+.pwd.pwd-one :is(.pwplans,.pwd-term){display:none!important}
+.pwd.pwd-one h2{font-size:min(29px,calc((var(--w) - 40px) / 11.4));line-height:1.18}
+.pwd .one-ok{display:flex;align-items:center;justify-content:center;gap:7px;margin:0;font-size:16px;line-height:20px;font-weight:600;color:var(--text)}
+.pwd .one-ok svg{width:17px;height:17px;stroke-width:3;color:var(--good)}
+.pwd.pwd-one .obcta{margin-top:10px}
+.pwd .one-pr{margin:12px 0 0;text-align:center;font-size:16px;line-height:21px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.pwd .one-all{display:block;min-height:44px;margin:0 auto;padding:10px 14px;background:none;border:0;font:inherit;font-size:15px;line-height:20px;color:var(--accent2)}
+.pwd.pwd-one .pwelegal{margin:0;min-height:34px;line-height:17px;text-align:center;text-wrap:balance}
+</style>
+<style id="nycss">
+/* NEW YEAR OFFER 1229 (Konnor, Mon 28 Dec 2026): one sheet over Home. What is billed is the biggest thing on it, the saving smaller (Apple's rule) */
+#nyoff{position:fixed;inset:0;z-index:90;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);touch-action:none;animation:pwFade .22s ease-out;
+  --card:#17141F;--raise:#211C2E;--raise2:#2A2439;--text:#F4F2FA;--muted:#B4AEC6;--faint:#8C85A1;--accent:#6B5FE0;--accent2:#8C82F0;--sb:max(env(safe-area-inset-bottom,0px),8px)}
+.nys{position:relative;box-sizing:border-box;width:100%;max-width:480px;max-height:calc(100% - env(safe-area-inset-top,0px) - 16px);overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:none;touch-action:pan-y;padding:24px 20px var(--sb);border-radius:24px 24px 0 0;background:var(--card);color:var(--text);text-align:left;
+  -webkit-tap-highlight-color:transparent;animation:pwUp .28s cubic-bezier(.2,.8,.2,1)}
+.nys::-webkit-scrollbar{display:none}
+.nys:is(:focus,:focus-visible){outline:none}
+.nys :is(button,a){-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.nys :is(button,a):focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+.nys .nyx{position:absolute;top:14px;right:14px;width:44px;height:44px;padding:0;display:grid;place-items:center;border:0;background:none;color:var(--muted)}
+.nys .nyx::before{content:"";position:absolute;inset:6px;border-radius:50%;background:var(--raise)}
+.nys .nyx svg{position:relative;width:18px;height:18px;stroke-width:2.4}
+.nys h2{margin:0 48px 0 0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
+.nys .nypr{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 12px;margin:14px 0 0;font-variant-numeric:tabular-nums}
+.nys .nypr b{font-size:52px;line-height:58px;font-weight:700;letter-spacing:-.03em}
+.nys .nypr s{font-size:20px;line-height:26px;color:var(--muted);text-decoration-thickness:1.5px}
+.nys .nywhat{margin:6px 0 0;font-size:15px;line-height:20px;color:var(--muted)}
+.nys .nyterm{margin:22px 0 0;font-size:16px;line-height:22px;font-weight:600;font-variant-numeric:tabular-nums;text-wrap:pretty}
+.nys .obcta{display:block;width:100%;height:auto;min-height:54px;margin:12px 0 0;padding:4px 12px;border:0;border-radius:16px;background:var(--accent);color:#fff;font-size:17px;line-height:22px;
+  font-weight:600;letter-spacing:normal;box-shadow:none;filter:none;transition:transform .12s var(--ease),background .12s}
+.nys .obcta:active{background:#5A4ECB;transform:scale(.97)}
+.nys .nylg{margin:10px 0 0;font-size:13px;line-height:18px;color:var(--muted);text-wrap:pretty}
+.nys .nym{margin:10px 0 0;font-size:15px;line-height:20px;color:var(--text)}
+.nys .pwelinks{display:flex;justify-content:space-between;margin:4px 0 0;font-size:13px;line-height:18px;color:var(--faint);text-align:left}
+.nys .pwelinks a{display:block;min-width:44px;margin:0;padding:13px 0;color:var(--faint);font-weight:400;text-decoration:none}
+.nys .pwelinks a:last-child{min-width:113px;text-align:right}
+@media (max-width:340px){.nys .pwelinks{font-size:12px}.nys .pwelinks a:last-child{min-width:104px}}
+@media (prefers-reduced-motion:reduce){#nyoff,.nys{animation:none}.nys .obcta{transition:none}.nys .obcta:active{transform:none}}
+</style>
 </head>
 <body>
 <!-- Splash (LAUNCH 2026-12-09): in the markup, first in <body>, and visible from the very first frame, so no frame of
@@ -7664,7 +7708,7 @@ function planNote(on){var e=document.getElementById('err'), n=document.getElemen
     if(!n){n=document.createElement('p'); n.id='plannote'; n.className='plannote'; n.setAttribute('role','status');
       e.parentNode.insertBefore(n,e.nextSibling);}
     n.hidden=false; n.textContent='Checking your plan...';},400);}
-function proOn(){PRO=true; PW_BUYING=false; PW_NOTE=''; clearTimeout(PW_BUSYT); pendKeep(null);   // ROUND 3: the purchase it waited for is in
+function proOn(){PRO=true; tfOld(); TF_PRE=0; nyPaid(); PW_BUYING=false; PW_NOTE=''; clearTimeout(PW_BUSYT); pendKeep(null);   // ROUND 3: the purchase it waited for is in
   var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; pwdStop(); paintPill(); try{renderProf();}catch(e){} onbTrialNext();
   if(onbOpen()){if(onbMode==='first'&&onbStep===2) onbPwNext(); else onbDots();}   // PAYWALL LIVE 1219: Plus on from the onboarding card: on to Try it (ONB FREE 1219: or Home, from Start scanning)
   lockClear();                                    // EDIT LOCK 1219: a locked card opens in place, held finds take their full answer
@@ -7675,7 +7719,7 @@ function storeRefresh(){if(!STORE) return Promise.resolve(false);
     var pw=document.getElementById('paywall'); if(first&&!PRO&&(!pw||pw.hidden)) PW_AFTER='';
     if(PRO&&!was) proOn(); else if(was&&!PRO){try{renderProf();}catch(e){}}
     if(first) scanParkFlush();                   // ROUND 7 (IAP-R7-01): parked scans count only for a free user
-    paintPill(); proKnownNow(); return PRO;},function(){
+    paintPill(); proKnownNow(); tfJudge(); return PRO;},function(){
     // ROUND 6D (FU-1): an error is not an answer. Before the first real answer it asks again (0.5, 1, 2 s apart) while
     // the PRO_CAP wait runs; with no answer by PRO_CAP the scan still goes uncounted (proCapNow)
     if(!STATUS_IN&&Date.now()-PRO_T0<PRO_CAP){clearTimeout(proRetryT); proRetryT=setTimeout(storeRefresh,Math.min(2000,500*Math.pow(2,proRetryN++)));}
@@ -7700,17 +7744,17 @@ function scansUsed(){return +(localStorage.getItem(scanKey())||0);}
    install that reaches FREE_SCANS says so once (/free/spent). From the server's FREE_GUARD_MAX on one network
    within a week, a fresh install starts with none, so delete-and-reinstall stops refilling the 5. */
 function freeGuardCheck(){if(!STORE||scansUsed()>0) return; try{if(localStorage.getItem('addify-free-checked')) return;}catch(e){return;}
-  fetch(ENGINE+'/free',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){if(!j) return;
+  fetch(ENGINE+'/free',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){tfNet(j); if(!j) return;
     try{localStorage.setItem('addify-free-checked','1');}catch(e){}
     if(j.block&&scansUsed()<FREE_SCANS){try{localStorage.setItem(scanKey(),String(FREE_SCANS)); localStorage.setItem('addify-free-spent','1');}catch(e){}
-      kcPush(); paintPill(); PW_DUE=true;}}).catch(function(){});}
+      kcPush(); paintPill(); PW_DUE=true;}}).catch(function(){tfNet(null);});}
 function freeGuardSpent(){if(!STORE||scansUsed()<FREE_SCANS) return; try{if(localStorage.getItem('addify-free-spent')) return;
   localStorage.setItem('addify-free-spent','1');}catch(e){return;}
   fetch(ENGINE+'/free/spent',{cache:'no-store'}).catch(function(){});}
 function kcPush(){if(!STORE) return; try{storeCall('scans',{set:scansUsed()}).catch(function(){});}catch(e){}}
-function kcPull(){if(!STORE) return; try{storeCall('scans').then(function(r){var k=+(r&&r.used)||0, l=scansUsed();
+function kcPull(){if(!STORE) return; try{storeCall('scans').then(function(r){var k=+(r&&r.used)||0, l=scansUsed(); tfKept(r);
   if(k>l){try{localStorage.setItem(scanKey(),String(k));}catch(e){} paintPill(); if(k>=FREE_SCANS) PW_DUE=true;}
-  else if(l>k) kcPush();}).catch(function(){});}catch(e){}}
+  else if(l>k) kcPush();}).catch(function(){tfKept(null);});}catch(e){tfKept(null);}}
 function countedURLs(){return lsGet(scanKey()+'-urls','[]')||[];}
 function normClip(u){return String(u||'').split(/[?#]/)[0].replace(/\/+$/,'');}   // REVIEWER RUNS: TikTok share params made one clip two scans
 /* REVIEWER RUNS 2 (LA-1, LIT-4, GP-5): ONE VIDEO IS ONE SCAN, HOWEVER ITS LINK IS WRITTEN. A full TikTok link,
@@ -7749,7 +7793,7 @@ function useScan(u,d){if(!PAYWALL_ON||PRO) return; if(!STATUS_IN){SCAN_PARK.push
     var nw=keys.filter(function(k){return c.indexOf(k)<0;}); if(nw.length) lsSet(scanKey()+'-urls',c.concat(nw));
     return;}
   lsSet(scanKey()+'-urls',c.concat(keys));
-  try{localStorage.setItem(scanKey(),String(scansUsed()+1));}catch(e){} kcPush(); freeGuardSpent(); paintPill();
+  try{localStorage.setItem(scanKey(),String(scansUsed()+1));}catch(e){} tfOld(); kcPush(); freeGuardSpent(); paintPill();
   scanNote();                                    // Konnor rule 1: show the count right after each result
   if(scansUsed()===FREE_SCANS&&lockOn(d,u)) lockKeep(u,d);   // EDIT LOCK 1219: the last free scan stays locked when reopened
   if(scansUsed()>=FREE_SCANS) PW_DUE=true;}      // Konnor: the paywall pops once they are back home
@@ -7810,9 +7854,11 @@ function paintPill(){var left=Math.max(0,FREE_SCANS-scansUsed()), pill=document.
     if(had){if(tag==='SPAN') n.setAttribute('tabindex','-1'); try{n.focus({preventScroll:true});}catch(e){}}}
   pill.hidden=!PAYWALL_ON; if(!PAYWALL_ON){pill.textContent=''; return;}
   // ROUND 5C (IAP-R5-1): blank until the first entitlement answer (ROUND 6: a real one), so a subscriber never sees "0 scans left"
-  pill.style.visibility=PRO_KNOWN?'':'hidden'; if(PRO_KNOWN) pill.removeAttribute('aria-hidden'); else pill.setAttribute('aria-hidden','true');
+  var kn=PRO_KNOWN&&(PRO||tfReady()), tw=!PRO&&tfLocked()?pwTrial(tfPlan()).words:'';   // TRIAL FIRST 1229: blank until it's known which one this phone is; while the trial comes first, the store's "3 days free"
+  pill.style.visibility=kn?'':'hidden'; if(kn) pill.removeAttribute('aria-hidden'); else pill.setAttribute('aria-hidden','true');
   // Bars + "N left", coloured by what is left: green 3 and up, yellow 2, red 1, solid red 0 (Roham, Wed 23 Dec 2026; was Konnor's 5-scan scale)
   if(PRO){pill.textContent='Unlimited'; pill.removeAttribute('data-lvl');}
+  else if(tw){pill.textContent=tw; pill.removeAttribute('data-lvl'); pill.removeAttribute('aria-label');}
   else {var lv=left>=3?'g':left===2?'y':left===1?'r':'z', bars='';
     for(var bi=0;bi<FREE_SCANS&&bi<5;bi++) bars+='<i'+(bi<left?' class="on"':'')+'></i>';
     pill.setAttribute('data-lvl',lv); pill.setAttribute('aria-label',left===0?'No free scans left':left+' free scan'+(left===1?'':'s')+' left');
@@ -7885,7 +7931,7 @@ function pwEls(id){return ['',"ob-"].map(function(p){return document.getElementB
 function pwMsg(t){pwEls('pwm').forEach(function(m){m.textContent=t; m.hidden=!t;});}
 // ROUND 5C (IAP-R5-1): closed before the first entitlement answer came, the stopped clip stays parked: a subscriber's
 // answer still scans it (proOn), and a 'no' drops it (storeRefresh)
-function closePaywall(){var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; pwdStop(); if(STATUS_IN) PW_AFTER=''; onbTrialNext(true);}
+function closePaywall(){var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; pwdStop(); if(STATUS_IN) PW_AFTER=''; onbTrialNext(true); tfAgain();}
 function pwAmount(q){if(q&&typeof q.amount==='number'&&q.amount>0) return q.amount;
   // builds before kfix-9 send only the display string: read it only when it is one plain number
   var m=String((q&&q.price)||'').match(/^[^\d]*(\d+)[.,](\d{2})[^\d]*$/); return m?+(m[1]+'.'+m[2]):0;}
@@ -7975,7 +8021,9 @@ function pwCore(o){
     [].forEach.call(b.querySelectorAll('.pwplan'),function(r){r.onclick=function(){if(PW_BUYING) return;
       sel=+r.getAttribute('data-i'); pwMsg(''); paint();};});}
     var q=plans[sel], t=pwTrial(q), lg=g('pwlegal');
-    go.disabled=!!PW_BUYING; go.textContent=t?t.btn:'Continue';
+    if(o.one&&!t) o.all();                       // TRIAL FIRST 1229: one plan is only ever a plan with its trial; the store took it back: both plans
+    go.disabled=!!PW_BUYING; go.textContent=t?(o.one?tfWords(q):t.btn):'Continue';
+    var op=o.one?g('pwone'):null; if(op) op.textContent=t.words+', then '+q.price+' a '+pwPer(q);
     var tm=o.d?g('pwterm'):null, pr=(t?t.words+', then ':'')+q.price+' per '+pwPer(q)+'.';   // PAYWALL D 1226: the price half has its own line, above the button
     if(tm){tm.textContent=pr; tm.hidden=false;}
     lg.textContent=(tm?'':pr+' ')+'Auto-renews until cancelled. '+
@@ -8023,11 +8071,13 @@ function pwCore(o){
     b0.removeAttribute('data-for'); b0.innerHTML='<div class="pwewait">Loading prices...</div>'; g('pwlegal').hidden=true; if(o.d) g('pwterm').hidden=true;
     go.disabled=true; go.textContent='Continue'; go.onclick=null;
     var tok=++PW_LOADTOK, tm=setTimeout(function(){if(tok===PW_LOADTOK){PW_LOADTOK++; noPlans();}},15000);
-    storeCall('products').then(function(ps){if(tok!==PW_LOADTOK) return; clearTimeout(tm);
+    var ask=o.rows?Promise.resolve(o.rows.slice()):storeCall('products'); o.rows=null;   // TRIAL FIRST 1229: the answer that opened it, so its price is there from the first frame
+    ask.then(function(ps){if(tok!==PW_LOADTOK) return; clearTimeout(tm);
       ps=Array.isArray(ps)?ps.filter(function(q){return q&&q.id&&q.price&&q.period;}):[];
       if(!ps.length){noPlans(); return;}
       var rank=function(q){return q.period===PW_FIRST?0:q.period==='month'||q.period==='year'?1:2;};
       plans=ps.sort(function(a,b){return rank(a)-rank(b);}); sel=0;   // PLAN ORDER 1226: PW_FIRST is first and chosen: monthly (Roham, 24 Dec 2026), or yearly when the server says pw_first "year" (Roham, 26 Dec)
+      if(o.one) plans.forEach(function(q,i){if(q.id===o.one) sel=i;});
       // ROUND 3 (IAP-RV2-1): a paywall opened while a purchase runs shows the plan being bought
       if(PW_BUYING) for(var k=0;k<plans.length;k++) if(plans[k].id===PW_BUYING){sel=k; break;}
       // TRIAL SEEN 1226: which plans the App Store gave this Apple ID a free trial on (pw_tr_m1_y1 = both), counted once an opening
@@ -8161,8 +8211,8 @@ function pwdLay(S,P){var q=function(s){return S.querySelector(s);}, e=q('.pwd-ed
 function pwdSafe(S,P){try{pwdLay(S,P);}catch(e){}}   // it only tidies: whatever it meets, the X and the button still get wired
 window.addEventListener('resize',function(){var S=document.querySelector('#paywall:not([hidden]) .pwd'); if(S&&S._pwd) pwdSafe(S,S._pwd);});
 /* the whole dialog. One picture with one label to a screen reader, as E2's; the price half of Apple's line above the button (pwterm), the rest under it */
-function pwdHTML(P,C,free){var by=(P.by?', by '+P.by:'')+(P.src?' on '+P.src:'');
-  return '<div class="pwes pwd'+(free?'':' pwd-tall')+'" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
+function pwdHTML(P,C,free,one){var by=(P.by?', by '+P.by:'')+(P.src?' on '+P.src:'');
+  return '<div class="pwes pwd'+(free?'':' pwd-tall')+(one?' pwd-one':'')+'" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
     '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+
     '<div class="pwd-hero" role="img" aria-label="'+esc(P.lock?'Your exact edit is ready':'A reel, found as its exact upload: '+P.edit+by+'.')+'"><div class="pwd-set">'+
       '<div class="pwd-reel'+(P.who?' pwd-named':'')+'"><div class="pwd-pic" style="--y:'+esc(P.y||'35%')+'">'+
@@ -8171,8 +8221,8 @@ function pwdHTML(P,C,free){var by=(P.by?', by '+P.by:'')+(P.src?' on '+P.src:'')
       '<div class="pwd-find">'+(P.lock?'<span class="pwd-lock">'+IC.lock+'</span><b class="pwd-edit">Your exact edit is ready</b>':
         '<b class="pwd-edit">'+esc(pwdTitle(P.edit))+'</b><span class="pwd-by">'+pwdBy(P)+'</span>')+'</div></div></div>'+
     pwMsgHTML('')+'<div class="pwd-copy"><h2 id="pwh">'+C[0]+'</h2><p class="pwd-sub">'+C[1]+'</p></div>'+
-    '<div class="pwd-buy"><div class="pwplans" id="pwb" role="radiogroup" aria-label="Plans"></div><p class="pwd-term" id="pwterm" hidden></p>'+
-      '<button class="obcta" id="pwgo" type="button" disabled>Continue</button><p class="pwelegal" id="pwlegal" hidden></p>'+free+
+    '<div class="pwd-buy"><div class="pwplans" id="pwb" role="radiogroup" aria-label="Plans"></div><p class="pwd-term" id="pwterm" hidden></p>'+(one?'<p class="one-ok">'+IC.tick+'<span>No payment due now</span></p>':'')+
+      '<button class="obcta" id="pwgo" type="button" disabled>Continue</button>'+(one?'<p class="one-pr" id="pwone"></p><button class="one-all" id="pwall" type="button">View all plans</button>':'')+'<p class="pwelegal" id="pwlegal" hidden></p>'+free+
       '<p class="pwelinks"><a href="'+PW_TERMS+'" target="_blank">Terms of Use</a><a href="'+PW_PRIVACY+'" target="_blank">Privacy Policy</a>'+
         '<a href="#" id="pwr" role="button">Restore purchases</a></p></div></div>';}
 /* the loaded pictures themselves go in (no address is asked for again), before the screen shows */
@@ -8214,20 +8264,23 @@ function openPaywall(force,ctx){ctx=ctx||{};
   PW_PREVIEW=(force===true);
   var OT=ctx.onbt||null, D=pwdPick(ctx);   // ONB TRIAL 1225: the first run's trial screen. PAYWALL D 1226: D, what the new look shows (null: this one)
   var ov=document.getElementById('paywall'), L=ctx.lock?lockProof(ctx.lock):null, TR=ctx.trial||null, CP=TR||OT?PW_COPY.onb:PW_COPY.full;
+  // TRIAL FIRST 1229: G, this phone starts with the trial (or an owner's look at it): no free button, and on D one plan with View all plans (one)
+  var G=tfLocked()||(force===true&&tfOwn()&&!!TF_ROWS), FB=OT&&!G?'<button class="obfree" id="pwfree" type="button">'+onbFreeTxt()+'</button>':'', one=G&&D?tfPlan():null;
+  if(FB) tfOld();                                // free scans promised on this screen: they stay theirs
   if(!ov){ov=document.createElement('div'); ov.id='paywall'; document.body.appendChild(ov);}
   ov.className='pwe';
   // PAYWALL LIVE 1219 (E2): full screen, the close button, the proof, Roham's question and line, then the plan tiles,
   // the button, Apple's terms and the links. The dialog is still "Addify Plus" to a screen reader.
-  ov.innerHTML=D?pwdHTML(D,CP,OT?'<button class="obfree" id="pwfree" type="button">'+onbFreeTxt()+'</button>':''):'<div class="pwes" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
+  ov.innerHTML=D?pwdHTML(D,one?tfCopy(one):CP,FB,!!one):'<div class="pwes" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">'+
     '<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+pwProof(OT?OT.proof:TR?trialProof(TR):L)+pwMsgHTML('')+
     '<div class="pwecopy"><h2 id="pwh">'+CP[0]+'</h2><p class="pwesub">'+CP[1]+'</p></div>'+
-    '<div class="pwebuy">'+pwBuyHTML('',OT?'<button class="obfree" id="pwfree" type="button">'+onbFreeTxt()+'</button>':'')+'</div></div>';
+    '<div class="pwebuy">'+pwBuyHTML('',FB)+'</div></div>';
   if(D) pwdFill(ov,D);
-  ov.hidden=false; onbEv('pw_open'); if(TR) onbEv('trial_open'); if(OT) onbEv('onb_pw_open'); if(D) onbEv('pwd_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
+  ov.hidden=false; onbEv('pw_open'); if(TR) onbEv('trial_open'); if(OT&&!G) onbEv('onb_pw_open'); if(G) onbEv('tf_open_'+(OT?'run':ctx.tf||'tap')); if(D) onbEv('pwd_open');   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
   var S=ov.querySelector('.pwes'); PWD_AT=performance.now(); if(D){S._pwd=D; pwdSafe(S,D); try{pwdClip(S,D);}catch(e){}} pwdSeen(S);
   try{S.focus({preventScroll:true});}catch(e){}
-  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); if(TR) onbEv('trial_close'); closePaywall(); PWD_AT=performance.now();};
-  if(OT) document.getElementById('pwfree').onclick=document.getElementById('pwx').onclick;
+  document.getElementById('pwx').onclick=function(){onbEv('pw_close'); if(TR) onbEv('trial_close'); if(G) onbEv('tf_close'); closePaywall(); PWD_AT=performance.now();};
+  if(FB) document.getElementById('pwfree').onclick=document.getElementById('pwx').onclick;
   // drag the screen down to close it, from the top of its scroll, as the sheet did
   var y0=null, dy=0;
   S.addEventListener('touchstart',function(e){if(S.scrollTop>0||e.touches.length!==1){y0=null; return;}
@@ -8239,7 +8292,12 @@ function openPaywall(force,ctx){ctx=ctx||{};
   // a pull that never gets its touchend (Notification Center or a call takes it over, a second finger lands) springs back too, and doesn't close
   if(D){var back=function(e){if(e.type==='touchstart'&&e.touches.length<2) return; y0=null; S.style.transition='transform .2s ease'; S.style.transform='';};
     S.addEventListener('touchcancel',back,{passive:true}); S.addEventListener('touchstart',back,{passive:true});}
-  pwCore({p:'', S:S, alive:S, onb:false, d:!!D, tag:L?'lock_':TR?'trial_':OT?'onb_pw_':''});}
+  var CO={p:'', S:S, alive:S, onb:false, d:!!D, tag:L?'lock_':TR?'trial_':G?'tf_':OT?'onb_pw_':'', one:one?one.id:'', rows:one?TF_ROWS:null, all:function(){
+    if(!CO.one) return; CO.one=''; S.classList.remove('pwd-one'); S.querySelector('h2').innerHTML=CP[0]; S.querySelector('.pwd-sub').innerHTML=CP[1]; pwdSafe(S,D);}};
+  if(one) document.getElementById('pwall').onclick=function(){onbEv('tf_all'); PWD_AT=performance.now(); CO.all(); if(PW_REPAINT) PW_REPAINT();
+    var r=S.querySelector('.pwplan[aria-checked="true"]'); if(r&&!r.disabled) try{r.focus({preventScroll:true});}catch(e){}};
+  NY_DONE=true;                                  // NEW YEAR OFFER 1229: never in an opening of the app that has shown a paywall
+  pwCore(CO);}
 /* TRIAL OFFER 1223 (Roham, Wed 23 Dec 2026: "ok implement 1"). ONCE PER PHONE, AFTER ITS FIRST FINISHED ANSWER, the full-screen
    paywall opens with its X, with the words he already approved (PW_COPY.onb) and, when that answer crowned an exact upload,
    the person's own find on the proof card. Off unless the server says so (/onb/flags trial_offer, CRATE_TRIAL_OFFER in
@@ -8268,7 +8326,7 @@ function trialOff(){if(TRIAL) clearInterval(TRIAL.timer); TRIAL=null;}
 // nothing else on the screen: no paywall, onboarding or pin card, player or playlist, and nothing playing
 function trialFree(){
   if(document.hidden||busy||HUNT_ON||onbOpen()||PW_BUYING) return false;
-  if(['paywall','player','ipl','exview'].some(function(i){var e=document.getElementById(i); return !!e&&!e.hidden;})) return false;
+  if(['paywall','player','ipl','exview','nyoff'].some(function(i){var e=document.getElementById(i); return !!e&&!e.hidden;})) return false;
   return ![].some.call(document.querySelectorAll('audio,video'),function(a){return !a.paused&&!a.ended&&!a.muted;});}
 function trialTick(){var t=TRIAL; if(!t) return;
   if(!trialWho()||(TRIAL_ON==='all'&&outOfScans())){trialOff(); return;}
@@ -8288,6 +8346,106 @@ document.addEventListener('touchstart',function(){if(TRIAL) TRIAL.touch=Date.now
 // the proof card: this answer's own upload, only when the card itself calls it the exact one; else the usual example
 function trialProof(d,any){var x=d&&d.exact; if(!x||!x.url||crownHead(d)!=='exact'||(d.closest&&d.closest.kind&&d.closest.kind!=='crown')) return null;
   var p=lockProof(d); p.lock=false; return p.edit&&(any||p.edit.length<=90)?p:null;}
+/* TRIAL FIRST 1229 (Konnor's ask, agreed with Roham, Mon 28 Dec 2026): A NEW PERSON STARTS THE FREE TRIAL TO SCAN, THEN SCANS ARE UNLIMITED. Everybody
+   who already has the app keeps the free scans. Off unless the server says so (/onb/flags trial_first, CRATE_TRIAL_FIRST in onbflags.py): true =
+   everyone, "owner" = an owner's look at it from Replay onboarding (10 minutes, or until the app is closed) and Show paywall, never counted.
+   - Who is new (tfJudge): a phone that had nothing of ours on it when this page started, whose Keychain holds no scan (it outlives a reinstall), on a
+     network where no install used its free scans up this week (/free), with a real "no Plus" from the store. One of those missing or unsure: not new.
+   - What new does: the first run ends on the one-plan paywall, and so does every scan, Listen and shared reel until the trial starts. The X always closes
+     it, and looking around, finds and answers already on the phone stay open. A link waits in PW_AFTER and scans by itself when Plus turns on (proOn).
+   - It lets go for good (tfOld: the free scans, as today) whenever it can't be sure of the offer: no trial for this Apple ID, no prices TF_CAP ms after a
+     scan asked, no answer from us, the switch off again, a free scan counted, free scans promised on a screen, or Plus on once.
+   - Nothing here runs without ADDIFY_TF, which the server writes into the page only while the switch is on for this phone; never on Android, in a
+     browser or in the 1.0 app.
+   - Stats: tf_new, tf_open_run / scan / share / mic / tap (the pill, Upgrade), tf_all (View all plans), tf_close, tf_buy, tf_paid, and tf_notrial or
+     tf_slow when it let go; the paywall's own pw_* and pwd_open run beside them. */
+var TF_KEY='addify-tf', TF_CAP=6000, TF_CAN=!!window.ADDIFY_TF&&STORE&&!PLAY&&!/\bAddify(-iOS)?\/1\.0\b/.test(navigator.userAgent||''),
+    TF_NEW=TF_CAN&&lsRaw(TF_KEY)==='new', TF_FRESH=TF_CAN&&!OWN&&tfBare(), TF_ON=null, TF_BTN='', TF_KC=null, TF_NET=null, TF_ROWS=null, TF_BUSY=false, TF_PRE=0, tfWaiters=[];
+function lsRaw(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+function tfBare(){try{return localStorage.length===0&&!sessionStorage.getItem('addify-tf-was')&&!/[?&]moved=1/.test(location.search);}catch(e){return false;}}
+function tfOwn(){return TF_CAN&&OWN&&!!TF_ON;}
+function tfPre(){return TF_PRE>performance.now()&&tfOwn()&&!!TF_ROWS;}
+// this phone may have to start the trial first / it's settled whether it does / it does
+function tfMay(){return tfPre()||(TF_CAN&&!PRO&&(TF_NEW||TF_FRESH)&&scansUsed()===0);}
+function tfReady(){return !tfMay()||tfPre()||(TF_NEW&&TF_ON==='all'&&STATUS_IN&&!!TF_ROWS);}
+function tfLocked(){return tfMay()&&tfReady();}
+function tfTell(){paintPill(); try{if(document.getElementById('app').getAttribute('data-state')==='profile') renderProf();}catch(e){}
+  if(tfReady()){var w=tfWaiters; tfWaiters=[]; w.forEach(function(f){f();});}}
+function tfOld(){if(!TF_CAN||!(TF_NEW||TF_FRESH)) return; TF_NEW=TF_FRESH=false; onbSet(TF_KEY,null); tfTell();}
+function tfJudge(){if(!TF_CAN||!(TF_NEW||TF_FRESH)) return;
+  if(TF_FRESH&&!TF_NEW){if(PRO||scansUsed()>0||(TF_KC!==null&&TF_KC!==0)||TF_NET===false) tfOld();
+    else if(TF_ON==='all'&&TF_KC===0&&TF_NET&&STATUS_IN){TF_NEW=true; onbSet(TF_KEY,'new'); onbEv('tf_new');}}
+  tfTell();}
+function tfKept(r){TF_KC=r&&typeof r.used==='number'?r.used:-1; tfJudge();}         // the Keychain's count; -1: this build doesn't keep one
+function tfNet(j){TF_NET=!!j&&j.block===false&&j.seen===false; tfJudge();}
+function tfSet(f){if(!TF_CAN) return; TF_ON=f&&f.trial_first===true?'all':f&&f.trial_first==='owner'?'owner':false; TF_BTN=f&&typeof f.trial_btn==='string'?f.trial_btn:'';
+  if(TF_ON!=='all') tfOld(); if(TF_NEW||TF_FRESH||tfOwn()) tfStore(); tfJudge();}
+function tfNone(){if(TF_CAN&&TF_ON===null){TF_ON=false; tfOld();}}                   // our own answer didn't come
+function tfStore(){if(TF_BUSY) return; TF_BUSY=true; storeCall('products').then(function(ps){TF_BUSY=false;
+    ps=(Array.isArray(ps)?ps:[]).filter(function(q){return q&&q.id&&q.price&&q.period;}); if(!ps.length) return;
+    TF_ROWS=ps.some(function(q){return !!pwTrial(q);})?ps:null; if(!TF_ROWS&&(TF_NEW||TF_FRESH)){onbEv('tf_notrial'); tfOld();} tfTell();},function(){TF_BUSY=false;});}
+function tfWait(){if(!TF_ROWS) tfStore(); return new Promise(function(r){if(tfReady()){r(); return;} tfWaiters.push(r);
+  setTimeout(function(){if(!tfReady()){onbEv('tf_slow'); tfOld();}},TF_CAP);});}
+// after the X, and back in the app: the switch may have been turned off, or this Apple ID may have used its trial on another phone
+function tfAgain(){if(!TF_NEW) return; fetch(ENGINE+'/onb/flags'+(PWD&&PWD.v?'?pwd='+encodeURIComponent(PWD.v):''),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+  .then(function(f){if(f&&TF_NEW) tfSet(f);}).catch(function(){});}
+document.addEventListener('visibilitychange',function(){if(!document.hidden) tfAgain();});
+if(TF_NEW) setTimeout(tfStore,0);                  // a share into the closed app: the prices are asked for before our own answer is in
+function tfPlan(){var a=(TF_ROWS||[]).filter(function(q){return !!pwTrial(q);}); return a.filter(function(q){return q.period==='year';})[0]||a[0]||null;}
+function tfCopy(q){var t=pwTrial(q); return ['Try Addify free for '+t.n+' '+t.unit+(t.n===1?'':'s'),'Unlimited scans. It searches SoundCloud and YouTube for the exact edit in your reel.'];}
+function tfWords(q){var w=TF_BTN||'Start free trial', z; if(w.indexOf('$0.00')<0) return w; z=pwLike(q,0); return z?w.replace('$0.00',function(){return z;}):'Start free trial';}
+/* an amount written the way the store writes this plan's price ("24,99 €" at 7.49 -> "7,49 €"), or '' when it can't even write the price itself that way */
+function pwLike(q,v){var s=String((q&&q.price)||''), m=s.match(/\d(?:[\d.,'\u2019\s\u00a0\u202f]*\d)?/); if(!m) return '';
+  var t=m[0], c=/[.,]\d\d$/.test(t)?t.charAt(t.length-3):'', g=((c?t.slice(0,-3):t).match(/\D/)||[''])[0],
+    f=function(x){var a=(c?x.toFixed(2):String(x)).split('.'); return a[0].replace(/\B(?=(\d{3})+(?!\d))/g,g)+(a[1]?(c||'.')+a[1]:'');};
+  return q.amount>0&&f(q.amount)===t&&(c||v%1===0)?s.replace(t,function(){return f(v);}):'';}
+/* NEW YEAR OFFER 1229 (Konnor, Mon 28 Dec 2026: "70% off pop up"). ONE SHEET OVER HOME for somebody without Plus who has had an answer from Addify: 70% off the first
+   year with Apple's offer code, which opens in the App Store. Off unless the server says so (/onb/flags ny_offer, CRATE_NY_OFFER in onbflags.py): true =
+   everyone, "owner" = an owner's phone, never counted.
+   - It shows only when all of it is certain: the store's own yearly price, and the server's yes to that price at that moment (GET /onb/ny, by the server's
+     clock). The first year's price is written the way the store writes the yearly one.
+   - When: Home, still for NY_STILL ms, nothing over it, nothing running or playing, nothing in the box; once per opening of the app (a new one starts after
+     NY_AWAY ms in the background), twice a phone at most, and never in an opening that has shown a paywall (Apple turns apps down for a cheaper offer
+     when a paywall is closed).
+   - Back from the App Store it asks the store about Plus at 0, 2, 5, 15 and 30 s; Plus on closes it (proOn).
+   - Stats: ny_open, ny_tap, ny_back, ny_paid (Plus on within a day of the tap), ny_close. */
+var NY_ON=false, NY_KEY='addify-ny', NY_TAP='addify-ny-tap', NY_MAX=2, NY_STILL=1500, NY_AWAY=1800000, NY_DONE=false, NY_AT=0, NY_HID=0, NY_T=0, NY_OUT=false;
+function nyEv(e){if(!OWN) onbEv(e);}
+function nyShown(){return parseInt(lsRaw(NY_KEY),10)||0;}
+function nyWho(){return !!STORE&&!PLAY&&(NY_ON==='owner'?OWN:NY_ON==='all'&&STATUS_IN&&!PRO&&nyShown()<NY_MAX&&(onbFlag('addify-first-scan')||scansUsed()>0));}
+function nySet(f){NY_ON=!STORE||PLAY||!f?false:f.ny_offer===true?'all':f.ny_offer==='owner'?'owner':false; if(NY_ON&&!NY_T) NY_T=setInterval(nyTick,300);}
+function nyClear(){return LX.done&&!!LX.gone&&trialFree()&&waveState==='idle'&&!RUN_GATE&&!LISTEN_GATE&&!urlEl.value&&document.activeElement!==urlEl&&!(PW_DUE&&outOfScans())&&!TRIAL&&!document.getElementById('updsheet');}
+function nyTick(){var n=performance.now(); if(NY_DONE||!nyWho()||!nyClear()){NY_AT=0; return;}
+  if(!NY_AT){NY_AT=n; return;} if(n-NY_AT<NY_STILL) return; NY_DONE=true; nyAsk(function(o){if(!o) return; if(nyWho()&&nyClear()) nyShow(o);});}
+function nyAsk(then){var no=function(){then(null);};
+  storeCall('products').then(function(ps){var q=(Array.isArray(ps)?ps:[]).filter(function(q){return q&&q.price&&q.amount>0&&q.period==='year';})[0]; if(!q){no(); return;}
+    return fetch(ENGINE+'/onb/ny?p='+encodeURIComponent(q.price)+'&a='+encodeURIComponent(q.amount),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
+      var pr=j&&j.ok===true&&j.first>0&&/^https:\/\/apps\.apple\.com\/redeem\?/.test(j.link)?pwLike(q,j.first):'', off=pr?Math.floor((1-j.first/q.amount)*100+1e-9):0;
+      if(!pr||off<70){no(); return;} then({q:q,first:pr,off:off,link:j.link,trial:j.trial===true?pwTrial(q):null});});}).catch(no);}
+function nyShow(o){var d=document.createElement('div'), q=o.q, ttl=o.off+'% off your first year'; d.id='nyoff'; if(NY_ON!=='owner') onbSet(NY_KEY,nyShown()+1);
+  d.innerHTML='<div class="nys" role="dialog" aria-modal="true" aria-label="'+ttl+'" tabindex="-1"><button class="nyx" id="nyx" type="button" aria-label="Close">'+IC.x+'</button>'+
+    '<h2>'+ttl+'</h2><p class="nypr"><b>'+esc(o.first)+'</b><s><span class="vh">Was </span>'+esc(q.price)+'</s></p><p class="nywhat">Addify Plus Yearly. Unlimited scans.</p>'+
+    '<p class="nyterm">'+esc(o.trial?o.trial.words+', then '+o.first+' for the first year, then '+q.price+' per year.':o.first+' today for the first year, then '+q.price+' per year.')+'</p>'+
+    '<button class="obcta" id="nygo" type="button">Continue in the App Store</button>'+
+    '<p class="nylg">Auto-renews until cancelled. Cancel anytime in your Apple\u00a0ID settings at least 24 hours before renewal.</p><p class="nym" id="nym" role="status" hidden></p>'+
+    '<p class="pwelinks"><a href="'+PW_TERMS+'" target="_blank">Terms of Use</a><a href="'+PW_PRIVACY+'" target="_blank">Privacy Policy</a><a href="#" id="nyr" role="button">Restore purchases</a></p></div>';
+  document.body.appendChild(d); nyEv('ny_open'); var at=performance.now(), g=function(i){return document.getElementById(i);}, say=function(t){g('nym').textContent=t; g('nym').hidden=!t;};
+  try{d.firstChild.focus({preventScroll:true});}catch(e){}
+  g('nyx').onclick=function(){nyEv('ny_close'); nyGone();};
+  g('nygo').onclick=function(){if(performance.now()-at<500) return;   // it came up by itself: a tap already on its way isn't one on it
+    nyEv('ny_tap'); onbSet(NY_TAP,Date.now()); NY_OUT=true; window.open(o.link,'_blank');};
+  g('nyr').onclick=function(e){e.preventDefault(); if(PW_RESTORING) return; PW_RESTORING=true; g('nyr').textContent='Restoring...';
+    var end=function(t){PW_RESTORING=false; if(!g('nyr')) return; g('nyr').textContent='Restore purchases'; say(t);};
+    storeCall('restore').then(function(r){var x=(r&&r.error)||''; if(r&&r.pro){end(''); if(!PRO) proOn(); nyGone(); return;}
+      end(x==='cancelled'?'':x==='failed'?'Couldn\u2019t reach the App Store. Try again.':'No active subscription found on this Apple ID.');},function(){end('Couldn\u2019t reach the App Store. Try again.');});};}
+function nyGone(){var d=document.getElementById('nyoff'); if(d) d.remove();}
+function nyPaid(){var t=+lsRaw(NY_TAP)||0; nyGone(); if(!t) return; onbSet(NY_TAP,null); if(Math.abs(Date.now()-t)<864e5) nyEv('ny_paid');}
+document.addEventListener('touchstart',function(){NY_AT=0;},{passive:true,capture:true});
+document.addEventListener('visibilitychange',function(){if(!NY_ON) return;
+  if(document.hidden){NY_HID=Date.now(); return;}
+  if(NY_OUT){NY_OUT=false; nyEv('ny_back'); [0,2000,5000,15000,30000].forEach(function(ms){setTimeout(function(){if(!PRO) storeRefresh();},ms);}); return;}
+  if(document.getElementById('nyoff')){nyAsk(function(o){if(!o) nyGone();}); return;}   // over since? then it goes
+  if(NY_HID&&Date.now()-NY_HID>NY_AWAY) NY_DONE=false;});
 /* EDIT LOCK 1219 (Roham, Sat 19 Dec 2026, "yes" to idea 2; mockups ?pwmock=B3a / ?pwmock=B3b on paywall-mock-1218, 3a8acfb).
    THE SCAN THAT USES THE LAST FREE SCAN shows its card as usual (song, artist, the "Matched, exact version" chip, the
    cover, the Open in tiles) but holds back what Plus is for: the exact upload row (its edit chip, the closest-version
@@ -8982,7 +9140,7 @@ function renderProf(){
   b.innerHTML=
     // PROFILE 2026-12-28 (Konnor: "don't need to add a name it's pointless in there"): the plan line only, no name or avatar
     // ROUND 6 (IAP-R6-02): until a real entitlement answer the line names no plan and the Get Addify Plus card is hidden
-    '<div class="pfplan">'+(!PAYWALL_ON||!PRO_KNOWN?songs(loadCrate().length)+' in your Finds':planOn()?'Addify Plus':'Free · '+left+' scan'+(left===1?'':'s')+' left')+'</div>'+
+    '<div class="pfplan">'+(!PAYWALL_ON||!PRO_KNOWN||tfMay()?songs(loadCrate().length)+' in your Finds':planOn()?'Addify Plus':'Free · '+left+' scan'+(left===1?'':'s')+' left')+'</div>'+
     (PAYWALL_ON?'<div class="upcard"'+(planOn()||!PRO_KNOWN?' hidden':'')+'><div class="ut"><b>Get Addify Plus</b><span>Unlimited scans</span></div>'+
       '<button class="upbtn" id="upbtn">Upgrade</button></div>':'')+
     '<div class="sect">Scanning</div><div class="setlist">'+
@@ -9030,7 +9188,7 @@ function renderProf(){
     fbStop();                                   // ROUND 6C (BAD-NETWORK-R6-02): no try or retry still out sends or writes again
     lsSet(FB_OUT,[]);                           // ROUND 5E: feedback not sent yet is never sent now (its row ids are erased below)
     eraseMyFeedback().then(function(v){         // server rows first, then the local copy
-      if(v==='all'){ try{localStorage.clear();}catch(e){} pendDone(); location.reload(); return; }
+      if(v==='all'){ var was=TF_CAN&&!TF_NEW; try{localStorage.clear(); if(was) sessionStorage.setItem('addify-tf-was','1');}catch(e){} pendDone(); location.reload(); return; }
       // ROUND 5 (item 4): the line is this attempt's own answer ('busy', 'some' or 'late')
       PF_DELETING=false; PF_DELFAIL=(v==='busy'||v==='late')?v:'some'; pfDelPaint();});};
   pfdel.onclick=function(){
@@ -9419,6 +9577,10 @@ function run(raw,opt){if(OWNER_BOX_RE.test(String(raw||''))){ownerBox(raw); retu
   // box's button follows what it holds (Find it, not Paste), as it does for a cold share's link
   var pwBox=function(){if(arrived) urlEl.value=p.url; if(typeof syncFormAction==='function') syncFormAction();};
   var let6=PRO_LET&&!!p.host&&!reopen&&outOfScans()&&!scanCounted(p.url);   // ROUND 6 (IAP-R6-01): no answer by PRO_CAP: it goes, uncounted
+  // TRIAL FIRST 1229: a new person's scan opens the trial paywall. Not settled yet: it waits, as for the plan below, and then decides again
+  if(p.host&&!demo&&!reopen&&tfMay()&&!scanCounted(p.url)&&!devHas(devKeyFor(p.url))){
+    if(!tfReady()){RUN_GATE=true; planNote(true); tfWait().then(function(){RUN_GATE=false; planNote(false); runNext(raw,opt,arrived);}); return;}
+    pwBox(); sheetsOff(true); PW_AFTER=raw||''; openPaywall(tfPre()?true:undefined,{tf:arrived||(_viaSheet&&raw===_shared)?'share':'scan'}); return;}
   if(p.host&&!demo&&!reopen&&!let6&&outOfScans()&&!scanCounted(p.url)){
     // ROUND 5C (IAP-R5-1): before the first entitlement answer the gate waits for it (ROUND 6: PRO_CAP at most), then decides
     // again, so a subscriber's share scans and never flashes the paywall. A share still counts as one when it runs.
@@ -10376,6 +10538,10 @@ var lAct=0, lActAt=0;
   document.addEventListener(t,function(e){var g=document.getElementById('go'); if(!(g&&e.target&&g.contains(e.target))) lAct++;},true);});
 function listenGate(){
   if(LISTEN_GATE){lActAt=lAct; return true;}
+  if(tfMay()){                                   // TRIAL FIRST 1229: Listen is a scan too, and it waits the same way
+    if(!tfReady()){var g1=lGen; LISTEN_GATE=true; lActAt=lAct; planNote(true);
+      tfWait().then(function(){LISTEN_GATE=false; planNote(false); if(g1===lGen&&waveState==='idle'&&lAct===lActAt) startListen();}); return true;}
+    sheetsOff(true); PW_AFTER=''; openPaywall(tfPre()?true:undefined,{tf:'mic'}); return true;}
   if(!(PAYWALL_ON&&!PRO&&scansUsed()>=FREE_SCANS)||PRO_LET) return false;   // ROUND 6 (IAP-R6-01): no answer by PRO_CAP: it goes
   // ROUND 7 (SHARE-R7-03): a share, Back or Cancel while it waits (stopListen bumps lGen) cancels the parked Listen,
   // so the mic is never asked for after the user moved on
@@ -10645,7 +10811,7 @@ function onbClose(){var wasPin=onbMode==='pin'; document.getElementById('onb').h
   if(ONB_NEW_NEXT!=null){var nx=ONB_NEW_NEXT; ONB_NEW_NEXT=null; if(nx!==ONB_NEW){ONB_NEW=nx; onbFlagsPainted();}}}
 function onbDone(){onbSet('addify-onboarded','1'); onbSet('addify-onb-at',null); onbSet('addify-onb-tab',null); onbClose(); paintHome();}
 function openOnb(step,mode){
-  onbMode=mode||'first'; onbStep=(onbMode==='first'&&onbShort())?0:Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false; onbPwThen='try'; ONBT_OWN=onbMode==='first'&&ONB_OWNREPLAY&&OWN; ONBT_EX=null;
+  onbMode=mode||'first'; onbStep=(onbMode==='first'&&onbShort())?0:Math.max(0,Math.min(ONB_NEW?3:1,+step||0)); onbEvLast=''; onbPwSeen=false; onbPwThen='try'; ONBT_OWN=onbMode==='first'&&ONB_OWNREPLAY&&OWN; ONBT_EX=null; if(ONBT_OWN&&tfOwn()) TF_PRE=performance.now()+6e5;   // TRIAL FIRST 1229: ten minutes as a new person
   if(onbMode==='first'){onbSet('addify-onb3','1'); onbSet('addify-onb-at',Math.min(1,onbStep)); onbEv('onb_open');
     var _t=null; try{_t=localStorage.getItem('addify-onb-tab');}catch(e){} if(_t==='ig'||_t==='tt') ONB_TAB=_t;}   // ONBFIX 1216 (F8): the tab they picked survives a reload
   document.getElementById('onb').hidden=false; paintOnb();}
@@ -10683,10 +10849,10 @@ function onbFlagsLoad(){var done; ONB_FLAGS=new Promise(function(r){done=r;});
   try{fetch(ENGINE+'/onb/flags'+(!onbSeen()?'?ex=1':PWD&&PWD.v?'?pwd='+encodeURIComponent(PWD.v):''),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
   .then(function(j){var v=!!(j&&j.tryit===true);
     if(j&&j.free_scans!=null) freeScansSet(j.free_scans);   // FREE SCANS 1219: the server's number
-    if(j){ONB_PW=j.onb_pw!==false; exSet(j);}
+    if(j){ONB_PW=j.onb_pw!==false; exSet(j);} else tfNone();
     if(onbOpen()&&onbMode==='first'&&onbStep>0){ONB_NEW_NEXT=v; done(); return;}
     var was=ONB_NEW; ONB_NEW=v; done(); if(was!==ONB_NEW) onbFlagsPainted();})
-  .catch(function(){done();});}catch(e){done();}
+  .catch(function(){tfNone(); done();});}catch(e){tfNone(); done();}
   return ONB_FLAGS;}
 function onbFlagsPainted(){if(onbOpen()&&onbMode==='first') paintOnb();
   if(document.getElementById('app').getAttribute('data-state')==='profile'){try{renderProf();}catch(e){}}}
@@ -10712,7 +10878,7 @@ function onbReplayAll(asked){
    Replay onboarding (ONB_OWNREPLAY, set by onbReplayAll, ended by onbClose) shows it, muted like "Show paywall"
    (PW_PREVIEW): none of its onb_pw_* or pw_* events reach the stats. */
 var ONB_OWNREPLAY=false, onbPwSeen=false;
-function onbPwDue(){if(!STORE||!ONB_PW) return false; if(ONB_OWNREPLAY&&OWN) return true; return PRO_KNOWN&&!PRO;}
+function onbPwDue(){if(!STORE||!ONB_PW) return false; if(ONB_OWNREPLAY&&OWN) return true; return PRO_KNOWN&&!PRO&&!tfMay();}   // TRIAL FIRST 1229: that card offers free scans
 /* ONB FREE 1219: the step is reached from "Try it on a reel" (then Try it follows) or from "Start scanning" (then it is the
    last screen and Home follows). onbPwThen remembers which; its free button and Plus turning on both go there. */
 var onbPwThen='try';
@@ -10749,7 +10915,7 @@ function homeTryPaint(){var el=document.getElementById('hometry'), due=homeTryDu
 var APP_ICON='data:image/jpeg;base64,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';   // the App Store icon itself (AppIcon-1024.png at 186 px)
 function exSet(f){ONB_EX=f&&Array.isArray(f.examples)&&f.examples.length===3?f.examples:null;
   if(ONB_EX&&f.paywall_d) ONB_EX.forEach(function(x){if(!x.res.thumb) x.res.thumb=x.img;});   // PAYWALL D 1226: sent once (onbflags.py)
-  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{trialSet(f);}catch(e){} try{onbTrialSet(f);}catch(e){} try{waitSet(f);}catch(e){} try{pwFirstSet(f);}catch(e){} try{bannerSet(f);}catch(e){} try{pwdSet(f);}catch(e){} try{homeTryPaint();}catch(e){}
+  ONB_SHORT=!PLAY&&!!f&&f.short===true; try{trialSet(f);}catch(e){} try{onbTrialSet(f);}catch(e){} try{waitSet(f);}catch(e){} try{pwFirstSet(f);}catch(e){} try{bannerSet(f);}catch(e){} try{pwdSet(f);}catch(e){} try{homeTryPaint();}catch(e){} try{tfSet(f);}catch(e){} try{nySet(f);}catch(e){}
   if(ONB_EX&&!onbSeen()) ONB_EX.forEach(function(x){[x.res.art,x.res.exact&&x.res.exact.art].forEach(function(u){if(u){var i=new Image(); i.src=u; EX_IMG.push(i);}});});}   // covers ready before the tap
 /* The reel opens and plays first, with its sound (Roham, Tue 22 Dec 2026: "they need to be able to open it up or something"),
    so a first-timer hears the song before Addify names it. Back returns to slide 1. No clip (or it won't load) = straight to the scan. */
@@ -10839,7 +11005,7 @@ function onbShareRows(list,hl){return list.map(function(r,i){
   var ic=r[1]==='ad'?onbLogo():OBI[r[1]], c=r[1]==='ad'?' ad':(r[1]==='iplus'||r[1]==='icheck')?' ios':'';
   return '<div class="obstep'+(hl&&i===0?' hl':'')+'"><span class="sn">'+(i+1)+'</span><span class="sx">'+r[0]+'</span>'+
     '<span class="si2'+c+'">'+ic+'</span></div>';}).join('');}
-function onbEv(e){if(PW_PREVIEW&&/^(pwd?_|onb_pw_|lock_|trial_)/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the paywall is not a paywall stat (PAYWALL LIVE 1219: the onboarding card's onb_pw_* too)
+function onbEv(e){if(PW_PREVIEW&&/^(pwd?_|onb_pw_|lock_|trial_|tf_)/.test(e)) return;   // OWNER PAYWALL PREVIEW 1218: the owners' look at the paywall is not a paywall stat (PAYWALL LIVE 1219: the onboarding card's onb_pw_* too)
   try{fetch(ENGINE+'/ev?e='+encodeURIComponent(e),{cache:'no-store',keepalive:true}).catch(function(){});}catch(x){}}
 /* WAVE 3 2026-12-13 (Roham): which platform people open a result in. The result card's Open in tiles and the hero's
    Apple Music line carry data-ev="open_<sc|yt|spotify|apple|other>"; a tap sends that step name to /ev, the same
@@ -10865,11 +11031,12 @@ function onbSkip(){onbEv('onb_skip'); var t=ONBT_SKIP&&onbMode==='first'&&onbTri
 var ONB_TRIAL=false, ONBT_SKIP=false, ONBT_OK=false, ONBT_OWN=false, ONBT_EX=null, ONBT_NEXT=null;
 function onbTrialSet(f){ONB_TRIAL=PLAY||!STORE||!f?false:(f.onb_trial===true?'all':f.onb_trial==='owner'?'owner':false); ONBT_SKIP=!!(f&&f.onb_trial_skip);
   if(ONB_TRIAL&&!ONBT_OK) storeCall('products').then(function(ps){ONBT_OK=Array.isArray(ps)&&ps.some(function(q){return q&&q.price&&pwTrial(q);});},function(){});}
-function onbTrialDue(){if(!ONB_TRIAL||!onbShort()) return false; if(ONBT_OWN) return true;
+function onbTrialDue(){if(onbShort()&&tfLocked()) return true;   // TRIAL FIRST 1229: the first run ends on the one-plan paywall
+  if(!ONB_TRIAL||!onbShort()) return false; if(ONBT_OWN) return true;
   return ONB_TRIAL==='all'&&ONBT_OK&&PRO_KNOWN&&!PRO&&!onbFlag(TRIAL_KEY);}
 function onbTrial(ex){var pf=ex?trialProof(ex.res):null; if(pf) pf.img=ex.img; if(!ONBT_OWN) onbSet(TRIAL_KEY,'1');
   ONBT_NEXT=goHome; openPaywall(ONBT_OWN?true:undefined,{onbt:{proof:pf,ex:ex}}); ONBT_OWN=false;}
-function onbTrialNext(no){var n=ONBT_NEXT; if(!n) return; ONBT_NEXT=null; if(no) onbEv('onb_pw_not_now'); n();}
+function onbTrialNext(no){var n=ONBT_NEXT; if(!n) return; ONBT_NEXT=null; if(no&&!tfLocked()) onbEv('onb_pw_not_now'); n();}
 /* ONBFIX 1216: the new flow's first run is three slides on both platforms, Welcome, Share a reel, Try it, and Try it
    lights dot 3 (it kept dot 2 lit). A one-screen replay (How to add Addify) and the pin card have no dots (F9).
    PAYWALL LIVE 1219: with the paywall step due (or already seen in this run) it is four, the paywall lighting dot 3 and
@@ -11027,7 +11194,7 @@ function pinNote(plat){try{if(localStorage.getItem('addify-pin-shown')) return; 
   if(pinHomeFree()) pinShow();}catch(e){}}
 function pinHomeFree(){if(document.getElementById('app').getAttribute('data-state')!=='idle'||onbOpen()) return false;
   if(urlEl&&(urlEl.value||document.activeElement===urlEl)) return false;   // never over someone typing or pasting the next link
-  var ids=['paywall','player','ipl']; for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]); if(el&&!el.hidden) return false;}
+  var ids=['paywall','player','ipl','nyoff']; for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]); if(el&&!el.hidden) return false;}
   return !(PW_DUE&&outOfScans());}
 /* ANDROID 2026-12-12: the pin steps (Share, More, Edit, drag Addify to the front) are the iOS share sheet's; Android's
    share sheet has no Edit and no order to drag, so the Android app never shows them. */
@@ -11084,6 +11251,7 @@ function sharedPage(){
    scan (a paywall, a link it cannot read), so the screen never claims a scan that is not coming. */
 function shareFirstPaint(raw){try{
   var p=parseLink(raw); if(!p.host||busy) return;
+  if(tfMay()) return;   // TRIAL FIRST 1229
   if(outOfScans()&&!scanCounted(p.url)&&!devHas(devKeyFor(p.url))&&!findReopen(p.url)) return;   // REVIEWER RUNS 2 (LA-1); ROUND 3: a find is free
   setState('scanning'); hideChip();
   showChip(p.host,p.url.replace(/^https?:\/\/(www\.)?/,'').slice(0,42),'',false,_viaSheet);   // ROUND 9 (LITERAL-R9-01)
@@ -11095,7 +11263,7 @@ function shareFirstPaint(raw){try{
    thrown error after the hide), focus goes back to what had it, else to the screen's heading. It watches the
    `hidden` attribute itself, so no close path can leave the screen inert. Never a text box: that would raise
    the keyboard. */
-var SHEETS=['paywall','onb','player'], sheetStack=[], sheetLast=null;
+var SHEETS=['paywall','onb','player','nyoff'], sheetStack=[], sheetLast=null;
 function sheetOf(el){for(var i=0;i<SHEETS.length;i++){var x=document.getElementById(SHEETS[i]); if(x&&el&&x.contains(el)) return SHEETS[i];} return null;}
 document.addEventListener('focusin',function(e){var t=e.target; if(t&&t!==document.body&&!sheetOf(t)) sheetLast=t;},true);
 document.addEventListener('focusout',function(e){if(!e.relatedTarget&&e.target&&!sheetOf(e.target)) sheetLast=null;},true);
@@ -11143,7 +11311,7 @@ document.addEventListener('visibilitychange',awaySync); awaySync();
    gate closes every other sheet first (sheetsOff(true)) so the paywall is the one in front. */
 function sheetsOff(keepPaywall){
   var pw=document.getElementById('paywall'); if(pw&&!pw.hidden&&!keepPaywall) closePaywall();
-  try{closePlayer();}catch(e){}
+  try{closePlayer();}catch(e){} nyGone();
   if(onbOpen()){ if(onbMode==='replay') onbClose(); else onbDone(); }}
 /* ---------- boot ---------- */
 paintHome(); renderLib(); nav('idle'); kcPull(); freeGuardCheck();
@@ -11223,6 +11391,7 @@ try{['addify-sp-id','addify-sp-tok','addify-sp-ref','addify-sp-exp','addify-sp-v
   .forEach(function(k){localStorage.removeItem(k);});}catch(e){}
 window.addEventListener('keydown',function(e){if(e.key==='Escape'){
   var pwo=document.getElementById('paywall'); if(pwo&&!pwo.hidden){closePaywall(); return;}
+  if(document.getElementById('nyoff')){nyGone(); return;}
   var ipl=document.getElementById('ipl'); if(ipl&&!ipl.hidden){ipClose(); return;}
   var pw=document.getElementById('player'); if(pw&&!pw.hidden){closePlayer(); return;}
 }});

@@ -66,11 +66,31 @@ banner still comes when the person is on another tab. Unset / anything else = as
 PLAN ORDER 1226 (Roham, Sat 26 Dec 2026: "sure if yealry first converts better than go for it"). CRATE_PW_FIRST: "year" sends
 `pw_first`: "year" and every paywall shows Yearly first and picked; unset / anything else = Monthly first, and the answer is unchanged.
 The phone keeps a "year" until an answer comes without it, for the paywall that opens before a launch's answer is in.
+
+TRIAL FIRST 1229 (Konnor's ask, agreed with Roham, Mon 28 Dec 2026: new people start the 3 day trial to scan). CRATE_TRIAL_FIRST: unset / "off" /
+"0" nobody, "owners" only an owner's phone (`trial_first`: "owner", a preview from Replay onboarding and Show paywall, never counted), "all" / "1"
+everyone (true). Who is new is the phone's call (crate.html, tfJudge); anyone it isn't sure about keeps the free scans. `trial_btn` carries the
+button's words, CRATE_TRIAL_BTN (up to 28 characters, default "Start free trial"; the other one is "Try for $0.00", whose zero the page writes in
+the person's own currency). While it's on for a phone the server also puts ADDIFY_TF in the page itself (server.py _send_page), so a phone can wait
+for this answer before its first scan, and /free says whether its network has a record (`seen`). Off: every one of those is what it was, byte for byte.
+
+NEW YEAR OFFER 1229 (Konnor, Mon 28 Dec 2026: 70% off pop up). CRATE_NY_OFFER: unset / "off" / "0" nobody, "owners" only an owner's phone, "all" / "1"
+everyone. It needs all of: CRATE_NY_START and CRATE_NY_END (ISO times with their zone, "2026-12-30T12:00-05:00", read against this server's clock at
+every ask) and ny.json in CRATE_ONB_EX_DIR (never committed: the repo is public):
+  {"code": "<the custom code>", "trial": true, "prices": [{"c": "US", "cur": "USD", "year": 24.99, "first": 7.49}, ...]}
+`code` is Apple's custom offer code on the yearly plan ("link" instead takes Apple's own example link). `trial` says whether the offer was made with
+"also redeem the introductory offer" on. `prices` is the offer's price list, a row per country. Then /onb/flags carries `ny_offer` (true or "owner")
+inside the window, and the page asks GET /onb/ny?p=<the store's yearly price>&a=<it as a number> right before it shows: ny() answers with the first
+year's price and the link, or {"ok": false} when the switch is off, the clock is outside the window, no row fits that price, two countries write the
+price the same way with different offers, or it is under 70% off. Anything missing or not whole = off.
 """
+import datetime
 import hashlib
 import json
 import os
 import re
+import time
+import unicodedata
 
 MODE = "0"
 FREE_DEFAULT = 3
@@ -84,6 +104,11 @@ ONBT = "0"
 PWDM = "0"
 FIRST = "month"
 BANNER = True
+TF = "0"
+TF_WORDS = "Start free trial"
+TF_BTN = TF_WORDS
+NYM = "0"
+NY = None
 EX = None
 PWD = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
@@ -91,7 +116,7 @@ _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_BTN, NYM, NY
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -114,7 +139,74 @@ def reload(env=None):
     EX_DIR = (env.get("CRATE_ONB_EX_DIR") or "").strip() or _EX_HERE
     EX = examples_from() if EX_MODE != "0" else None
     PWD = pwd_from() if PWDM != "0" else None
+    t = (env.get("CRATE_TRIAL_FIRST") or "0").strip().lower()
+    TF = t if t in ("owners", "1", "all") else "0"
+    b = (env.get("CRATE_TRIAL_BTN") or "").strip()
+    TF_BTN = b if 0 < len(b) <= 28 and b.isprintable() else TF_WORDS
+    n = (env.get("CRATE_NY_OFFER") or "0").strip().lower()
+    NYM = n if n in ("owners", "1", "all") else "0"
+    NY = ny_from(env.get("CRATE_NY_START"), env.get("CRATE_NY_END")) if NYM != "0" else None
     return MODE
+
+
+def trial_first(owner):
+    """TRIAL FIRST 1229 for a request from `owner`: "owner", True or False."""
+    return True if TF in ("1", "all") else "owner" if TF == "owners" and owner else False
+
+
+# how the App Store writes each currency's sign; any other one has to come with its own code in the price ("SAR 99.99")
+SIGNS = {"USD": ("$", "US$"), "CAD": ("$", "CA$"), "AUD": ("$", "A$", "AU$"), "NZD": ("$", "NZ$"), "SGD": ("$", "S$", "SG$"), "HKD": ("$", "HK$"), "MXN": ("$", "MX$"),
+         "TWD": ("$", "NT$"), "CLP": ("$",), "COP": ("$",), "BRL": ("R$",), "GBP": ("\u00a3",), "EUR": ("\u20ac",), "INR": ("\u20b9",), "JPY": ("\u00a5", "\uffe5", "JP\u00a5"), "CNY": ("\u00a5", "\uffe5", "CN\u00a5"),
+         "KRW": ("\u20a9",), "TRY": ("\u20ba", "TL"), "ILS": ("\u20aa",), "PHP": ("\u20b1",), "VND": ("\u20ab", "\u0111"), "NGN": ("\u20a6",), "KZT": ("\u20b8",), "THB": ("\u0e3f",), "PLN": ("z\u0142",),
+         "CZK": ("K\u010d",), "HUF": ("Ft",), "SEK": ("kr",), "NOK": ("kr",), "DKK": ("kr",), "ZAR": ("R",), "MYR": ("RM",), "IDR": ("Rp",), "PEN": ("S/",), "RON": ("lei",), "PKR": ("Rs",)}
+
+
+def _when(raw):
+    try:
+        t = datetime.datetime.fromisoformat(re.sub(r"[zZ]$", "+00:00", str(raw or "").strip()))
+    except ValueError:
+        return None
+    return t.timestamp() if t.tzinfo else None      # no zone, no guess
+
+
+def ny_from(start, end):
+    """The New Year offer (NEW YEAR OFFER 1229), or None when a time, the code or the price list is missing or not whole."""
+    a, b = _when(start), _when(end)
+    if not a or not b or b <= a:
+        return None
+    try:
+        with open(os.path.join(EX_DIR, "ny.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        link = d.get("link") or ("https://apps.apple.com/redeem?ctx=offercodes&id=6815190677&code=" + d["code"])
+        rows = [(str(r["cur"]).upper(), float(r["year"]), float(r["first"])) for r in d["prices"]]
+        ok = re.fullmatch(r"https://apps\.apple\.com/redeem\?[A-Za-z0-9=&_%-]+", link) and "id=6815190677" in link and re.search(r"[?&]code=[A-Za-z0-9]+(&|$)", link)
+        ok = ok and rows and isinstance(d["trial"], bool) and all(re.fullmatch("[A-Z]{3}", c) and 0 < x < y for c, y, x in rows)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return {"from": a, "to": b, "link": link, "trial": d["trial"], "rows": rows} if ok else None
+
+
+def ny_on(owner, now=None):
+    """The offer runs for this phone right now, by this server's clock: "owner", True or False."""
+    if not NY or not NY["from"] <= (time.time() if now is None else now) < NY["to"]:
+        return False
+    return True if NYM in ("1", "all") else "owner" if owner else False
+
+
+def ny(owner, price, amount, now=None):
+    """GET /onb/ny: what the first year costs somebody whose App Store sells the yearly plan at `price` (its own words) = `amount`."""
+    no = {"ok": False}
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        return no
+    if not ny_on(owner, now) or not 0 < amount < 1e9:
+        return no
+    sign = "".join(c for c in str(price or "")[:40] if not c.isdigit() and unicodedata.category(c)[0] not in "ZC" and c not in ".,'\u2019\u066b\u066c")
+    fit = {x for c, y, x in NY["rows"] if abs(y - amount) < 0.005 and (sign in SIGNS.get(c, ()) or sign.upper() == c)}
+    if len(fit) != 1 or min(fit) > 0.3 * amount + 1e-9:
+        return no
+    return {"ok": True, "first": min(fit), "trial": NY["trial"], "link": NY["link"]}
 
 
 def examples_from(path=None):
@@ -215,6 +307,11 @@ def flags(owner, ex=True, have=""):
             out["pwd_ex"]["reels"] = PWD["reels"]
         if "examples" in out:   # each reel's small picture is in there twice (img, res.thumb): once is enough, the page puts it back (exSet)
             out["examples"] = [dict(r, res={k: v for k, v in r["res"].items() if k != "thumb" or v != r["img"]}) for r in EX]
+    if trial_first(owner):
+        out["trial_first"] = trial_first(owner)
+        out["trial_btn"] = TF_BTN
+    if ny_on(owner):
+        out["ny_offer"] = ny_on(owner)
     return out
 
 
