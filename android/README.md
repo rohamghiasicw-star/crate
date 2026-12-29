@@ -2,7 +2,7 @@
 
 One Activity with a full-screen WebView on https://addify.app, the same page the iPhone app loads
 (ios/Addify/EngineConfig.swift). Package `com.addify.app`, minSdk 24, targetSdk 36 (Play has refused
-anything lower for new apps since 31 Aug 2026), versionCode 3, versionName 1.1 (Monday 14 Dec 2026 bundle: phone fetch, push, Meta SDK; versionCode 2 was 1.1.0, versionCode 1 the 1.0 build of Thu 10 Dec 2026).
+anything lower for new apps since 31 Aug 2026), versionCode 4, versionName 1.2 (28 Dec 2026: the new icon; versionCode 3 was 1.1, the Monday 14 Dec 2026 bundle: phone fetch, push, Meta SDK; versionCode 2 was 1.1.0, versionCode 1 the 1.0 build of Thu 10 Dec 2026).
 
 ## What the app gives the page
 
