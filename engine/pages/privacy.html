@@ -118,7 +118,7 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
       <li><b>No accounts.</b> No sign-up, no email, no password. What you save lives on your phone.</li>
       <li><b>Audio is never kept.</b> Clip audio and your 12-second recordings are used for one lookup, then deleted.</li>
       <li><b>No ads in the app.</b> The outside code is YouTube's and SoundCloud's own players, loaded when you tap play; on Android, Google's Firebase Cloud Messaging, used only for a notification you ask for; and Meta's app events SDK, which tells Meta when the app is installed and opened and when someone subscribes, so we can see which of our Facebook and Instagram ads bring people in. On iPhone, Addify asks once, with Apple's tracking prompt, whether Meta's SDK may use your advertising ID, and it only does if you tap Allow. On Android it never reads your advertising ID.</li>
-      <li><b>You can erase what you sent.</b> <span class="path">You &rsaquo; Delete account</span> removes your votes from our server and clears the app.</li>
+      <li><b>You can erase what you sent.</b> <span class="path">You &rsaquo; Delete my data</span> removes your votes from our server and clears the app.</li>
     </ul>
     <div class="callout"><b>We don't collect:</b> your name, email, phone number, contacts, location, photos, payment details or advertising ID (on iPhone, Meta's SDK can read the advertising ID only if you allow tracking). Two exceptions: a notification token, only when you ask us to notify you about a scan, deleted once that notification is sent (see "You ask to be notified"), and the random install ID Meta's SDK keeps on your phone (see "Measuring our ads"). The microphone is used only for the 12 seconds after you tap to listen.</div>
   </div>
@@ -168,7 +168,7 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
   </div>
   <div class="card">
     <h2>You rate a result</h2>
-    <p>The check or X under a result sends the clip link, the song and artist we named, the upload we picked (its title and link) and your answer. After an X, "Which one was it?" sends the title and link of the version you pick, or that it wasn't in the list. "Yes, that&rsquo;s it" or "Not it" on a no-match screen sends the clip link, the guessed song and artist and your answer. Each row is stored with a random id and a time. Nothing in it identifies you. Your phone keeps the ids so Delete account can erase the rows.</p>
+    <p>The check or X under a result sends the clip link, the song and artist we named, the upload we picked (its title and link) and your answer. After an X, "Which one was it?" sends the title and link of the version you pick, or that it wasn't in the list. "Yes, that&rsquo;s it" or "Not it" on a no-match screen sends the clip link, the guessed song and artist and your answer. Each row is stored with a random id and a time. Nothing in it identifies you. Your phone keeps the ids so Delete my data can erase the rows.</p>
     <p>An X also goes on our fix list with the same id, and the developer gets a Telegram message with the clip link, the answer the app gave and your pick. When the right upload is found, the clip link and that upload go into our corrections list, so everyone who scans that clip gets the right answer. While a clip you marked wrong is waiting, the app sends its link to our server when you open it, to ask if the fix is ready, and tells you when it is.</p>
   </div>
 
@@ -225,7 +225,7 @@ code{background:var(--raise2); padding:2px 6px; border-radius:6px; font-size:12.
   <div class="sect">Deleting your data</div>
   <div class="card">
     <ul>
-      <li><span class="path">You &rsaquo; Delete account</span> erases your votes, picks and fix-list rows on our server, clears everything the app stored on your phone and reloads the app. No email, no waiting.</li>
+      <li><span class="path">You &rsaquo; Delete my data</span> erases your votes, picks and fix-list rows on our server, clears everything the app stored on your phone and reloads the app. No email, no waiting.</li>
       <li>It can't reach a Telegram message already sent to the developer or a fix already in the corrections list. Neither says who you are. Email <!--email_off--><a href="mailto:kmacinnis30@gmail.com">kmacinnis30@gmail.com</a><!--/email_off--> with the clip link and we'll remove them.</li>
       <li>Microphone: turn access off any time in <span class="path">Settings &rsaquo; Apps &rsaquo; Addify &rsaquo; Microphone</span>.</li>
       <li>Notifications: turn them off any time in <span class="path">Settings &rsaquo; Notifications &rsaquo; Addify</span>. There is nothing to erase: the token is gone once its notification is sent.</li>

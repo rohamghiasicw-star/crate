@@ -9433,7 +9433,7 @@ function pfDelBusy(b){if(!b) return; b.setAttribute('aria-busy',PF_DELETING?'tru
   if(PF_DELETING) b.setAttribute('aria-disabled','true'); else b.removeAttribute('aria-disabled');}
 function pfDelPaint(){var b=document.getElementById('pfdel'), m=document.getElementById('pfdelmsg'); if(!b) return;
   pfDelBusy(b); pfDelBusy(document.getElementById('pfdelretry'));
-  b.querySelector('.st').textContent=PF_DELETING?'Deleting...':'Delete account';
+  b.querySelector('.st').textContent=PF_DELETING?'Deleting...':'Delete my data';
   if(m) m.hidden=!PF_DELFAIL;
   var t=document.getElementById('pfdeltxt');   // ROUND 5: no line claims nothing was deleted (the page cannot know)
   if(t) t.textContent=PF_DELETING?'Deleting...':PF_DELTXT[PF_DELFAIL]||PF_DELTXT.some;}   // PAYWALL 2026-09-30: the App Store entitlement, never a local flag
@@ -9453,14 +9453,14 @@ function renderProf(){
       '<div class="setrow"><span class="st">Add every match to Finds</span><button class="sw'+(autoOn()?' on':'')+'" id="pfauto" role="switch" aria-checked="'+autoOn()+'" aria-label="Add every match to Finds"></button></div>'+
       '</div>'+   // APPLYALL 2026-09-29 (build 3): the "Notifications / iOS app" placeholder row is gone
     '<div class="sect">Manage</div><div class="setlist">'+
-      // UI CLEANUP 2026-12-10 (Konnor's visual brief): no leading icons (the X icons are gone), and Delete account is
+      // UI CLEANUP 2026-12-10 (Konnor's visual brief): no leading icons (the X icons are gone), and Delete my data ("Delete account" until 2026-12-28; there are no accounts) is
       // plain muted underlined text under the lists. Same button, same id, same confirm() and erase below, in the app.
       '<button class="setrow" id="pfexp"'+(loadCrate().length?'':' disabled')+'><span class="st">Export finds</span><span class="go2">'+IC.rchev+'</span></button>'+   // 2026-12-28 (Gabe): stays put after Clear finds, dimmed while there is nothing to export
       '<button class="setrow" id="pfclear"><span class="st">Clear finds</span><span class="go2">'+IC.rchev+'</span></button>'+
       (planOn()?'<button class="setrow" id="pfcancel"><span class="st">Manage subscription</span><span class="go2">'+IC.rchev+'</span></button>':'')+
       '<a class="setrow" id="pfpriv" target="_blank" rel="noopener"><span class="st">Privacy policy</span><span class="go2">'+IC.rchev+'</span></a>'+
       '<a class="setrow" id="pfsup" target="_blank" rel="noopener"><span class="st">Support</span><span class="go2">'+IC.rchev+'</span></a></div>'+
-    '<div class="pfdelwrap"><button type="button" class="pfdel" id="pfdel"><span class="st">Delete account</span></button></div>'+
+    '<div class="pfdelwrap"><button type="button" class="pfdel" id="pfdel"><span class="st">Delete my data</span></button></div>'+
     '<div class="pfdelmsg" id="pfdelmsg" role="alert" hidden><span id="pfdeltxt">Couldn’t finish deleting. Try again.</span>'+
       '<button type="button" id="pfdelretry">Try again</button></div>';
   var _upbtn=document.getElementById('upbtn');   // PAYWALL 2026-09-29: absent while PAYWALL_ON is false

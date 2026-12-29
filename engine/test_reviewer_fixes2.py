@@ -281,7 +281,7 @@ async def main(html, only):
                             "slow500": "Couldn\u2019t finish deleting. Try again.", "abort": "Couldn\u2019t finish deleting. Try again."}[mode]
                     check("R2-3b-" + mode, "A failed erase (%s) keeps everything on the phone and says %r" % (mode, said),
                           bool(end) and said in st["msg"] and st["fb"] and "fb-1" in st["fb"] and st["saved"] and st["mark"]
-                          and st["txt"] == "Delete account" and not st["dis"], st)
+                          and st["txt"] == "Delete my data" and not st["dis"], st)
                     await ctx.close()
                 ctx, pg = await page(init=SEED, routes={"/feedback/erase": erase_route("ok")}, dialogs="accept")
                 await pg.evaluate("()=>{window.__mark=1; nav('profile');}"); await pg.wait_for_timeout(500)
