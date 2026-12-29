@@ -2461,6 +2461,19 @@ html[data-theme="dark"] .app[data-state="library"],html[data-theme="dark"] .app[
 #s-home .tap b{display:block;color:var(--text);font-size:26px;line-height:1.2;font-weight:650;letter-spacing:-.01em}
 #s-home .tap span{display:block;margin-top:6px;color:var(--muted);font-size:16px;line-height:1.35;font-weight:400}
 #s-home .orbwrap{margin-top:auto}   /* with the form's auto margin: the scan cluster sits centred, the paste bar at the foot */
+/* PULSE 1229 (Konnor: "pulsing on the lines around the scan on home page but scan doesn't pulse, just the lines"; Roham: yes). Three thin rings leave the
+   button's edge one after the other, 2.7 s a round, and are gone at half a radius past it, before the bar above and the words below on every phone. Drawn
+   at full size and scaled down, so the line stays sharp; only transform and opacity move. The button, the wave and SCAN keep still, and the two still
+   lines give way to the rings. Another screen hides Home and ends it; a sheet, the first run (both leave .app inert, sheetSync), the
+   update sheet, the splash or the app in the background (html.away) holds it where it is. Reduced motion, or a phone without :has: the two still lines */
+#s-home .orbwrap .rg{inset:calc(var(--hs-orb) * -.074);border-color:rgb(143,132,245);pointer-events:none}
+@media (prefers-reduced-motion:no-preference){@supports selector(:has(*)){
+  #s-home .orbwrap::before,#s-home .orbwrap::after{opacity:0}
+  .app[data-state="idle"] #s-home .rg{animation:homepulse 2.7s cubic-bezier(.3,.45,.5,1) infinite}
+  .app[data-state="idle"] #s-home .rg:nth-child(2){animation-delay:-.9s}
+  .app[data-state="idle"] #s-home .rg:nth-child(3){animation-delay:-1.8s}
+  html.away #s-home .rg,.app[inert] #s-home .rg,body:has(> :is(#updsheet,#splash:not([hidden]):not(.bye))) #s-home .rg{animation-play-state:paused!important}}}
+@keyframes homepulse{0%{transform:scale(.65);opacity:0}10%{opacity:.6}55%{opacity:.3}100%{transform:none;opacity:0}}
 #s-home .form{margin-top:auto;background:var(--raise);border:0}
 #s-home .form.focus{box-shadow:inset 0 0 0 1px var(--accent)}
 #s-home .hometry{margin-top:auto;padding-top:18px}   /* ONB SHORT 1223: the two app buttons sit with the paste bar at the foot, the scan cluster stays centred */
@@ -11069,6 +11082,9 @@ function sheetSync(){
   if(sheetStack.length){var dg=sheetDialog(sheetStack[sheetStack.length-1].id); if(dg){try{dg.focus({preventScroll:true});}catch(e){}}}
   else sheetBack(back);}
 try{new MutationObserver(sheetSync).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden']});}catch(e){}
+/* PULSE 1229: Home's rings hold still while the app is in the background (html.away, in the Home styles) */
+function awaySync(){document.documentElement.classList.toggle('away',document.hidden);}
+document.addEventListener('visibilitychange',awaySync); awaySync();
 /* ROUND 5B (FIRST-LAUNCH-R4-04, CHAOS-MONKEY-R4-01): A SHARE NEVER SCANS BEHIND A SHEET. The app hands a share to the
    page that is already up (run(link)) whatever is open on it, so a scan used to run and land under the paywall (still
    saying the old free-scan count), the player or How to add Addify, and the native banner fired over the sheet.
