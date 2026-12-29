@@ -69,10 +69,13 @@ The phone keeps a "year" until an answer comes without it, for the paywall that 
 
 TRIAL FIRST 1229 (Konnor's ask, agreed with Roham, Mon 28 Dec 2026: new people start the 3 day trial to scan). CRATE_TRIAL_FIRST: unset / "off" /
 "0" nobody, "owners" only an owner's phone (`trial_first`: "owner", a preview from Replay onboarding and Show paywall, never counted), "all" / "1"
-everyone (true). Who is new is the phone's call (crate.html, tfJudge); anyone it isn't sure about keeps the free scans. `trial_btn` carries the
-button's words, CRATE_TRIAL_BTN (up to 28 characters, default "Start free trial"; the other one is "Try for $0.00", whose zero the page writes in
-the person's own currency). While it's on for a phone the server also puts ADDIFY_TF in the page itself (server.py _send_page), so a phone can wait
-for this answer before its first scan, and /free says whether its network has a record (`seen`). Off: every one of those is what it was, byte for byte.
+everyone (true) whose app is new enough: CRATE_TRIAL_FIRST_MIN, the lowest version ("1.2" unless it says otherwise), read from the "Addify/1.2" at the
+end of the app's user agent. The 1.1 app's store text promises 3 free scans, so 1.1 keeps them, and the switch can be on while Apple reviews 1.2. An owner's
+phone under it gets the preview. Who is new is the phone's call (crate.html, tfJudge); anyone it isn't sure about keeps the free scans. `trial_btn`
+carries the button's words, CRATE_TRIAL_BTN (up to 28 characters, default "Start free trial"). Words with a number in them are turned down: "Try for
+$0.00" would make the zero the price that stands out, and Apple wants that to be the amount billed. While it's on for a phone the server also puts
+ADDIFY_TF in the page itself (server.py _send_page), so a phone can wait for this answer before its first scan, and /free says whether its network has a
+record (`seen`). Off: every one of those is what it was, byte for byte.
 
 NEW YEAR OFFER 1229 (Konnor, Mon 28 Dec 2026: 70% off pop up). CRATE_NY_OFFER: unset / "off" / "0" nobody, "owners" only an owner's phone, "all" / "1"
 everyone. It needs all of: CRATE_NY_START and CRATE_NY_END (ISO times with their zone, "2026-12-30T12:00-05:00", read against this server's clock at
@@ -105,6 +108,7 @@ PWDM = "0"
 FIRST = "month"
 BANNER = True
 TF = "0"
+TF_MIN = (1, 2)
 TF_WORDS = "Start free trial"
 TF_BTN = TF_WORDS
 NYM = "0"
@@ -116,7 +120,7 @@ _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_BTN, NYM, NY
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -141,17 +145,41 @@ def reload(env=None):
     PWD = pwd_from() if PWDM != "0" else None
     t = (env.get("CRATE_TRIAL_FIRST") or "0").strip().lower()
     TF = t if t in ("owners", "1", "all") else "0"
+    v = (env.get("CRATE_TRIAL_FIRST_MIN") or "").strip()
+    TF_MIN = _ver(v) if re.fullmatch(r"\d{1,4}(\.\d{1,4}){0,3}", v) else (1, 2)
     b = (env.get("CRATE_TRIAL_BTN") or "").strip()
-    TF_BTN = b if 0 < len(b) <= 28 and b.isprintable() else TF_WORDS
+    TF_BTN = b if 0 < len(b) <= 28 and b.isprintable() and not any(c.isdigit() for c in b) else TF_WORDS
     n = (env.get("CRATE_NY_OFFER") or "0").strip().lower()
     NYM = n if n in ("owners", "1", "all") else "0"
     NY = ny_from(env.get("CRATE_NY_START"), env.get("CRATE_NY_END")) if NYM != "0" else None
     return MODE
 
 
-def trial_first(owner):
-    """TRIAL FIRST 1229 for a request from `owner`: "owner", True or False."""
-    return True if TF in ("1", "all") else "owner" if TF == "owners" and owner else False
+def _ver(s):
+    """A version as numbers: 1.2 and 1.2.0 are the same, 1.10 is a later one."""
+    v = [int(x) for x in s.split(".")]
+    while v and not v[-1]:
+        v.pop()
+    return tuple(v)
+
+
+def app_version(ua):
+    """The iPhone app's version from its user agent ("... Mobile/15E148 Addify/1.2"), or None: a browser, the Android app ("Addify-Android/...")."""
+    m = re.search(r"(?:^|\s)Addify(?:-iOS)?/(\d{1,4}(?:\.\d{1,4}){0,3})(?=\s|$)", str(ua or ""))
+    return _ver(m.group(1)) if m else None
+
+
+def trial_first(owner, ua=None):
+    """TRIAL FIRST 1229 for a request from `owner` in the app that sent this user agent: "owner", True or False."""
+    v = app_version(ua)
+    if TF in ("1", "all") and v is not None and v >= TF_MIN:
+        return True
+    return "owner" if TF != "0" and owner else False
+
+
+def free_promise():
+    """May a page outside the app promise free scans? Not while new people start with the trial: a browser can't say which app they'll get."""
+    return TF not in ("1", "all")
 
 
 # how the App Store writes each currency's sign; any other one has to come with its own code in the price ("SAR 99.99")
@@ -271,7 +299,7 @@ def free_scans():
     return FREE
 
 
-def flags(owner, ex=True, have=""):
+def flags(owner, ex=True, have="", ua=None):
     """The /onb/flags answer for a request from `owner` (owners.who: a name or None). `ex`: this phone asked for the examples.
     `have`: the paywall example it already holds (PAYWALL D 1226)."""
     on = MODE in ("1", "all") or (MODE == "owners" and bool(owner))
@@ -307,8 +335,8 @@ def flags(owner, ex=True, have=""):
             out["pwd_ex"]["reels"] = PWD["reels"]
         if "examples" in out:   # each reel's small picture is in there twice (img, res.thumb): once is enough, the page puts it back (exSet)
             out["examples"] = [dict(r, res={k: v for k, v in r["res"].items() if k != "thumb" or v != r["img"]}) for r in EX]
-    if trial_first(owner):
-        out["trial_first"] = trial_first(owner)
+    if trial_first(owner, ua):
+        out["trial_first"] = trial_first(owner, ua)
         out["trial_btn"] = TF_BTN
     if ny_on(owner):
         out["ny_offer"] = ny_on(owner)

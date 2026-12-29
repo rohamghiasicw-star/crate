@@ -2921,11 +2921,13 @@ html.lx-in #s-home .form{animation:lxfade .3s cubic-bezier(.33,0,.2,1) backwards
    own; the two tiles and their price line wait behind "View all plans", which only takes .pwd-one off. The new lines are here and nowhere else. */
 .pwd:not(.pwd-one) :is(.one-ok,.one-pr,.one-all){display:none}
 .pwd.pwd-one :is(.pwplans,.pwd-term){display:none!important}
-.pwd.pwd-one h2{font-size:min(29px,calc((var(--w) - 40px) / 11.4));line-height:1.18}
+/* what's billed is the biggest thing said on it, the free days smaller (Apple's rule, as on the New Year sheet) */
+.pwd.pwd-one h2{font-size:min(25px,calc((var(--w) - 40px) / 12.4));line-height:1.18}
 .pwd .one-ok{display:flex;align-items:center;justify-content:center;gap:7px;margin:0;font-size:16px;line-height:20px;font-weight:600;color:var(--text)}
 .pwd .one-ok svg{width:17px;height:17px;stroke-width:3;color:var(--good)}
 .pwd.pwd-one .obcta{margin-top:10px}
-.pwd .one-pr{margin:12px 0 0;text-align:center;font-size:16px;line-height:21px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.pwd .one-pr{margin:10px 0 0;text-align:center;font-size:15px;line-height:20px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.pwd .one-pr b{display:inline-block;max-width:100%;font-size:min(29px,calc((var(--w) - 40px) / 11.4));line-height:34px;font-weight:700;letter-spacing:-.02em;color:var(--text)}
 .pwd .one-all{display:block;min-height:44px;margin:0 auto;padding:10px 14px;background:none;border:0;font:inherit;font-size:15px;line-height:20px;color:var(--accent2)}
 .pwd.pwd-one .pwelegal{margin:0;min-height:34px;line-height:17px;text-align:center;text-wrap:balance}
 </style>
@@ -7931,7 +7933,7 @@ function pwEls(id){return ['',"ob-"].map(function(p){return document.getElementB
 function pwMsg(t){pwEls('pwm').forEach(function(m){m.textContent=t; m.hidden=!t;});}
 // ROUND 5C (IAP-R5-1): closed before the first entitlement answer came, the stopped clip stays parked: a subscriber's
 // answer still scans it (proOn), and a 'no' drops it (storeRefresh)
-function closePaywall(){var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; pwdStop(); if(STATUS_IN) PW_AFTER=''; onbTrialNext(true); tfAgain();}
+function closePaywall(){var ov=document.getElementById('paywall'); if(ov) ov.hidden=true; nyNo(); pwdStop(); if(STATUS_IN) PW_AFTER=''; onbTrialNext(true); tfAgain();}
 function pwAmount(q){if(q&&typeof q.amount==='number'&&q.amount>0) return q.amount;
   // builds before kfix-9 send only the display string: read it only when it is one plain number
   var m=String((q&&q.price)||'').match(/^[^\d]*(\d+)[.,](\d{2})[^\d]*$/); return m?+(m[1]+'.'+m[2]):0;}
@@ -8022,8 +8024,8 @@ function pwCore(o){
       sel=+r.getAttribute('data-i'); pwMsg(''); paint();};});}
     var q=plans[sel], t=pwTrial(q), lg=g('pwlegal');
     if(o.one&&!t) o.all();                       // TRIAL FIRST 1229: one plan is only ever a plan with its trial; the store took it back: both plans
-    go.disabled=!!PW_BUYING; go.textContent=t?(o.one?tfWords(q):t.btn):'Continue';
-    var op=o.one?g('pwone'):null; if(op) op.textContent=t.words+', then '+q.price+' a '+pwPer(q);
+    go.disabled=!!PW_BUYING; go.textContent=t?(o.one?TF_BTN||'Start free trial':t.btn):'Continue';
+    var op=o.one?g('pwone'):null; if(op) op.innerHTML=esc(t.words)+', then <b>'+esc(q.price+' a '+pwPer(q))+'</b>';   // the amount billed is the biggest price on the screen (Apple's subscriptions page)
     var tm=o.d?g('pwterm'):null, pr=(t?t.words+', then ':'')+q.price+' per '+pwPer(q)+'.';   // PAYWALL D 1226: the price half has its own line, above the button
     if(tm){tm.textContent=pr; tm.hidden=false;}
     lg.textContent=(tm?'':pr+' ')+'Auto-renews until cancelled. '+
@@ -8296,7 +8298,7 @@ function openPaywall(force,ctx){ctx=ctx||{};
     if(!CO.one) return; CO.one=''; S.classList.remove('pwd-one'); S.querySelector('h2').innerHTML=CP[0]; S.querySelector('.pwd-sub').innerHTML=CP[1]; pwdSafe(S,D);}};
   if(one) document.getElementById('pwall').onclick=function(){onbEv('tf_all'); PWD_AT=performance.now(); CO.all(); if(PW_REPAINT) PW_REPAINT();
     var r=S.querySelector('.pwplan[aria-checked="true"]'); if(r&&!r.disabled) try{r.focus({preventScroll:true});}catch(e){}};
-  NY_DONE=true;                                  // NEW YEAR OFFER 1229: never in an opening of the app that has shown a paywall
+  nyNo();                                        // NEW YEAR OFFER 1229: never in an opening of the app that has shown a paywall
   pwCore(CO);}
 /* TRIAL OFFER 1223 (Roham, Wed 23 Dec 2026: "ok implement 1"). ONCE PER PHONE, AFTER ITS FIRST FINISHED ANSWER, the full-screen
    paywall opens with its X, with the words he already approved (PW_COPY.onb) and, when that answer crowned an exact upload,
@@ -8356,12 +8358,13 @@ function trialProof(d,any){var x=d&&d.exact; if(!x||!x.url||crownHead(d)!=='exac
    - It lets go for good (tfOld: the free scans, as today) whenever it can't be sure of the offer: no trial for this Apple ID, no prices TF_CAP ms after a
      scan asked, no answer from us, the switch off again, a free scan counted, free scans promised on a screen, or Plus on once.
    - Nothing here runs without ADDIFY_TF, which the server writes into the page only while the switch is on for this phone; never on Android, in a
-     browser or in the 1.0 app.
+     browser or in the 1.0 app. The server starts it at an app version too (CRATE_TRIAL_FIRST_MIN, 1.2): the 1.1 app's store text promises free scans.
    - Stats: tf_new, tf_open_run / scan / share / mic / tap (the pill, Upgrade), tf_all (View all plans), tf_close, tf_buy, tf_paid, and tf_notrial or
      tf_slow when it let go; the paywall's own pw_* and pwd_open run beside them. */
 var TF_KEY='addify-tf', TF_CAP=6000, TF_CAN=!!window.ADDIFY_TF&&STORE&&!PLAY&&!/\bAddify(-iOS)?\/1\.0\b/.test(navigator.userAgent||''),
     TF_NEW=TF_CAN&&lsRaw(TF_KEY)==='new', TF_FRESH=TF_CAN&&!OWN&&tfBare(), TF_ON=null, TF_BTN='', TF_KC=null, TF_NET=null, TF_ROWS=null, TF_BUSY=false, TF_PRE=0, tfWaiters=[];
 function lsRaw(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+if(STORE&&!window.ADDIFY_TF&&lsRaw(TF_KEY)) onbSet(TF_KEY,null);   // opened with the switch off: Home shows this phone free scans, so they stay theirs when it's on again
 function tfBare(){try{return localStorage.length===0&&!sessionStorage.getItem('addify-tf-was')&&!/[?&]moved=1/.test(location.search);}catch(e){return false;}}
 function tfOwn(){return TF_CAN&&OWN&&!!TF_ON;}
 function tfPre(){return TF_PRE>performance.now()&&tfOwn()&&!!TF_ROWS;}
@@ -8387,13 +8390,13 @@ function tfStore(){if(TF_BUSY) return; TF_BUSY=true; storeCall('products').then(
 function tfWait(){if(!TF_ROWS) tfStore(); return new Promise(function(r){if(tfReady()){r(); return;} tfWaiters.push(r);
   setTimeout(function(){if(!tfReady()){onbEv('tf_slow'); tfOld();}},TF_CAP);});}
 // after the X, and back in the app: the switch may have been turned off, or this Apple ID may have used its trial on another phone
-function tfAgain(){if(!TF_NEW) return; fetch(ENGINE+'/onb/flags'+(PWD&&PWD.v?'?pwd='+encodeURIComponent(PWD.v):''),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
-  .then(function(f){if(f&&TF_NEW) tfSet(f);}).catch(function(){});}
+function tfAgain(){if(TF_NEW) flagsAgain(function(f){if(TF_NEW) tfSet(f);});}
+function flagsAgain(then){fetch(ENGINE+'/onb/flags'+(PWD&&PWD.v?'?pwd='+encodeURIComponent(PWD.v):''),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;})
+  .then(function(f){if(f) then(f);}).catch(function(){});}
 document.addEventListener('visibilitychange',function(){if(!document.hidden) tfAgain();});
 if(TF_NEW) setTimeout(tfStore,0);                  // a share into the closed app: the prices are asked for before our own answer is in
 function tfPlan(){var a=(TF_ROWS||[]).filter(function(q){return !!pwTrial(q);}); return a.filter(function(q){return q.period==='year';})[0]||a[0]||null;}
 function tfCopy(q){var t=pwTrial(q); return ['Try Addify free for '+t.n+' '+t.unit+(t.n===1?'':'s'),'Unlimited scans. It searches SoundCloud and YouTube for the exact edit in your reel.'];}
-function tfWords(q){var w=TF_BTN||'Start free trial', z; if(w.indexOf('$0.00')<0) return w; z=pwLike(q,0); return z?w.replace('$0.00',function(){return z;}):'Start free trial';}
 /* an amount written the way the store writes this plan's price ("24,99 €" at 7.49 -> "7,49 €"), or '' when it can't even write the price itself that way */
 function pwLike(q,v){var s=String((q&&q.price)||''), m=s.match(/\d(?:[\d.,'\u2019\s\u00a0\u202f]*\d)?/); if(!m) return '';
   var t=m[0], c=/[.,]\d\d$/.test(t)?t.charAt(t.length-3):'', g=((c?t.slice(0,-3):t).match(/\D/)||[''])[0],
@@ -8409,20 +8412,23 @@ function pwLike(q,v){var s=String((q&&q.price)||''), m=s.match(/\d(?:[\d.,'\u201
      when a paywall is closed).
    - Back from the App Store it asks the store about Plus at 0, 2, 5, 15 and 30 s; Plus on closes it (proOn).
    - Stats: ny_open, ny_tap, ny_back, ny_paid (Plus on within a day of the tap), ny_close. */
-var NY_ON=false, NY_KEY='addify-ny', NY_TAP='addify-ny-tap', NY_MAX=2, NY_STILL=1500, NY_AWAY=1800000, NY_DONE=false, NY_AT=0, NY_HID=0, NY_T=0, NY_OUT=false;
+var NY_ON=false, NY_KEY='addify-ny', NY_TAP='addify-ny-tap', NY_MAX=2, NY_STILL=1500, NY_AWAY=1800000, NY_DONE=false, NY_PW=0, NY_AT=0, NY_HID=0, NY_T=0, NY_OUT=false;
 function nyEv(e){if(!OWN) onbEv(e);}
+// a paywall came up or went away: no offer in this opening. Both, because coming back after NY_AWAY starts a new opening with the paywall still up; and an
+// offer already asking for its price when a paywall comes and goes is dropped (nyTick)
+function nyNo(){NY_DONE=true; NY_PW++;}
 function nyShown(){return parseInt(lsRaw(NY_KEY),10)||0;}
 function nyWho(){return !!STORE&&!PLAY&&(NY_ON==='owner'?OWN:NY_ON==='all'&&STATUS_IN&&!PRO&&nyShown()<NY_MAX&&(onbFlag('addify-first-scan')||scansUsed()>0));}
 function nySet(f){NY_ON=!STORE||PLAY||!f?false:f.ny_offer===true?'all':f.ny_offer==='owner'?'owner':false; if(NY_ON&&!NY_T) NY_T=setInterval(nyTick,300);}
 function nyClear(){return LX.done&&!!LX.gone&&trialFree()&&waveState==='idle'&&!RUN_GATE&&!LISTEN_GATE&&!urlEl.value&&document.activeElement!==urlEl&&!(PW_DUE&&outOfScans())&&!TRIAL&&!document.getElementById('updsheet');}
 function nyTick(){var n=performance.now(); if(NY_DONE||!nyWho()||!nyClear()){NY_AT=0; return;}
-  if(!NY_AT){NY_AT=n; return;} if(n-NY_AT<NY_STILL) return; NY_DONE=true; nyAsk(function(o){if(!o) return; if(nyWho()&&nyClear()) nyShow(o);});}
+  if(!NY_AT){NY_AT=n; return;} if(n-NY_AT<NY_STILL) return; var k=NY_PW; NY_DONE=true; nyAsk(function(o){if(!o) return; if(k===NY_PW&&nyWho()&&nyClear()) nyShow(o);});}
 function nyAsk(then){var no=function(){then(null);};
   storeCall('products').then(function(ps){var q=(Array.isArray(ps)?ps:[]).filter(function(q){return q&&q.price&&q.amount>0&&q.period==='year';})[0]; if(!q){no(); return;}
     return fetch(ENGINE+'/onb/ny?p='+encodeURIComponent(q.price)+'&a='+encodeURIComponent(q.amount),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
       var pr=j&&j.ok===true&&j.first>0&&/^https:\/\/apps\.apple\.com\/redeem\?/.test(j.link)?pwLike(q,j.first):'', off=pr?Math.floor((1-j.first/q.amount)*100+1e-9):0;
       if(!pr||off<70){no(); return;} then({q:q,first:pr,off:off,link:j.link,trial:j.trial===true?pwTrial(q):null});});}).catch(no);}
-function nyShow(o){var d=document.createElement('div'), q=o.q, ttl=o.off+'% off your first year'; d.id='nyoff'; if(NY_ON!=='owner') onbSet(NY_KEY,nyShown()+1);
+function nyShow(o){NY_DONE=true; var d=document.createElement('div'), q=o.q, ttl=o.off+'% off your first year'; d.id='nyoff'; if(NY_ON!=='owner') onbSet(NY_KEY,nyShown()+1);
   d.innerHTML='<div class="nys" role="dialog" aria-modal="true" aria-label="'+ttl+'" tabindex="-1"><button class="nyx" id="nyx" type="button" aria-label="Close">'+IC.x+'</button>'+
     '<h2>'+ttl+'</h2><p class="nypr"><b>'+esc(o.first)+'</b><s><span class="vh">Was </span>'+esc(q.price)+'</s></p><p class="nywhat">Addify Plus Yearly. Unlimited scans.</p>'+
     '<p class="nyterm">'+esc(o.trial?o.trial.words+', then '+o.first+' for the first year, then '+q.price+' per year.':o.first+' today for the first year, then '+q.price+' per year.')+'</p>'+
@@ -8441,11 +8447,12 @@ function nyShow(o){var d=document.createElement('div'), q=o.q, ttl=o.off+'% off 
 function nyGone(){var d=document.getElementById('nyoff'); if(d) d.remove();}
 function nyPaid(){var t=+lsRaw(NY_TAP)||0; nyGone(); if(!t) return; onbSet(NY_TAP,null); if(Math.abs(Date.now()-t)<864e5) nyEv('ny_paid');}
 document.addEventListener('touchstart',function(){NY_AT=0;},{passive:true,capture:true});
-document.addEventListener('visibilitychange',function(){if(!NY_ON) return;
+document.addEventListener('visibilitychange',function(){if(!STORE||PLAY) return;
   if(document.hidden){NY_HID=Date.now(); return;}
   if(NY_OUT){NY_OUT=false; nyEv('ny_back'); [0,2000,5000,15000,30000].forEach(function(ms){setTimeout(function(){if(!PRO) storeRefresh();},ms);}); return;}
   if(document.getElementById('nyoff')){nyAsk(function(o){if(!o) nyGone();}); return;}   // over since? then it goes
-  if(NY_HID&&Date.now()-NY_HID>NY_AWAY) NY_DONE=false;});
+  if(!NY_HID||Date.now()-NY_HID<=NY_AWAY) return;
+  NY_HID=0; NY_DONE=false; if(!PRO||OWN) flagsAgain(nySet);});   // a new opening: the offer may have started or ended since the launch
 /* EDIT LOCK 1219 (Roham, Sat 19 Dec 2026, "yes" to idea 2; mockups ?pwmock=B3a / ?pwmock=B3b on paywall-mock-1218, 3a8acfb).
    THE SCAN THAT USES THE LAST FREE SCAN shows its card as usual (song, artist, the "Matched, exact version" chip, the
    cover, the Open in tiles) but holds back what Plus is for: the exact upload row (its edit chip, the closest-version

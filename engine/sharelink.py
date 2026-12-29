@@ -186,7 +186,7 @@ def _free_scans():
     TRIAL FIRST 1229: while new people start with the trial, it offers none."""
     try:
         import onbflags
-        return "" if onbflags.trial_first(None) else " &middot; %d free scans" % onbflags.free_scans()
+        return " &middot; %d free scans" % onbflags.free_scans() if onbflags.free_promise() else ""
     except Exception:
         return " &middot; 3 free scans"
 

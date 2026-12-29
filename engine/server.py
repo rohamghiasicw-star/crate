@@ -14590,7 +14590,7 @@ class H(BaseHTTPRequestHandler):
         # TRIAL FIRST 1229: a phone the switch is on for knows it from its first line, so a brand new one can wait for /onb/flags
         # before its first scan. Off: nothing is added.
         b = b.replace(b"<script>", ('<script>window.ADDIFY_BUILD="%s";%s</script><script>'
-                                    % (_page_build(), "window.ADDIFY_TF=1;" if ONBF.trial_first(OWN.who(self)) else "")).encode(), 1)
+                                    % (_page_build(), "window.ADDIFY_TF=1;" if ONBF.trial_first(OWN.who(self), self.headers.get("User-Agent")) else "")).encode(), 1)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -14944,7 +14944,7 @@ class H(BaseHTTPRequestHandler):
             # ONBOARDING 1214: which onboarding this phone gets (onbflags.py). Off by default; CRATE_ONB_TRYIT=owners
             # gives the new flow only to a phone holding an owner cookie. Read-only, nothing kept.
             _oq = parse_qs(u.query)     # PAYWALL D 1226: ?pwd= is the paywall example this phone already holds
-            return self._send(200, ONBF.flags(OWN.who(self), ex="1" in _oq.get("ex", []), have=(_oq.get("pwd") or [""])[0]))
+            return self._send(200, ONBF.flags(OWN.who(self), ex="1" in _oq.get("ex", []), have=(_oq.get("pwd") or [""])[0], ua=self.headers.get("User-Agent")))
         if u.path == "/onb/ny":
             # NEW YEAR OFFER 1229: the page asks right before it shows the offer; this server's clock and price list decide.
             _nq = parse_qs(u.query)

@@ -37,7 +37,7 @@ class Phone(T.Phone):
         class Fl(dict):          # /onb/flags as the server would answer at its own clock
             def __getitem__(s, key):
                 real = time.time; time.time = lambda: me.now
-                try: return F.flags(owner, ex=key == "ex")
+                try: return F.flags(owner, ex=key == "ex", ua=T.UA("1.2"))
                 finally: time.time = real
         k.setdefault("new", False); k["pwm"] = dict({"kc": 1}, **(k.get("pwm") or {}))
         base = P.Phone.open
@@ -56,6 +56,8 @@ class Phone(T.Phone):
     async def look(self, ms=0): await self.pg.wait_for_timeout(ms); return await self.pg.evaluate(NYL)
 
 
+VIS = "(h)=>{Object.defineProperty(document,'hidden',{configurable:true,get:function(){return h;}}); document.dispatchEvent(new Event('visibilitychange'));}"
+async def away_(p, ms=700): await p.js("()=>{NY_AWAY=400;}"); await p.js(VIS, True); await p.pg.wait_for_timeout(ms); await p.js(VIS, False)          # half an hour in the background, sped up
 def ny_evs(p): return [e for e in p.evs if e.startswith("ny_")]
 
 
@@ -118,7 +120,8 @@ async def back(b, o):
         p = await Phone().ny(b, o, ls={"addify-ny-tap": str(int(time.time() * 1000) - 60000), "addify-ny": "1"}, pwm={"pro": True}); s = await p.look(2500); await p.end("the app was closed meanwhile: counted at the next opening, and no offer", not s["up"] and ny_evs(p) == ["ny_paid"], [s, p.evs])
     yield run()
     async def tap():
-        p = await Phone().ny(b, o); await p.pg.wait_for_selector("#nyoff"); await p.js("()=>document.getElementById('nygo').click()"); w = await p.js("()=>window.__open.length"); await p.end("a tap already on its way when it comes up opens nothing", w == 0, w)
+        p = await Phone().ny(b, o, init="window.__taps=0; new MutationObserver(function(){var g=document.getElementById('nygo'); if(g&&!window.__taps){window.__taps=1; g.click();}}).observe(document,{childList:true,subtree:true});")   # from inside the page the moment it's there: a busy Mac is late from out here
+        s = await p.look(2600); w = await p.js("()=>[window.__taps,window.__open.length]"); await p.pg.click("#nygo"); w2 = await p.js("()=>window.__open.length"); await p.end("a tap already on its way when it comes up opens nothing; one on it does", s["up"] and w == [1, 0] and w2 == 1, [s, w, w2])
     yield tap()
     async def restore():
         p = await Phone().ny(b, o); await p.look(2600); await p.pg.click("#nyr"); s = await p.look(200); await p.js("()=>{window.__pwm.restore='failed';}"); await p.pg.click("#nyr"); s1 = await p.look(200); await p.shot("new-year-restore-393x852"); await p.js("()=>{window.__pwm.restore='active';}"); await p.pg.click("#nyr"); s2 = await p.look(300)
@@ -160,9 +163,27 @@ async def odd(b, o):
             await q.end("the phone's clock %+d days: only the server's counts" % d, s["up"] and not s2["up"], [s, s2])
     yield clock()
     async def away():
-        p = await Phone().ny(b, o); await p.look(2600); await p.pg.click("#nyx"); VIS = "(h)=>{Object.defineProperty(document,'hidden',{configurable:true,get:function(){return h;}}); document.dispatchEvent(new Event('visibilitychange'));}"
+        p = await Phone().ny(b, o); await p.look(2600); await p.pg.click("#nyx")
         await p.js(VIS, True); await p.js(VIS, False); s = await p.look(2600); await p.js("()=>{NY_AWAY=400;}"); await p.js(VIS, True); await p.pg.wait_for_timeout(700); await p.js(VIS, False); s1 = await p.look(2800); await p.end("a quick look elsewhere isn't a new opening; half an hour away is", not s["up"] and s1["up"] and s1["n"] == "2", [s, s1])
     yield away()
+    async def paywall():
+        async def run(name, up, shut="()=>document.getElementById('pwx').click()", **k):
+            p = await Phone().ny(b, o, wait=300, **k); await up(p); await p.pg.wait_for_selector("#paywall:not([hidden])"); await away_(p); s0 = await p.look(400); await p.js(shut); s = await p.look(4000); e = [x for x in p.evs if x in ("pw_open", "pw_close") or x.startswith("ny_")]; await away_(p); s1 = await p.look(2800)
+            await p.end("%s, half an hour away with it up, then closed: no cheaper offer behind it; only in the next opening" % name, s0["pw"] and not s["up"] and not s["pw"] and "ny_open" not in e and s1["up"], [s0, s, e, s1])
+        out = {"ls": {"addify-scans-life": "3"}, "pwm": {"kc": 3}}
+        await run("the paywall from the count at the top", lambda p: p.pg.click("#scanpill")); await run("the paywall from a reel shared with none left", lambda p: p.js(T.SHARE, LG.CLIP % 60), shut="()=>{document.getElementById('pwx').click(); document.getElementById('url').value='';}", **out)
+        await run("the paywall, pulled down", lambda p: p.pg.click("#scanpill"), shut="()=>closePaywall()"); await run("the paywall, Escape", lambda p: p.pg.click("#scanpill"), shut="()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+    LAST.append(paywall)
+    async def asking():
+        p = await Phone().ny(b, o, wait=300, pwm={"products": 2500}); await p.pg.wait_for_function("()=>NY_DONE", timeout=9000); await p.js("()=>openPaywall()"); await p.pg.wait_for_timeout(300); await p.js("()=>document.getElementById('pwx').click()"); s = await p.look(4000)
+        await p.end("a paywall opened and closed while the offer is still asking for its price: the offer is dropped", not s["up"] and "pw_close" in p.evs and not ny_evs(p), [s, p.evs])
+    yield asking()
+    async def begins():
+        p = await Phone().ny(b, o, now=NOW - 2 * DAY); s = await p.look(2600); p.now = NOW; await p.js(VIS, True); await p.js(VIS, False); s1 = await p.look(2600); await away_(p); s2 = await p.look(2800)
+        await p.end("it starts while the app sits in the background: a quick look elsewhere changes nothing, half an hour away brings it up", not s["up"] and not s1["up"] and s2["up"] and ny_evs(p) == ["ny_open"], [s, s1, s2])
+        p = await Phone().ny(b, o); await p.look(2600); await p.pg.click("#nyx"); p.now = NOW + 2 * DAY; n = len(p.asked); await away_(p); s = await p.look(2800); await p.end("it ended meanwhile: nothing comes up", not s["up"] and len(p.asked) - n <= 1, [s, p.asked])
+        p = await Phone().ny(b, o, now=NOW - 2 * DAY, pwm={"pro": True}); n = sum("/onb/flags" in u for u in p.reqs); p.now = NOW; await away_(p); s = await p.look(2800); await p.end("somebody with Plus: nothing is asked, nothing comes up", not s["up"] and sum("/onb/flags" in u for u in p.reqs) == n, s)
+    yield begins()
     async def touch():
         p = await Phone().ny(b, o, wait=300)
         for _ in range(8): await p.js("()=>document.body.dispatchEvent(new Event('touchstart',{bubbles:true}))"); s = await p.look(500)

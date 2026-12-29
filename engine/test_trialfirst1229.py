@@ -14,19 +14,22 @@ LIVE = {"CRATE_ONB_TRYIT": "all", "CRATE_ONB_EXAMPLES": "1", "CRATE_ONB_PAYWALL"
         "CRATE_PW_FIRST": "year", "CRATE_FREE_SCANS": "3", "CRATE_ONB_EX_DIR": REELS}
 P.STORE = P.STORE.replace("   return yes({});}}}};", "   if(m.op==='scans'){if(C.kc===undefined) return yes({}); if(C.kc==='bad') return Promise.reject(new Error('bad op')); if(C.kc==='never') return never(); if(m.set!=null) C.kc=m.set; return yes({used:C.kc});}\n   return yes({});}}}};")
 assert "C.kc" in P.STORE
+UA = lambda v: P.UA.replace("Addify-iOS/1.1", "Addify/" + v)          # as the app writes it (EngineWebView.swift); the switch starts at 1.2
 WORDS = ["Try Addify free for 3 days", "Unlimited scans. It searches SoundCloud and YouTube for the exact edit in your reel.", "No payment due now", "Start free trial", "3 days free, then $24.99 a year",
          "View all plans", "Auto-renews until cancelled. Cancel anytime in your Apple ID settings at least 24 hours before renewal.", "Terms of Use", "Privacy Policy", "Restore purchases"]
 TFL = r"""()=>{var S=document.querySelector('#paywall:not([hidden]) .pwes'), t=function(e){return e?(e.textContent||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim():'';}, vis=function(e){if(!e) return false; var r=e.getBoundingClientRect(), c=getComputedStyle(e); return r.width>0&&r.height>0&&c.visibility!=='hidden'&&c.display!=='none';};
  var q=function(s){return S?S.querySelector(s):null;}, words=[]; if(S) [].forEach.call(S.querySelectorAll('h2,.pwd-sub,.one-ok,#pwgo,.one-pr,.one-all,.pwelegal,.pwelinks a,.pwplan,.pwd-term,#pwfree'),function(e){if(vis(e)) words.push(t(e));});
  var small=S?[].filter.call(S.querySelectorAll('button,a'),vis).filter(function(e){var r=e.getBoundingClientRect(); return r.height<44||r.width<44;}).map(t):[], out=S?[].filter.call(S.querySelectorAll('h2,.pwd-sub,button,a,.one-ok,.one-pr,.pwelegal'),vis).filter(function(e){var r=e.getBoundingClientRect(); return r.left<0||r.right>innerWidth+.5||r.bottom>innerHeight+.5||e.scrollWidth>e.clientWidth+1;}).map(t):[];
+ var fs=function(e){return parseFloat(getComputedStyle(e).fontSize);}, b=q('.one-pr b'), rest=S?[].filter.call(S.querySelectorAll('h2,.pwd-sub,.pwd-edit,.one-ok,#pwgo,.one-pr,.one-all,.pwelegal,.pwelinks a'),vis).map(fs):[];
  var pill=document.getElementById('scanpill');
- return {up:!!S, one:!!S&&S.classList.contains('pwd-one'), d:!!S&&S.classList.contains('pwd'), words:words, who:t(q('.pwd-who')), edit:t(q('.pwd-edit')), go:t(q('#pwgo')), off:q('#pwgo')?q('#pwgo').disabled:null, msg:vis(q('#pwm'))?t(q('#pwm')):'', small:small, out:out, scroll:S?S.scrollHeight-S.clientHeight:0,
+ return {price:b&&vis(b)?t(b):'', big:!!b&&fs(b)>=1.8*fs(q('.one-pr'))&&fs(b)>=1.1*Math.max.apply(null,rest),
+  up:!!S, one:!!S&&S.classList.contains('pwd-one'), d:!!S&&S.classList.contains('pwd'), words:words, who:t(q('.pwd-who')), edit:t(q('.pwd-edit')), go:t(q('#pwgo')), off:q('#pwgo')?q('#pwgo').disabled:null, msg:vis(q('#pwm'))?t(q('#pwm')):'', small:small, out:out, scroll:S?S.scrollHeight-S.clientHeight:0,
   state:document.getElementById('app').getAttribute('data-state'), pill:pill&&!pill.hidden&&pill.style.visibility!=='hidden'?t(pill):'', used:+(localStorage.getItem('addify-scans-life')||0), mark:localStorage.getItem('addify-tf'), box:document.getElementById('url').value, onb:!document.getElementById('onb').hidden,
   note:vis(document.getElementById('plannote'))?t(document.getElementById('plannote')):'', plan:t(document.querySelector('.pfplan')), pro:PRO}}"""
 SHARE = "(u)=>{var f=function(){run(u);}; setTimeout(f,0);}"          # EngineBridge: the app calls run(link) with no tap on the page
 
 
-def flags(**env): F.reload(dict(LIVE, CRATE_TRIAL_FIRST="all", **env)); return {k: F.flags(w, ex=e) for k, w, e in (("ex", None, True), ("seen", None, False), ("own", "roham", True))}
+def flags(**env): F.reload(dict(LIVE, CRATE_TRIAL_FIRST="all", **env)); return {k: F.flags(w, ex=e, ua=UA("1.2")) for k, w, e in (("ex", None, True), ("seen", None, False), ("own", "roham", True))}
 
 
 class Phone(P.Phone):
@@ -45,7 +48,7 @@ class Phone(P.Phone):
             if p.startswith(("/base", "/listen")): self.based.append(p)
             return False
         pics = {"cdninstagram.com": P.PICS["cdninstagram.com"], "sndcdn.com": P.PICS["i1.sndcdn.com"]}
-        k["pwm"] = dict({"kc": 0}, **(k.get("pwm") or {}))
+        k["pwm"] = dict({"kc": 0}, **(k.get("pwm") or {})); k.setdefault("ua", UA("1.2"))
         await self.open(b, o, size, new=new, hook=hook, init=("window.ADDIFY_TF=1;" if tf else "") + init + "window.__mic=0; try{navigator.mediaDevices.getUserMedia=function(){window.__mic++; return new Promise(function(){});};}catch(e){}", pics=pics, **k); return self
     async def tf(self, ms=0): await self.pg.wait_for_timeout(ms); return await self.pg.evaluate(TFL)
     async def skip(self): await self.pg.wait_for_selector("#ob-skip"); await self.pg.wait_for_timeout(300); await self.pg.click("#ob-skip"); await self.pg.wait_for_timeout(500)
@@ -63,7 +66,7 @@ class Phone(P.Phone):
 
 
 def tf_evs(p): return [e for e in p.evs if e.startswith("tf_")]
-def is_one(s, words=None): return s["up"] and s["one"] and s["words"] == (words or WORDS) and not s["small"] and not s["out"] and s["scroll"] <= 0
+def is_one(s, words=None): return s["big"] and s["price"] == (words or WORDS)[4].split("then ")[1] and s["up"] and s["one"] and s["words"] == (words or WORDS) and not s["small"] and not s["out"] and s["scroll"] <= 0
 def free(s, left="3 left"): return not s["up"] and s["mark"] is None and s["pill"] == left
 
 
@@ -76,9 +79,16 @@ async def switch(b, o):
     F.reload(dict(LIVE, CRATE_TRIAL_FIRST="owners")); a, c = F.flags(None), F.flags("roham")
     check("owners: an owner's phone only", json.dumps(a) == base[0] and c["trial_first"] == "owner" and c["trial_btn"] == "Start free trial")
     for v in ("1", "all", " ALL "):
-        F.reload(dict(LIVE, CRATE_TRIAL_FIRST=v)); a = F.flags(None); check("%r: everyone" % v, a["trial_first"] is True and a["trial_btn"] == "Start free trial")
-    for w, want in (("Try for $0.00", "Try for $0.00"), ("  Start free trial ", "Start free trial"), ("", "Start free trial"), ("x" * 29, "Start free trial"), ("a\nb", "Start free trial")):
-        F.reload(dict(LIVE, CRATE_TRIAL_FIRST="all", CRATE_TRIAL_BTN=w)); check("the button's words %r -> %r" % (w[:20], want), F.flags(None)["trial_btn"] == want)
+        F.reload(dict(LIVE, CRATE_TRIAL_FIRST=v)); a = F.flags(None, ua=UA("1.2")); check("%r: everyone on 1.2" % v, a["trial_first"] is True and a["trial_btn"] == "Start free trial")
+    F.reload(dict(LIVE, CRATE_TRIAL_FIRST="all")); on = lambda ua, who=None: F.trial_first(who, ua)
+    check("from 1.2 up", all(on(UA(v)) is True for v in ("1.2", "1.2.0", "1.2.1", "1.3", "1.10", "2.0")), [on(UA(v)) for v in ("1.2", "1.2.0", "1.2.1", "1.3", "1.10", "2.0")])
+    for name, ua in (("1.0", UA("1.0")), ("1.1", UA("1.1")), ("1.1.9", UA("1.1.9")), ("a browser", P.UA.split(" Addify")[0]), ("Android", "Mozilla/5.0 (Linux; Android 16) Chrome/140 Mobile Safari/537.36 Addify-Android/1.2"), ("no version", UA("")), ("an odd one", UA("1.2x")), ("nothing", None)):
+        check("%s: the answer is the same byte for byte" % name, on(ua) is False and json.dumps(F.flags(None, ua=ua)) == base[0], on(ua))
+    check("an owner's phone on 1.1 can still look at it", on(UA("1.1"), "roham") == "owner" and on(UA("1.2"), "roham") is True)
+    for m, yes, no in (("1.1", "1.1", "1.0"), ("1.3", "1.3", "1.2"), ("0", "1.0", ""), ("", "1.2", "1.1"), ("soon", "1.2", "1.1"), ("1.2.0", "1.2", "1.1")):
+        F.reload(dict(LIVE, CRATE_TRIAL_FIRST="all", CRATE_TRIAL_FIRST_MIN=m)); check("lowest version %r: %s yes, %s no" % (m, yes, no or "a browser"), on(UA(yes)) is True and on(UA(no)) is False)
+    for w, want in (("Try it free", "Try it free"), ("Try for $0.00", "Start free trial"), ("Try for 0 \u20ac", "Start free trial"), ("  Start free trial ", "Start free trial"), ("", "Start free trial"), ("x" * 29, "Start free trial"), ("a\nb", "Start free trial")):
+        F.reload(dict(LIVE, CRATE_TRIAL_FIRST="all", CRATE_TRIAL_BTN=w)); check("the button's words %r -> %r" % (w[:20], want), F.flags(None, ua=UA("1.2"))["trial_btn"] == want)
 
 
 async def server(b, o):
@@ -87,19 +97,21 @@ async def server(b, o):
     import hashlib, owners, server as S, sharelink as SL
     CODE = "addify-owner-" + "T" * 43; owners.reload({"ADDIFY_OWNER_KEYS": "tester:" + hashlib.sha256(CODE.encode()).hexdigest()})
 
-    def page(cookie=""):
+    def page(cookie="", v="1.2"):
         class H: pass
-        h = H(); h.wfile = io.BytesIO(); h.headers = {"Cookie": cookie} if cookie else {}; h.send_response = h.send_header = lambda *a: None; h.end_headers = lambda: None
+        h = H(); h.wfile = io.BytesIO(); h.headers = dict({"Cookie": cookie} if cookie else {}, **({"User-Agent": UA(v)} if v else {})); h.send_response = h.send_header = lambda *a: None; h.end_headers = lambda: None
         S.H._send_page(h) if hasattr(S, "H") else next(v for v in vars(S).values() if isinstance(v, type) and "_send_page" in vars(v))._send_page(h); return h.wfile.getvalue()
     raw = open(S.PAGE, "rb").read(); stamp = lambda x: raw.replace(b"<script>", ('<script>window.ADDIFY_BUILD="%s";%s</script><script>' % (S._page_build(), x)).encode(), 1)
     S.ONBF.reload({}); check("off: the page goes out byte for byte as before", page() == stamp("") and page("addify_o=" + CODE) == stamp("") and b"ADDIFY_TF=1" not in page())
     S.ONBF.reload({"CRATE_TRIAL_FIRST": "owners"}); check("owners: only an owner's page says so", page() == stamp("") and page("addify_o=" + CODE) == stamp("window.ADDIFY_TF=1;"))
-    S.ONBF.reload({"CRATE_TRIAL_FIRST": "all"}); check("all: every page says so, in its first line", page() == stamp("window.ADDIFY_TF=1;") and page().index(b"ADDIFY_TF=1") < page().index(b"</script>"))
+    S.ONBF.reload({"CRATE_TRIAL_FIRST": "all"}); check("all: every page for 1.2 says so, in its first line; 1.1, 1.0 and a browser get today's page", page() == stamp("window.ADDIFY_TF=1;") and page().index(b"ADDIFY_TF=1") < page().index(b"</script>") and page(v="1.1") == page(v="1.0") == page(v=None) == stamp(""))
     now = 1.8e9; S._FREE_SPENT.clear(); S.ONBF.reload({}); a = S._free_guard("/free", "203.0.113.9", now)
     S.ONBF.reload({"CRATE_TRIAL_FIRST": "all"}); c = S._free_guard("/free", "203.0.113.9", now); S._free_guard("/free/spent", "203.0.113.9", now); d = S._free_guard("/free", "203.0.113.9", now + 60); e = S._free_guard("/free", "203.0.113.9", now + 8 * 86400)
     u = S._free_guard("/free", "unknown", now); S.ONBF.reload({}); z = S._free_guard("/free", "203.0.113.9", now + 60)
     check("/free: off, today's answer; on, it also says whether this network used free scans up this week, and an unknown network counts as yes", a == {"block": False} and z == {"block": False} and c == {"block": False, "seen": False} and d == {"block": False, "seen": True} and e["seen"] is False and u["seen"] is True, [a, c, d, e, u, z])
     F.reload({"CRATE_FREE_SCANS": "4"}); x = SL._free_scans(); F.reload({"CRATE_TRIAL_FIRST": "all"}); y = SL._free_scans(); F.reload({"CRATE_TRIAL_FIRST": "owners"}); w = SL._free_scans()
+    read = lambda n: re.sub(r"<[^>]+>", " ", open(os.path.join(HERE, "pages", n), encoding="utf-8").read()); t, m = read("terms.html"), read("home.html")
+    check("the Terms and the website promise nobody 3 free scans without the trial beside it", "Every new user gets" not in t and "either 3 free scans or a free trial" in t and all("free trial" in m[i.start():i.start() + 60] for i in re.finditer(r"\b\d+ (free )?scans", m)) and "3 scans" not in m, [m[i.start() - 40:i.start() + 60] for i in re.finditer(r"\b\d+ (free )?scans", m)])
     check("the friend's page stops offering free scans while new people get none", x == " &middot; 4 free scans" and y == "" and w == " &middot; 3 free scans", [x, y, w]); owners.reload({}); F.reload(LIVE)
 
 
@@ -286,6 +298,8 @@ async def flip(b, o):
         await p.end("turned off while the paywall is up: after the X the pill says 3 left and the next scan goes", is_one(s) and free(s1) and s2["used"] == 1 and not s2["up"], [s1, s2])
         p = await Phone().go(b, o); await p.skip(); p.fl = OFF; await p.js("()=>document.dispatchEvent(new Event('visibilitychange'))"); s = await p.tf(500); ls = await p.keep(); await p.end("turned off while the app was in the background: seen on return", free(s), s)
         q = await Phone().go(b, o, ls=ls); s = await q.tf(); await q.end("and on again later: they were given free scans, so they keep them", free(s), s)
+        p = await Phone().go(b, o); await p.skip(); s = await p.tf(); ls = await p.keep(); await p.done(); q = await Phone().go(b, o, ls=ls, tf=False); s1 = await q.tf(); ls1 = await q.keep(); await q.done(); r = await Phone().go(b, o, ls=ls1); s2 = await r.tf(); await r.find(60, 200); await r.landed(); s3 = await r.tf()
+        await r.end("on, then off across a fresh launch, then on: Home showed them 3 left, so the 3 scans stay theirs", s["mark"] == "new" and s["pill"] == "3 days free" and free(s1) and free(s2) and s3["used"] == 1 and not s3["up"] and "pw_open" not in r.evs, [s, s1, s2, s3])
     yield off()
     async def on():
         p = await Phone().go(b, o, tf=False); await p.skip(); p.fl = ON; await p.js("()=>document.dispatchEvent(new Event('visibilitychange'))"); s = await p.tf(500); ls = await p.keep(); await p.find(60, 200); await p.landed(); s2 = await p.tf(); await p.end("turned on while a new person has the app open: nothing changes for them", free(s) and s2["used"] == 1 and not s2["up"] and not tf_evs(p), [s, s2])
@@ -297,13 +311,20 @@ async def flip(b, o):
 
 
 async def words(b, o):
-    zero = flags(CRATE_TRIAL_BTN="Try for $0.00"); F.reload(LIVE)
-    async def run(price, amount, want, line, unit=None):
-        p = await Phone().go(b, o, fl=zero, pwm={"price": ["$4.99", 4.99, price, amount]}); await p.skip(); s = await p.find(60); ok = s["one"] and s["words"][3] == want and s["words"][4] == line and not s["out"]
-        if price == "$24.99": await p.shot("trial-paywall-zero-393x852")
-        await p.end("the zero in the store's own currency: %s -> %s" % (price, want), ok, s["words"])
-    for r in (("$24.99", 24.99, "Try for $0.00"), ("\u00a323.99", 23.99, "Try for \u00a30.00"), ("24,99\u00a0\u20ac", 24.99, "Try for 0,00 \u20ac"), ("\u00a54,000", 4000, "Try for \u00a50"), ("\u20b92,499.00", 2499, "Try for \u20b90.00"), ("KWD\u00a07.990", 7.99, "Start free trial"), ("\u0662\u0664\u066b\u0669\u0669 US$", 24.99, "Start free trial")):
-        yield run(*r, "3 days free, then %s a year" % r[0].replace("\u00a0", " "))
+    async def run(price, amount):
+        p = await Phone().go(b, o, pwm={"price": ["$4.99", 4.99, price, amount]}); await p.skip(); s = await p.find(60); w = price.replace("\u00a0", " ") + " a year"
+        await p.end("%s: what's billed is the biggest thing said on it, whole, and nothing on it is a zero" % price, s["one"] and s["big"] and s["price"] == w and s["words"][3:5] == ["Start free trial", "3 days free, then " + w] and not s["out"] and s["scroll"] <= 0 and not re.search(r"\b0[.,]00", " ".join(s["words"])), s)
+    for r in (("$24.99", 24.99), ("\u00a323.99", 23.99), ("24,99\u00a0\u20ac", 24.99), ("\u00a54,000", 4000), ("\u20b92,499.00", 2499), ("KWD\u00a07.990", 7.99), ("TSh\u00a064,900.00", 64900), ("\u0662\u0664\u066b\u0669\u0669 US$", 24.99)): yield run(*r)
+    async def zero():
+        fl = flags(CRATE_TRIAL_BTN="Try for $0.00"); F.reload(LIVE); p = await Phone().go(b, o, fl=fl); await p.skip(); s = await p.find(60); await p.end("the old Try for $0.00 setting changes nothing", is_one(s), s)
+    yield zero()
+    async def versions():
+        for v, tf in (("1.0", False), ("1.1", False), ("1.2", True)):
+            F.reload(dict(LIVE, CRATE_TRIAL_FIRST="all")); on = F.trial_first(None, UA(v)); fl = {"ex": F.flags(None, ua=UA(v)), "seen": F.flags(None, ex=False, ua=UA(v))}; F.reload(LIVE)
+            p = await Phone().go(b, o, fl=fl, tf=on, ua=UA(v)); await p.js("()=>{if(onbOpen()) onbDone(); var u=document.getElementById('updsheet'); if(u) u.remove();}"); s0 = await p.tf(300); s = await p.find(60, 700)
+            if not tf: await p.landed(); s = await p.tf()
+            await p.end("switch on for all, app %s: %s" % (v, "the trial" if tf else "3 free scans, as today"), on is tf and (s0["pill"] == "3 days free" and is_one(s) if tf else free(s0) and s["used"] == 1 and not s["up"] and not tf_evs(p)), [on, s0, s])
+    yield versions()
     async def other():
         p = await Phone().go(b, o, pwm={"one": "month"}); await p.skip(); s = await p.find(60); await p.end("only the monthly plan has a trial: that one, in its own words", s["one"] and s["words"][4] == "3 days free, then $4.99 a month", s["words"])
         p = await Phone().go(b, o, init="window.__wk=1;"); await p.js("()=>{var h=window.webkit.messageHandlers.addifyStore,f=h.postMessage;h.postMessage=function(m){return f(m).then(function(r){return m.op==='products'?r.map(function(q){return Object.assign({},q,{trial:'1 week free',trialValue:1,trialUnit:'week'});}):r;});}; tfStore();}"); await p.skip(); s = await p.find(60)
