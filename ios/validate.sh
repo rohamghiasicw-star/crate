@@ -3,7 +3,8 @@
 # about the iOS project: every Swift file parses, every plist-family file (Info.plist,
 # entitlements, the pbxproj which is an OpenStep plist) lints, every asset-catalog JSON parses,
 # the host tests run, and (when an iOS SDK is installed) every target type-checks in Release
-# and DEBUG. It does NOT build or link. Real proof is the iOS build workflow; see README.md.
+# and DEBUG. With Xcode it also builds the app once for the simulator, in a folder of its own that is deleted
+# afterwards (ADDIFY_DERIVED=<folder> keeps it). Running the app is the iOS build workflow's job; see README.md.
 set -u
 cd "$(dirname "$0")"
 fail=0
@@ -49,19 +50,32 @@ tmpdir=$(mktemp -d)
 for variant in release debug; do
   flags=""; [ "$variant" = debug ] && flags="-D DEBUG"
   # shellcheck disable=SC2086
-  if swiftc -swift-version 5 $flags -o "$tmpdir/hosttests-$variant" Addify/SharedInbox.swift Addify/EngineConfig.swift Addify/ResultLabel.swift Addify/PendingShare.swift tools/hosttests.swift 2>&1; then
+  if swiftc -swift-version 5 $flags -o "$tmpdir/hosttests-$variant" Addify/SharedInbox.swift Addify/EngineConfig.swift Addify/ResultLabel.swift Addify/PendingShare.swift Addify/StoreFailure.swift tools/hosttests.swift 2>&1; then
     "$tmpdir/hosttests-$variant" | tee "$tmpdir/hosttests-$variant.out"
     grep -q '^FAIL' "$tmpdir/hosttests-$variant.out" && fail=1
     grep -q '^ALL PASS' "$tmpdir/hosttests-$variant.out" || fail=1
   else echo "HOST TEST COMPILE FAIL ($variant)"; fail=1; fi
 done
 
+echo "== xcodebuild (proof of compile; only meaningful with Xcode installed)"
+derived="${ADDIFY_DERIVED:-$tmpdir/derived}"
+sdkflags=""
+if xcodebuild -version >/dev/null 2>&1; then
+  if xcodebuild -project Addify.xcodeproj -scheme Addify -sdk iphonesimulator -derivedDataPath "$derived" -disablePackageRepositoryCache \
+      -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build > "$tmpdir/build.log" 2>&1; then
+    echo "BUILD OK"; grep -E "warning: " "$tmpdir/build.log" | grep "/ios/" | sort -u | head -20
+    sdkflags="-F $derived/Build/Products/Debug-iphonesimulator"
+  else echo "BUILD FAIL"; grep -E "error:|BUILD FAILED" "$tmpdir/build.log" | sort -u | head -30; tail -5 "$tmpdir/build.log"; fail=1; fi
+else
+  echo "SKIPPED: xcodebuild needs Xcode.app; only Command Line Tools are installed on this Mac."
+fi
+
 echo "== type check against the iOS SDK (app and extension, Release and DEBUG), when the SDK is installed"
 if sdk=$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null) && [ -d "$sdk" ]; then
   for variant in release debug; do
     flags=""; [ "$variant" = debug ] && flags="-D DEBUG"
     # shellcheck disable=SC2086
-    if xcrun --sdk iphonesimulator swiftc -typecheck -sdk "$sdk" -target arm64-apple-ios16.0-simulator -swift-version 5 $flags Addify/*.swift 2>&1; then
+    if xcrun --sdk iphonesimulator swiftc -typecheck -sdk "$sdk" -target arm64-apple-ios16.0-simulator -swift-version 5 $flags $sdkflags Addify/*.swift 2>&1; then
       echo "TYPECHECK OK   app ($variant)"
     else echo "TYPECHECK FAIL app ($variant)"; fail=1; fi
     # shellcheck disable=SC2086
@@ -74,14 +88,12 @@ else
 fi
 
 echo "== app icon"
-file Addify/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
+for f in Addify/Assets.xcassets/AppIcon.appiconset/*.png; do
+  got=$(file "$f"); echo "$got"
+  case "$got" in *"1024 x 1024, 8-bit/color RGB,"*) ;; *) echo "ICON FAIL  $f must be 1024 x 1024 RGB with no transparency"; fail=1 ;; esac
+done
+if python3 -c 'import json,os,sys; d=json.load(open("Addify/AppIcon.icon/icon.json")); sys.exit(not all(os.path.isfile("Addify/AppIcon.icon/Assets/"+l["image-name"]) for g in d["groups"] for l in g["layers"]))'; then
+  echo "ICON OK    Addify/AppIcon.icon"; else echo "ICON FAIL  Addify/AppIcon.icon"; fail=1; fi
+[ -n "${ADDIFY_DERIVED:-}" ] || rm -rf "$tmpdir"
 
-echo "== xcodebuild (proof of compile; only meaningful with Xcode installed)"
-if xcodebuild -version >/dev/null 2>&1; then
-  xcodebuild -project Addify.xcodeproj -scheme Addify -sdk iphonesimulator \
-    -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build | tail -5
-else
-  echo "SKIPPED: xcodebuild needs Xcode.app; only Command Line Tools are installed on this Mac."
-fi
-
-[ $fail -eq 0 ] && echo "STRUCTURE OK (not a build)" || { echo "STRUCTURE FAIL"; exit 1; }
+[ $fail -eq 0 ] && echo "STRUCTURE OK" || { echo "STRUCTURE FAIL"; exit 1; }

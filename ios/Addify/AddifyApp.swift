@@ -41,7 +41,7 @@ struct AddifyApp: App {
                        foreground, not just cold launch. */
                     if phase == .active {
                         bridge.drainInbox()
-                        MetaEvents.askTrackingIfNeeded()
+                        MetaEvents.askTrackingIfNeeded()     // only once the page said the first run is over
                         /* Same reason as launch: a phone that sat in a pocket for an hour
                            comes back to a hostname that no longer resolves.
                            CALL-RETRY: coming back to "Can't reach Addify" is the moment to try

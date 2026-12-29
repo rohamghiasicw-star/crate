@@ -3,5 +3,5 @@
     <color name="ground_dark">#FF17141F</color>
     <color name="ground_light">#FFFAF9FC</color>
     <!-- The icon's purple, behind the wave on the Android 12+ launch screen. -->
-    <color name="icon_purple">#FF7368DD</color>
+    <color name="icon_purple">#FF673BE6</color>
 </resources>

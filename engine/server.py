@@ -14699,7 +14699,8 @@ class H(BaseHTTPRequestHandler):
                 "start_url": "/", "scope": "/", "display": "standalone",
                 "background_color": "#1B1140", "theme_color": "#150E33",
                 "icons": [{"src": "/icon.svg", "sizes": "any",
-                           "type": "image/svg+xml", "purpose": "any maskable"}],
+                           "type": "image/svg+xml", "purpose": "any maskable"},
+                          {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}],
                 # Android/Chrome: puts Addify IN the system share sheet. iOS Safari does
                 # not implement this yet, which is why the Shortcut and the native Share
                 # Extension exist - see SHARE-SHEET.md.
@@ -14723,14 +14724,9 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(404); self.end_headers()
             return
         if u.path == "/icon.svg":
-            return self._send_raw(
-                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
-                '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
-                '<stop offset="0" stop-color="#8C82F0"/><stop offset="1" stop-color="#6B5FE0"/>'
-                '</linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/>'
-                '<path d="M96 256c34-96 62-96 96 0s62 96 96 0 62-96 96 0" fill="none" '
-                'stroke="#fff" stroke-width="46" stroke-linecap="round"/></svg>',
-                "image/svg+xml")
+            # the app icon's own drawing, written by ios/tools/make_icon.py ("1 Electric", 2026-12-28)
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "icon.svg"), encoding="utf-8") as fh:
+                return self._send_raw(fh.read(), "image/svg+xml")
         if u.path == "/review":
             if not RL.internal_ok(self):      # APPLYALL 2026-09-29: ADDIFY_CLOSE_INTERNAL
                 return self._send(404, {"error": "not found"})

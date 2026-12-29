@@ -7,6 +7,7 @@
 // wait for before their page load, the toast label's fallback, the share page address, how long a
 // share is held (PendingShare) and which pages open in a Safari view.
 import Foundation
+import StoreKit
 
 var failures = 0
 func eq<T: Equatable>(_ a: T, _ b: T, _ name: String) {
@@ -895,6 +896,38 @@ let S = URL(string: "https://203-0-113-7.sslip.io")!
         eq(HeldShare.restore(in: staleSuite) == nil, true, "stale: the held copy is gone once it is asked about")
         eq(StaleShare.restore(in: staleSuite), "https://vt.tiktok.com/ZSabc1234/", "stale: the link it was is kept until answered")
         StaleShare.save(nil, in: staleSuite)
+
+        // 1.2: why a purchase failed (StoreFailure). The code is all that is counted, so it must fit the engine's
+        // event rule with "pw_why_" in front, and nothing personal may be left in the words.
+        func ns(_ d: String, _ c: Int, _ text: String = "Something went wrong", _ under: NSError? = nil) -> NSError {
+            var u: [String: Any] = [NSLocalizedDescriptionKey: text]
+            if let under = under { u[NSUnderlyingErrorKey] = under }
+            return NSError(domain: d, code: c, userInfo: u)
+        }
+        let why: [(Error, String)] = [
+            (StoreKitError.unknown, "unknown"), (StoreKitError.userCancelled, "cancelled"),
+            (StoreKitError.networkError(URLError(.notConnectedToInternet)), "net1009"),
+            (StoreKitError.notAvailableInStorefront, "not_in_country"), (StoreKitError.notEntitled, "not_entitled"),
+            (StoreKitError.systemError(ns("ASDErrorDomain", 500, "x", ns("ASDServerErrorDomain", 3532))), "asd500_srv3532"),
+            (StoreKitError.systemError(ns("ASDErrorDomain", 500, "x", ns("AMSErrorDomain", 305, "y", ns("ASDServerErrorDomain", 3504)))), "asd500_srv3504"),
+            (StoreKitError.systemError(ns("ASDErrorDomain", 500)), "asd500"),
+            (Product.PurchaseError.purchaseNotAllowed, "not_allowed"), (Product.PurchaseError.productUnavailable, "unavailable"),
+            (Product.PurchaseError.ineligibleForOffer, "offer_not_for_you"), (Product.PurchaseError.invalidOfferSignature, "offer_signature"),
+            (ns("SKErrorDomain", 2), "sk2"), (ns("AKAuthenticationError", -7003), "akauthe7003"),
+            (ns("ASDErrorDomain", 100000, "x", ns("AKAuthenticationError", -7003)), "akauthe7003"),
+            (ns("\u{65E5}\u{672C}", Int.min), "other922337203685")]
+        for (e, want) in why {
+            let got = StoreFailure.describe(e).code
+            eq(got, want, "why: \(want)")
+            eq(("pw_why_" + got).range(of: "^[a-z0-9_]{1,24}$", options: .regularExpression) != nil, true, "why: \(want) fits the event rule")
+        }
+        eq(StoreFailure.scrub("The Apple ID jo.smith+x@icloud.com can\u{2019}t buy this."), "The Apple ID [...] can\u{2019}t buy this.", "why: an email address is cut out")
+        eq(StoreFailure.scrub("Sign in as \u{201C}+1 (902) 555-0142\u{201D} first"), "Sign in as \u{201C}[...]\u{201D} first", "why: a phone number is cut out")
+        eq(StoreFailure.scrub("See https://buy.itunes.apple.com/x?dsid=1234567890 now"), "See [...] now", "why: a link is cut out")
+        eq(StoreFailure.scrub("open /var/mobile/Containers/a.db failed"), "open [...] failed", "why: a file path is cut out")
+        eq(StoreFailure.scrub("Account 12345678901 is on hold"), "Account [...] is on hold", "why: a long number is cut out")
+        eq(StoreFailure.scrub("Unable to Complete Request"), "Unable to Complete Request", "why: Apple's plain sentence stays")
+        eq(StoreFailure.scrub(String(repeating: "a", count: 500)).count, 140, "why: words are cut at 140")
 
         print(failures == 0 ? "ALL PASS" : "FAILURES: \(failures)")
     }

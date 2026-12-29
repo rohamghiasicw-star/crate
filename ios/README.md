@@ -22,10 +22,12 @@ Read `engine/SHARE-SHEET.md` first for the share flow this implements.
 | `Addify/SettingsView.swift` | Engine URL field, Test, Reset. Debug builds only. |
 | `Addify/ShazamProbe.swift` | On-device ShazamKit: answers the engine's Shazam probes (`addifyKit` handler, `SHSignatureGenerator` + `SHSession`). See `docs/SHAZAMKIT-ON-DEVICE.md`. |
 | `Addify/Info.plist`, `Addify.entitlements` | URL scheme `addify`, mic usage string, ATS, app group, `com.apple.developer.shazamkit` (needs the ShazamKit App Service on App ID `com.addify.app`). |
-| `Addify/Assets.xcassets` | App icon (white waveGlyph wave on brand purple `#6B5FE0`, 1024 RGB, no alpha) + launch colour. |
+| `Addify/AppIcon.icon` | The app icon as vector layers (Icon Composer format, needs Xcode 26 or newer). iOS 26 and later draw it themselves. `glass` is false, so the wave stays solid white. |
+| `Addify/Assets.xcassets` | The same icon as 1024 px PNGs (default, dark, tinted; RGB, no alpha) for an older Xcode, + launch colour. |
+| `Addify/StoreFailure.swift` | Why a purchase failed: the App Store's error as a short code (counted) and Apple's words with anything personal cut out (page only). |
 | `AddifyShare/ShareViewController.swift` | The share sheet icon. Plain `UIViewController`, no compose sheet. |
 | `AddifyShare/Info.plist`, `AddifyShare.entitlements` | Activation rule (web URL or text), app group. |
-| `tools/make_icon.py` | Renders the app icon from the exact `waveGlyph` path (numpy + Pillow). `tools/icon_preview.py` draws `icon-preview.png`. |
+| `tools/make_icon.py` | Draws every icon file in the repo (iOS, Android, web) from one wave: `make_icon.py all`. `make_icon.py glass` swaps the iOS 26 icon to the subtle glass option. |
 | `tools/hosttests.swift` | Host-side checks for the app-group contract; run by `validate.sh`. |
 | `validate.sh` | Everything a Mac without Xcode can prove. Not a build. |
 
@@ -92,7 +94,18 @@ the app group, so opening Addify by hand starts the scan. A share older than ten
 A shared link whose scan was cut off because iOS ended the app is picked up by the next launch
 within the same ten minutes (`HeldShare`, build 31).
 
-## What was validated on the build Mac, honestly
+## 1.2 (build 38)
+
+New icon ("1 Electric"), the App Store's real error on a failed purchase, "Redeem a code" (Apple's own sheet), the
+first-period price and the store's country in the `products` answer, and the tracking question after the first run.
+
+- **Page first, app second.** The tracking question comes only when the page posts `{type:'onb_done'}` (crate.html, above
+  `pinHomeFree`). A 1.2 app on an older page never asks it. So the page goes live before 1.2 is submitted.
+- With both icons in the project Xcode 27 uses `AppIcon.icon` for every iOS version. iOS 16 to 18 get Apple's own
+  flattened copy of it, with its thin light edge. `--enable-icon-stack-fallback-generation=disabled` changed nothing there.
+- The redeem sheet has no way to fill in a code. For a one tap offer use the App Store link, which carries the code.
+
+## What was validated on the build Mac, honestly (1.0, before Xcode was installed)
 
 This Mac has Command Line Tools only. `xcodebuild` says "requires Xcode", there is no iOS
 SDK, no `simctl`, no `actool`, no `xcodegen`, zero code-signing identities. So:

@@ -39,8 +39,10 @@ struct EngineWebView: UIViewRepresentable {
            shazamkit: this build can answer the engine's Shazam probes on the phone
            (ShazamProbe.swift). igfetch: this build can read a public Instagram reel on the
            phone (InstagramFetch.swift). push: this build can arm one notification for a long hunt
-           the user leaves (Push.swift). The page uses each only when the engine also says so. */
-        let flag = "window.ADDIFY_NATIVE={platform:'ios',version:'\(Coordinator.appVersion)',share:true,shazamkit:\(ShazamProbe.protocolVersion),igfetch:\(InstagramFetch.protocolVersion),push:\(PushCenterInfo.protocolVersion),store:1};"
+           the user leaves (Push.swift). The page uses each only when the engine also says so.
+           1.2: redeem: this build can open Apple's own "redeem a code" sheet. att: iOS has not asked the
+           tracking question on this phone yet, so the page says when the first run is over (MetaEvents). */
+        let flag = "window.ADDIFY_NATIVE={platform:'ios',version:'\(Coordinator.appVersion)',share:true,shazamkit:\(ShazamProbe.protocolVersion),igfetch:\(InstagramFetch.protocolVersion),push:\(PushCenterInfo.protocolVersion),store:1,redeem:1,att:\(MetaEvents.wantsTracking ? 1 : 0)};"
         ucc.addUserScript(WKUserScript(source: flag, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: Coordinator.themeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         ucc.addUserScript(WKUserScript(source: Coordinator.screenScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -662,6 +664,11 @@ struct EngineWebView: UIViewRepresentable {
                 bridge.screenChanged(from: d["from"] as? String, to: d["to"] as? String)
                 return
             }
+            /* 1.2: the first run is closed and nothing is over Home, so iOS may ask its tracking question. */
+            if let d = message.body as? [String: Any], (d["type"] as? String) == "onb_done" {
+                MetaEvents.firstRunClosed()
+                return
+            }
             /* The song's share button. WKWebView never exposes navigator.share, so the page
                hands the link here and we raise the real iOS share sheet. */
             if let d = message.body as? [String: Any], (d["type"] as? String) == "share" {
@@ -749,12 +756,25 @@ final class AddifyStore {
     /* The purchase running now (2026-11-12). A sheet closed and reopened mid-purchase could
        otherwise start a second one; a buy that arrives while this runs answers 'busy' and starts
        nothing. */
-    private var purchasing: Task<(pro: Bool, error: String), Never>?
+    private var purchasing: Task<Answer, Never>?
 
     /* What the page gets back: pro, and error '' on success, else busy, not available,
-       unverified, cancelled, pending, unknown or failed. */
-    func buy(_ id: String) async -> (pro: Bool, error: String) {
-        if purchasing != nil { return (await isPro(), "busy") }
+       unverified, cancelled, pending, unknown or failed. 1.2: a failed one also says why, in the App Store's
+       own code and words (StoreFailure). */
+    struct Answer: Sendable {
+        var pro: Bool
+        var error: String
+        var code = ""
+        var words = ""
+        var body: [String: Any] {
+            var d: [String: Any] = ["pro": pro, "error": error]
+            if !code.isEmpty { d["code"] = code; d["words"] = words }
+            return d
+        }
+    }
+
+    func buy(_ id: String) async -> Answer {
+        if purchasing != nil { return Answer(pro: await isPro(), error: "busy") }
         let task = Task { await self.purchase(id) }
         purchasing = task
         let answer = await task.value
@@ -762,9 +782,12 @@ final class AddifyStore {
         return answer
     }
 
-    private func purchase(_ id: String) async -> (pro: Bool, error: String) {
-        guard let p = await load().first(where: { $0.id == id }) else { return (await isPro(), "not available") }
+    private func purchase(_ id: String) async -> Answer {
+        guard let p = await load().first(where: { $0.id == id }) else {
+            return Answer(pro: await isPro(), error: "not available", code: "no_product")
+        }
         let failure: String
+        var why = (code: "", words: "")
         do {
             switch try await p.purchase() {
             case .success(.verified(let t)):
@@ -772,32 +795,61 @@ final class AddifyStore {
                 /* A verified transaction for one of these subscriptions is the entitlement, so this
                    purchase answers pro from it. currentEntitlements can trail a purchase that just
                    finished, and a read straight after could still say no. */
-                if Self.productIDs.contains(t.productID) && t.revocationDate == nil { return (true, "") }
+                if Self.productIDs.contains(t.productID) && t.revocationDate == nil { return Answer(pro: true, error: "") }
                 failure = ""
             case .success(.unverified): failure = "unverified"
             case .userCancelled: failure = "cancelled"
             case .pending: failure = "pending"
             @unknown default: failure = "unknown"
             }
+        } catch StoreKitError.userCancelled {
+            failure = "cancelled"
         } catch {
             failure = "failed"
+            why = StoreFailure.describe(error)
         }
-        return (await isPro(), failure)
+        return Answer(pro: await isPro(), error: failure, code: why.code, words: why.words)
     }
 
     /* pro, and error '' when the App Store sync ran, 'cancelled' when the Apple ID prompt was
        dismissed, 'failed' for anything else. pro is read either way: a subscription this phone
        already knows about still counts when the sync did not run. */
-    func restore() async -> (pro: Bool, error: String) {
+    func restore() async -> Answer {
         var failure = ""
+        var why = (code: "", words: "")
         do {
             try await AppStore.sync()
         } catch StoreKitError.userCancelled {
             failure = "cancelled"
         } catch {
             failure = "failed"
+            why = StoreFailure.describe(error)
         }
-        return (await isPro(), failure)
+        return Answer(pro: await isPro(), error: failure, code: why.code, words: why.words)
+    }
+
+    /* 1.2: Apple's own sheet for an offer code. Apple takes the code, shows the terms and sells the plan; Addify
+       never sees the code. A redeemed one comes back through Transaction.updates (start) like any purchase. */
+    func redeem(over view: UIView?) async -> Answer {
+        guard let scene = view?.window?.windowScene else { return Answer(pro: await isPro(), error: "failed", code: "no_window") }
+        var failure = ""
+        var why = (code: "", words: "")
+        do {
+            try await AppStore.presentOfferCodeRedeemSheet(in: scene)
+        } catch StoreKitError.userCancelled {
+            failure = "cancelled"
+        } catch {
+            failure = "failed"
+            why = StoreFailure.describe(error)
+        }
+        return Answer(pro: await isPro(), error: failure, code: why.code, words: why.words)
+    }
+
+    static func modeName(_ m: Product.SubscriptionOffer.PaymentMode) -> String {
+        if m == .freeTrial { return "free" }
+        if m == .payUpFront { return "up_front" }
+        if m == .payAsYouGo { return "each_period" }
+        return "other"
     }
 
     static func unitName(_ u: Product.SubscriptionPeriod.Unit) -> String {
@@ -836,6 +888,8 @@ final class StoreKitHandler: NSObject, WKScriptMessageHandlerWithReply {
             return (["pro": await store.isPro()], nil)
         case "products":
             var list: [[String: Any]] = []
+            /* 1.2: the App Store's country ("USA"), so the page can match a price list per country. Not sent on. */
+            let country = await Storefront.current?.countryCode ?? ""
             for p in await store.load() {
                 /* "amount" is StoreKit's own price as a number, so the page can work out the yearly
                    saving (kfix-9 paywall) without reading a formatted string. */
@@ -844,21 +898,29 @@ final class StoreKitHandler: NSObject, WKScriptMessageHandlerWithReply {
                     "period": p.subscription.map { AddifyStore.periodName($0.subscriptionPeriod) } ?? ""]
                 /* Konnor's paywall rules: a 3-day free trial on yearly. Shown only when App Store
                    Connect has the offer AND this Apple ID is still eligible for it. */
-                if let sub = p.subscription, let intro = sub.introductoryOffer, intro.paymentMode == .freeTrial,
-                   await sub.isEligibleForIntroOffer {
-                    row["trial"] = AddifyStore.periodName(intro.period) + " free"
-                    row["trialValue"] = intro.period.value
-                    row["trialUnit"] = AddifyStore.unitName(intro.period.unit)
+                if let sub = p.subscription, let intro = sub.introductoryOffer, await sub.isEligibleForIntroOffer {
+                    if intro.paymentMode == .freeTrial {
+                        row["trial"] = AddifyStore.periodName(intro.period) + " free"
+                        row["trialValue"] = intro.period.value
+                        row["trialUnit"] = AddifyStore.unitName(intro.period.unit)
+                    }
+                    /* 1.2: any first-period price this Apple ID can still get, a paid one too (say the first year
+                       for less), in the App Store's own words, so the page never shows another price than Apple's. */
+                    row["intro"] = ["mode": AddifyStore.modeName(intro.paymentMode), "price": intro.displayPrice,
+                                    "amount": NSDecimalNumber(decimal: intro.price).doubleValue,
+                                    "period": AddifyStore.periodName(intro.period), "count": intro.periodCount] as [String: Any]
                 }
+                row["currency"] = p.priceFormatStyle.currencyCode
+                if !country.isEmpty { row["country"] = country }
                 list.append(row)
             }
             return (list, nil)
         case "buy":
-            let r = await store.buy(body["id"] as? String ?? "")
-            return (["pro": r.pro, "error": r.error], nil)
+            return (await store.buy(body["id"] as? String ?? "").body, nil)
         case "restore":
-            let r = await store.restore()
-            return (["pro": r.pro, "error": r.error], nil)
+            return (await store.restore().body, nil)
+        case "redeem":
+            return (await store.redeem(over: message.webView).body, nil)
         case "scans":
             /* REINSTALL KEEPS THE COUNT (2026-12-05). The page's free-scan count lives in localStorage, which a
                delete-and-reinstall wipes (Konnor: 5 new free scans every reinstall). The Keychain survives that.

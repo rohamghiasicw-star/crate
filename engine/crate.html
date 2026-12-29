@@ -7613,6 +7613,16 @@ var PAYWALL_ON=STORE, PRO=OWN;
 var PLAY=!!(window.ADDIFY_NATIVE&&window.ADDIFY_NATIVE.platform==='android');
 var STORE_NAME=PLAY?'Google Play':'the App Store', STORE_ACCT=PLAY?'Google account':'Apple ID';
 function storeCall(op,extra){return window.webkit.messageHandlers.addifyStore.postMessage(Object.assign({op:op},extra||{}));}
+/* APP 1.2: a purchase that failed comes back with the App Store's own code and words (ios/Addify/StoreFailure.swift). The code is counted as
+   pw_why_<code>, next to pw_fail_ and pw_cancel_; the words stay on this phone (STORE_WHY). An older build sends neither: nothing is counted. */
+var STORE_WHY=null;
+function storeWhy(r){var c=String((r&&r.code)||'').toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,17); if(!c) return;
+  STORE_WHY={code:c,words:String(r.words||'').slice(0,140)}; onbEv('pw_why_'+c);}
+/* APP 1.2: "Redeem a code" on the Profile tab, for a creator's or a friend's code. Apple's own sheet takes it; Plus turns on through addify:entitlements,
+   and is read again here once the sheet is gone. Only a build that can open that sheet shows the row. */
+var REDEEM=STORE&&!PLAY&&!!window.ADDIFY_NATIVE.redeem, redeemUp=false;
+function redeemCode(){if(!REDEEM||redeemUp) return; redeemUp=true; onbEv('rc_open');
+  storeCall('redeem').then(function(r){redeemUp=false; if(r&&r.error==='failed'){onbEv('rc_fail'); storeWhy(r); alert('Couldn’t reach '+STORE_NAME+'. Try again.'); return;} storeRefresh();},function(){redeemUp=false;});}
 /* 2026-11-04 sim: a purchase that lands later (Ask to Buy approval, an interrupted purchase
    fixed in Settings) or an expiry/refund only showed after a relaunch, because the page read
    the entitlement once at boot. It now rereads on every return to the app and, while a
@@ -7984,7 +7994,7 @@ function pwCore(o){
       if(e==='unverified'){storeRefresh().then(function(p){if(!p) hold(PW_GOT_WAIT,PW_GOT); else done();}); return;}
       // ROUND 5C (IAP-R5-2): pending holds the sheet (and a reload) until Plus turns on or the poll ends
       if(e==='pending'){pendKeep(q.id,Date.now()+PW_PEND_WAIT); hold(PW_PEND_WAIT,PW_PEND); return;}
-      done(); onbEv(e==='cancelled'?'pw_cancel_'+pk:'pw_fail_'+pk);
+      done(); onbEv(e==='cancelled'?'pw_cancel_'+pk:'pw_fail_'+pk); storeWhy(r);
       if(e!=='cancelled') pwMsg('The purchase did not go through. Try again.');
     },function(){done(); onbEv('pw_err_'+pk); pwMsg('The purchase did not go through. Try again.');});};
   PW_REPAINT=function(){if(live()&&plans.length&&sel>=0) paint();};
@@ -8936,6 +8946,7 @@ function renderProf(){
       '<button class="setrow" id="pfexp"'+(loadCrate().length?'':' disabled')+'><span class="st">Export finds</span><span class="go2">'+IC.rchev+'</span></button>'+   // 2026-12-28 (Gabe): stays put after Clear finds, dimmed while there is nothing to export
       '<button class="setrow" id="pfclear"><span class="st">Clear finds</span><span class="go2">'+IC.rchev+'</span></button>'+
       (planOn()?'<button class="setrow" id="pfcancel"><span class="st">Manage subscription</span><span class="go2">'+IC.rchev+'</span></button>':'')+
+      (REDEEM&&PRO_KNOWN&&!planOn()?'<button class="setrow" id="pfredeem"><span class="st">Redeem a code</span><span class="go2">'+IC.rchev+'</span></button>':'')+   // APP 1.2
       '<a class="setrow" id="pfpriv" target="_blank" rel="noopener"><span class="st">Privacy policy</span><span class="go2">'+IC.rchev+'</span></a>'+
       '<a class="setrow" id="pfsup" target="_blank" rel="noopener"><span class="st">Support</span><span class="go2">'+IC.rchev+'</span></a></div>'+
     '<div class="pfdelwrap"><button type="button" class="pfdel" id="pfdel"><span class="st">Delete account</span></button></div>'+
@@ -8947,6 +8958,7 @@ function renderProf(){
   document.getElementById('pfauto').onclick=function(){var had=document.activeElement===this;
     try{localStorage.setItem('addify-autosave', autoOn()?'off':'on');}catch(e){} renderProf(); fkHand(had,document.getElementById('pfauto'));};
   var _pfexp=document.getElementById('pfexp'); if(_pfexp) _pfexp.onclick=exportFinds;
+  var _pfrc=document.getElementById('pfredeem'); if(_pfrc) _pfrc.onclick=redeemCode;   // APP 1.2
   var _pfh=document.getElementById('pfhowto'); if(_pfh) _pfh.onclick=function(){openOnb(1,'replay');};   // ONBOARDING v3
   var _pfo=document.getElementById('pfonbre'); if(_pfo) _pfo.onclick=onbReplayAll;   // OWNER PREVIEW 1214
   var _pfp=document.getElementById('pfpw'); if(_pfp) _pfp.onclick=function(){openPaywall(true);};   // OWNER PAYWALL PREVIEW 1218
@@ -10963,6 +10975,13 @@ var PIN_DUE=false, PIN_SRC='';
 function pinNote(plat){try{if(localStorage.getItem('addify-pin-shown')) return; PIN_DUE=true; if(!PIN_SRC) PIN_SRC='pin_after';
   if(plat==='tiktok') ONB_TAB='tt'; else if(plat==='instagram') ONB_TAB='ig';
   if(pinHomeFree()) pinShow();}catch(e){}}
+/* APP 1.2: iOS's tracking question comes once the first run is over, not 1 second into the first open. The app says it still has to be asked
+   (ADDIFY_NATIVE.att); this waits until onboarding is done and Home has been free for two looks in a row, a second apart (no paywall, no purchase,
+   no card, no scan, nobody typing: pinHomeFree), then tells the app once. Never over a price, whatever the first run ends on. */
+(function(){var N=window.ADDIFY_NATIVE, H=window.webkit&&window.webkit.messageHandlers, free=0, t;
+  if(!N||!N.att||!H||!H.addify) return;
+  t=setInterval(function(){var ok=false; try{ok=document.visibilityState==='visible'&&onbSeen()&&!PIN_DUE&&!PW_BUYING&&!redeemUp&&!busy&&pinHomeFree();}catch(e){}
+    free=ok?free+1:0; if(free<2) return; clearInterval(t); try{H.addify.postMessage({type:'onb_done'});}catch(e){}},1000);})();
 function pinHomeFree(){if(document.getElementById('app').getAttribute('data-state')!=='idle'||onbOpen()) return false;
   if(urlEl&&(urlEl.value||document.activeElement===urlEl)) return false;   // never over someone typing or pasting the next link
   var ids=['paywall','player','ipl']; for(var i=0;i<ids.length;i++){var el=document.getElementById(ids[i]); if(el&&!el.hidden) return false;}

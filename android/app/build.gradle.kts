@@ -46,8 +46,8 @@ android {
         // Play has required API 36 for new apps and updates since 31 Aug 2026
         // (developer.android.com/google/play/requirements/target-sdk). 35 would be refused at upload.
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.1"
+        versionCode = 4
+        versionName = "1.2"
 
         // The one engine address, as ios/Addify/EngineConfig.swift (knownBaseURLs) has it.
         buildConfigField("String", "ENGINE_BASE", "\"https://addify.app\"")
