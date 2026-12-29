@@ -1,9 +1,10 @@
 """Round 4 page fixes (Friday 13 November 2026), checked in a headless browser against the page file and the
 promise-ledger mock engine. No network, no live server: every outside request is stubbed.
 
-  R1  listen mode ends on "Couldn't reach Addify" with Try again when neither /listen nor a /progress poll has
-      answered 20 s after the recording went; Try again sends the recording again; an engine that answers
-      /progress is never cut; Back during a silent listen scan frees the page within the same bound
+  R1  listen mode stops its ask when neither /listen nor a /progress poll has answered 20 s after the recording went
+      (ZERO ERRORS 2026-12-16: then sends the same recording again quietly on the scan screen, no "Couldn't reach
+      Addify" card, and lands the song by itself once the engine answers); an engine that answers /progress is never
+      cut; Back during a silent listen scan frees the page within the same bound
   R2  Delete account cut off at 15 s says "Addify didn't confirm in time. Try again to finish deleting.", never
       "Nothing was deleted yet", keeps the unconfirmed ids, and Try again finishes the job (the server's erase
       answers ok for a row it already erased)
@@ -171,18 +172,23 @@ async def main(html, pages_dir, yml, server_py, only):
                     return await route.continue_()
                 ctx, pg = await page(routes={"/listen": listen, "/progress": prog, "/health": health})
                 t0 = time.time(); await pg.evaluate(BLOB)
-                card = await until(pg, HAS, 45, NOT_REACH); dt = time.time() - t0
-                rb = await pg.evaluate("()=>!!document.getElementById('retrybtn')")
+                # ZERO ERRORS 2026-12-16: the bound stops the ask and the SAME recording goes again quietly (a 2nd /listen)
+                again = None
+                while time.time() - t0 < 45:
+                    if len(asks(pg, "/listen")) >= 2: again = time.time() - t0; break
+                    await pg.wait_for_timeout(200)
+                dt = again if again is not None else time.time() - t0
+                held = await pg.evaluate("()=>({state:document.getElementById('app').getAttribute('data-state'), card:!!document.querySelector('#result .note'), text:document.getElementById('result').innerText})")
                 n0 = len(asks(pg, "/listen")); pr = len(asks(pg, "/progress", t0))
-                check("R1a", "Listen mode, /listen and every /progress poll held with no answer: 'Couldn't reach Addify' with Try again about 20 s after the recording went, never earlier (it sat on the dial for good)",
-                      bool(card) and rb and 18.5 <= dt < 30, {"secs": round(dt, 1), "text": (card or "")[:120], "state": await pg.evaluate("()=>document.getElementById('app').getAttribute('data-state')")})
-                check("R1b", "On a silent network the liveness poll asks /progress one at a time (at most 6 asks in the 20 s), never a pile-up",
-                      not card or 1 <= pr <= 6, {"progress_asks": pr})
+                check("R1a", "Listen mode, /listen and every /progress poll held with no answer: the ask is stopped about 20 s after the recording went, never earlier, and the same recording is sent again quietly on the scan screen (no 'Couldn't reach Addify' card)",
+                      again is not None and 18.5 <= dt < 32 and held["state"] == "scanning" and not held["card"] and NOT_REACH not in held["text"],
+                      {"secs": round(dt, 1), "held": held})
+                check("R1b", "On a silent network the liveness poll asks /progress one at a time (at most 6 asks in the first 20 s), never a pile-up",
+                      1 <= len([x for x in pg.seen if x[0] >= t0 and x[0] <= t0 + 20 and x[2].startswith("/progress")]) <= 6, {"progress_asks": pr})
                 st["down"] = False
-                await pg.evaluate("()=>{var b=document.getElementById('retrybtn'); if(b) b.click();}")
-                song = await until(pg, HAS, 15, "Listen Song")
-                check("R1c", "Try again on that card sends the same recording again and lands the song",
-                      bool(card) and bool(song) and len(asks(pg, "/listen")) == n0 + 1, {"listen_asks": [n0, len(asks(pg, "/listen"))], "song": bool(song)})
+                song = await until(pg, HAS, 60, "Listen Song")
+                check("R1c", "The engine answers again: the same recording lands the song by itself, no tap, no card in between",
+                      bool(song) and len(asks(pg, "/listen")) >= n0, {"listen_asks": [n0, len(asks(pg, "/listen"))], "song": bool(song)})
                 check("R1d", "No page errors in the silent listen scan", not pg.errs, pg.errs)
                 await close(ctx)
                 # a slow engine that is alive: /progress answers, /listen takes 32 s

@@ -1,0 +1,119 @@
+{
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Atari",
+"artist": "Carz",
+"shazam_id": "610960833",
+"frequency_skew": 0.0009267330169677734,
+"web_url": "https://www.shazam.com/track/610960833?timeSkew=0.0012185574",
+"t_total": 0.5,
+"offset_seconds": 141.551125
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Never Be Like You (feat. Kai)",
+"artist": "Flume",
+"shazam_id": "307795563",
+"frequency_skew": -0.043757855892181396,
+"web_url": "https://www.shazam.com/track/307795563?timeSkew=-0.043818712",
+"t_total": 0.5,
+"offset_seconds": 99.006734375
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Bradley Beal (GTA 5) REMASTERED",
+"artist": "Madeofmold",
+"shazam_id": "680915451",
+"frequency_skew": 0.006626725196838379,
+"web_url": "https://www.shazam.com/track/680915451?timeSkew=0.0045152903",
+"t_total": 0.5,
+"offset_seconds": 37.782777343
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Bradley Beal (GTA 5) REMASTERED",
+"artist": "Madeofmold",
+"shazam_id": "680915451",
+"frequency_skew": -0.030977249145507812,
+"web_url": "https://www.shazam.com/track/680915451?timeSkew=-0.030056417",
+"t_total": 0.5,
+"offset_seconds": 37.774441406
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "Never Be Like You (feat. Kai)",
+"artist": "Flume",
+"shazam_id": "307795563",
+"frequency_skew": -0.059342145919799805,
+"web_url": "https://www.shazam.com/track/307795563?timeSkew=-0.059735358",
+"t_total": 0.5,
+"offset_seconds": 99.009484375
+},
+"0.00|1.300": {
+"matched": true,
+"reason": "match",
+"title": "Never Be Like You (feat. Kai)",
+"artist": "Flume",
+"shazam_id": "307795563",
+"frequency_skew": 0.03607642650604248,
+"web_url": "https://www.shazam.com/track/307795563?timeSkew=0.035870194",
+"t_total": 0.5,
+"offset_seconds": 99.005515625
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "Never Be Like You (feat. Kai)",
+"artist": "Flume",
+"shazam_id": "307795563",
+"frequency_skew": -0.003898918628692627,
+"web_url": "https://www.shazam.com/track/307795563?timeSkew=-0.003749311",
+"t_total": 0.5,
+"offset_seconds": 99.002835937
+}
+}

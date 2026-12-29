@@ -1,0 +1,89 @@
+{
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Do I Wanna Know",
+"artist": "Golden Grind",
+"shazam_id": "404944779",
+"frequency_skew": -0.025655150413513184,
+"web_url": "https://www.shazam.com/track/404944779?timeSkew=-0.027010798",
+"t_total": 0.5,
+"offset_seconds": 227.3124375
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Do I Wanna Know",
+"artist": "Golden Grind",
+"shazam_id": "404944779",
+"frequency_skew": -0.0260736346244812,
+"web_url": "https://www.shazam.com/track/404944779?timeSkew=-0.025459409",
+"t_total": 0.5,
+"offset_seconds": 215.6150625
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Do I Wanna Know?",
+"artist": "Arctic Monkeys",
+"shazam_id": "90872564",
+"frequency_skew": -0.04852139949798584,
+"web_url": "https://www.shazam.com/track/90872564?timeSkew=-0.04829949",
+"t_total": 0.5,
+"offset_seconds": 184.125765625
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Crawl Back (feat. Kristastrophe)",
+"artist": "Down LOW THA B365t",
+"shazam_id": "409385305",
+"frequency_skew": 0.019724726676940918,
+"web_url": "https://www.shazam.com/track/409385305?timeSkew=0.019989729",
+"t_total": 0.5,
+"offset_seconds": 218.358171875
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"30.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Do I Wanna Know",
+"artist": "Golden Grind",
+"shazam_id": "404944779",
+"frequency_skew": -0.025655150413513184,
+"web_url": "https://www.shazam.com/track/404944779?timeSkew=-0.025523722",
+"t_total": 0.5,
+"offset_seconds": 244.832171875
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Do I Wanna Know",
+"artist": "Golden Grind",
+"shazam_id": "404944779",
+"frequency_skew": -0.0260736346244812,
+"web_url": "https://www.shazam.com/track/404944779?timeSkew=-0.026971817",
+"t_total": 0.5,
+"offset_seconds": 238.999203125
+},
+"42.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Do I Wanna Know",
+"artist": "Golden Grind",
+"shazam_id": "404944779",
+"frequency_skew": -0.025983989238739014,
+"web_url": "https://www.shazam.com/track/404944779?timeSkew=-0.02685386",
+"t_total": 0.5,
+"offset_seconds": 256.5375625
+},
+"54.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

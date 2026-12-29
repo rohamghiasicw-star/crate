@@ -1,0 +1,73 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Untitled #9 - Sm\u00e1skifa 1",
+"artist": "Sigur R\u00f3s",
+"shazam_id": "98289935",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/98289935?timeSkew=0.00034081936",
+"t_total": 0.5,
+"offset_seconds": 85.67609375
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Untitled #9 - Sm\u00e1skifa 1",
+"artist": "Sigur R\u00f3s",
+"shazam_id": "98289935",
+"frequency_skew": -0.00016111135482788086,
+"web_url": "https://www.shazam.com/track/98289935?timeSkew=0.00027310848",
+"t_total": 0.5,
+"offset_seconds": 79.67309375
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "FUNK DO UNTITLED(SPEED UP)",
+"artist": "DJ XGD und DJ Madix",
+"shazam_id": "891088663",
+"frequency_skew": 0.009224653244018555,
+"web_url": "https://www.shazam.com/track/891088663?timeSkew=0.007761836",
+"t_total": 0.5,
+"offset_seconds": -3.467712402
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "FUNK DO UNTITLED",
+"artist": "DJ XGD und DJ Madix",
+"shazam_id": "890694995",
+"frequency_skew": -0.0021456480026245117,
+"web_url": "https://www.shazam.com/track/890694995?timeSkew=-0.0020540357",
+"t_total": 0.5,
+"offset_seconds": -3.703134033
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Untitled #9 - Sm\u00e1skifa 1",
+"artist": "Sigur R\u00f3s",
+"shazam_id": "98289935",
+"frequency_skew": 0.0007367134094238281,
+"web_url": "https://www.shazam.com/track/98289935?timeSkew=-7.593632e-05",
+"t_total": 0.5,
+"offset_seconds": 97.67675781199999
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Untitled #9 - Sm\u00e1skifa 1",
+"artist": "Sigur R\u00f3s",
+"shazam_id": "98289935",
+"frequency_skew": -0.0001208186149597168,
+"web_url": "https://www.shazam.com/track/98289935?timeSkew=0.00024163723",
+"t_total": 0.5,
+"offset_seconds": 91.67327343699999
+}
+}

@@ -81,11 +81,29 @@ def keyboard(cid):
         [{"text": "🤷 Skip", "callback_data": "v|%s|skip" % cid}]]}
 
 
-def send_run(path, only_unlabelled=True):
-    rows = [r for r in EV._read(path) if r.get("clip_id")]
+def doubtful(rows, top):
+    """The `top` clips most worth Roham's ear, in compose.py's order: the engine's song
+    disagrees with the sound's own title, or the sound is an unnamed original, or nothing
+    matched. Most played first. Clips where the engine agrees with the sound are left out."""
+    from compose import agrees
+    need = [r for r in rows
+            if not ((r.get("base") or {}).get("base_song")
+                    and agrees(r.get("sound_title"), (r.get("base") or {}).get("base_song")))]
+    need.sort(key=lambda r: -(r.get("plays") or 0))
+    return need[:top]
+
+
+def send_run(path, only_unlabelled=True, top=0):
+    raw = EV._read(path)
+    if any(r.get("quarantined") for r in raw):
+        print("run is QUARANTINED (Shazam throttle): nothing sent")
+        return 0
+    rows = [r for r in raw if r.get("clip_id")]
     if only_unlabelled:
         graded = {v.get("clip_id") for v in EV.load_verdicts()}
         rows = [r for r in rows if r["clip_id"] not in graded]
+    if top:
+        rows = doubtful(rows, top)
     _, chat = creds()
     for i, r in enumerate(rows, 1):
         out = api("sendMessage", {"chat_id": chat, "text": card(r, i, len(rows)),
@@ -164,11 +182,13 @@ def main():
     ap.add_argument("--collect", action="store_true")
     ap.add_argument("--watch", action="store_true")
     ap.add_argument("--run")
+    ap.add_argument("--top", type=int, default=0,
+                    help="send only the N most doubtful clips (spare-time runs send 5)")
     a = ap.parse_args()
     if a.send:
         import glob
         p = a.run or sorted(glob.glob(os.path.join(RUNS, "*.jsonl")))[-1]
-        print("sent %d cards from %s" % (send_run(p), os.path.basename(p)))
+        print("sent %d cards from %s" % (send_run(p, top=a.top), os.path.basename(p)))
     if a.collect:
         while True:
             n = collect()

@@ -1,0 +1,52 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "We Could Be Heroes X Levels (Super Slowed)",
+"artist": "Aurelia & dopuu",
+"shazam_id": "878061421",
+"frequency_skew": -4.029274e-05,
+"web_url": "https://www.shazam.com/track/878061421?timeSkew=0.00013327599",
+"t_total": 0.5
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "We Could Be Heroes X Levels (Super Slowed)",
+"artist": "Aurelia & dopuu",
+"shazam_id": "878061421",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/878061421?timeSkew=0.0014921427",
+"t_total": 0.5
+},
+"12.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "We Could Be Heroes X Levels (Slowed)",
+"artist": "Aurelia & dopuu",
+"shazam_id": "879071789",
+"frequency_skew": -0.0045005083,
+"web_url": "https://www.shazam.com/track/879071789?timeSkew=-0.004412532",
+"t_total": 0.5
+},
+"12.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

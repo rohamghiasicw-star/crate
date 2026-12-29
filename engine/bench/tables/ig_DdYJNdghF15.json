@@ -1,0 +1,95 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "Omens",
+"artist": "EsDeeKid",
+"shazam_id": "860454138",
+"frequency_skew": -0.02815026044845581,
+"web_url": "https://www.shazam.com/track/860454138?timeSkew=-0.028058767",
+"t_total": 0.5,
+"offset_seconds": 86.797671875
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Omens",
+"artist": "EsDeeKid",
+"shazam_id": "860454138",
+"frequency_skew": 0.007924914360046387,
+"web_url": "https://www.shazam.com/track/860454138?timeSkew=0.00804019",
+"t_total": 0.5,
+"offset_seconds": 86.796492187
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Omens",
+"artist": "EsDeeKid",
+"shazam_id": "860454138",
+"frequency_skew": 0.03470039367675781,
+"web_url": "https://www.shazam.com/track/860454138?timeSkew=0.035056233",
+"t_total": 0.5,
+"offset_seconds": 86.7929375
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

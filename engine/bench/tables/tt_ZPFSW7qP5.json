@@ -1,0 +1,89 @@
+{
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "I know where you are",
+"artist": "444sky",
+"shazam_id": "896953746",
+"frequency_skew": 0.0468980073928833,
+"web_url": "https://www.shazam.com/track/896953746?timeSkew=0.046966314",
+"t_total": 0.5,
+"offset_seconds": 84.13890625
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "I know where you are",
+"artist": "444sky",
+"shazam_id": "896953746",
+"frequency_skew": 0.04668724536895752,
+"web_url": "https://www.shazam.com/track/896953746?timeSkew=0.046961665",
+"t_total": 0.5,
+"offset_seconds": 71.582515625
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "cachalot",
+"artist": "ONDA ANDAR",
+"shazam_id": "823814624",
+"frequency_skew": 0.007640838623046875,
+"web_url": "https://www.shazam.com/track/823814624?timeSkew=0.0075204372",
+"t_total": 0.5,
+"offset_seconds": 65.98171875
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Cachalot (Slowed)",
+"artist": "Luke & miren",
+"shazam_id": "886460638",
+"frequency_skew": -0.009260118007659912,
+"web_url": "https://www.shazam.com/track/886460638?timeSkew=-0.014389634",
+"t_total": 0.5,
+"offset_seconds": 85.06703125
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "I know where you are",
+"artist": "444sky",
+"shazam_id": "896953746",
+"frequency_skew": 0.04660296440124512,
+"web_url": "https://www.shazam.com/track/896953746?timeSkew=0.047030687",
+"t_total": 0.5,
+"offset_seconds": 90.424960937
+},
+"30.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "I know where you are",
+"artist": "444sky",
+"shazam_id": "896953746",
+"frequency_skew": 0.04647648334503174,
+"web_url": "https://www.shazam.com/track/896953746?timeSkew=0.04652369",
+"t_total": 0.5,
+"offset_seconds": 102.98402343699999
+},
+"36.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "I know where you are",
+"artist": "444sky",
+"shazam_id": "896953746",
+"frequency_skew": 0.046855807304382324,
+"web_url": "https://www.shazam.com/track/896953746?timeSkew=0.046831965",
+"t_total": 0.5,
+"offset_seconds": 109.267476562
+},
+"48.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

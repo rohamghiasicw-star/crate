@@ -1,0 +1,111 @@
+{
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Firework",
+"artist": "Katy Perry",
+"shazam_id": "52639455",
+"frequency_skew": 0.04588663578033447,
+"web_url": "https://www.shazam.com/track/52639455?timeSkew=0.04511535",
+"t_total": 0.5,
+"offset_seconds": 123.17661718699999
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Firework",
+"artist": "Katy Perry",
+"shazam_id": "52639455",
+"frequency_skew": -0.01578223705291748,
+"web_url": "https://www.shazam.com/track/52639455?timeSkew=-0.015920639",
+"t_total": 0.5,
+"offset_seconds": 123.175726562
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Firework",
+"artist": "Katy Perry",
+"shazam_id": "52639455",
+"frequency_skew": -0.0526127815246582,
+"web_url": "https://www.shazam.com/track/52639455?timeSkew=-0.05288726",
+"t_total": 0.5,
+"offset_seconds": 123.18058593699999
+},
+"0.00|0.700": {
+"matched": true,
+"reason": "match",
+"title": "Firework",
+"artist": "Katy Perry",
+"shazam_id": "875575042",
+"frequency_skew": -0.010257124900817871,
+"web_url": "https://www.shazam.com/track/875575042?timeSkew=-0.009663045",
+"t_total": 0.5,
+"offset_seconds": 142.344125
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

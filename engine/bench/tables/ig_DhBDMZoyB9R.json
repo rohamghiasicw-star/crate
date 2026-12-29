@@ -1,0 +1,157 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight #jerseyclub",
+"artist": "TXKUMOON",
+"shazam_id": "865263270",
+"frequency_skew": 8.058548e-05,
+"web_url": "https://www.shazam.com/track/865263270?timeSkew=-0.000780046",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Polatl\u0131 Hoodtrap (feat. ayazsimsek)",
+"artist": "Mouney",
+"shazam_id": "822118427",
+"frequency_skew": 0.024600029,
+"web_url": "https://www.shazam.com/track/822118427?timeSkew=0.02903831",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight (Speed)",
+"artist": "Ren",
+"shazam_id": "664930740",
+"frequency_skew": -0.013401091,
+"web_url": "https://www.shazam.com/track/664930740?timeSkew=-0.012912035",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "sommm (feat. Talk The Point)",
+"artist": "Triple-J.Shop",
+"shazam_id": "882691163",
+"frequency_skew": -0.0016632676,
+"web_url": "https://www.shazam.com/track/882691163?timeSkew=-0.0039248466",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight #jerseyclub",
+"artist": "TXKUMOON",
+"shazam_id": "865263270",
+"frequency_skew": -0.00020134449,
+"web_url": "https://www.shazam.com/track/865263270?timeSkew=0.00023806095",
+"t_total": 0.5
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight #jerseyclub",
+"artist": "TXKUMOON",
+"shazam_id": "865263270",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/865263270?timeSkew=-0.00029480457",
+"t_total": 0.5
+},
+"30.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight #jerseyclub",
+"artist": "TXKUMOON",
+"shazam_id": "865263270",
+"frequency_skew": -0.000120818615,
+"web_url": "https://www.shazam.com/track/865263270?timeSkew=-0.00030052662",
+"t_total": 0.5
+},
+"42.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight #jerseyclub",
+"artist": "TXKUMOON",
+"shazam_id": "865263270",
+"frequency_skew": -0.00016111135,
+"web_url": "https://www.shazam.com/track/865263270?timeSkew=0.00012087822",
+"t_total": 0.5
+},
+"54.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight #jerseyclub",
+"artist": "TXKUMOON",
+"shazam_id": "865263270",
+"frequency_skew": 8.058548e-05,
+"web_url": "https://www.shazam.com/track/865263270?timeSkew=0.00029718876",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight #jerseyclub",
+"artist": "TXKUMOON",
+"shazam_id": "865263270",
+"frequency_skew": 0.010233164,
+"web_url": "https://www.shazam.com/track/865263270?timeSkew=0.009189963",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "Polatl\u0131 Hoodtrap (feat. ayazsimsek)",
+"artist": "Mouney",
+"shazam_id": "822118427",
+"frequency_skew": -0.012486815,
+"web_url": "https://www.shazam.com/track/822118427?timeSkew=-0.008218408",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Spotlight",
+"artist": "Kevsocozy",
+"shazam_id": "669885409",
+"frequency_skew": 0.015503526,
+"web_url": "https://www.shazam.com/track/669885409?timeSkew=0.016102433",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight (Speed)",
+"artist": "Ren",
+"shazam_id": "664930740",
+"frequency_skew": -0.029401958,
+"web_url": "https://www.shazam.com/track/664930740?timeSkew=-0.02943921",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "Moonlight (Speed)",
+"artist": "Ren",
+"shazam_id": "664930740",
+"frequency_skew": 0.027971625,
+"web_url": "https://www.shazam.com/track/664930740?timeSkew=0.028424144",
+"t_total": 0.5
+}
+}

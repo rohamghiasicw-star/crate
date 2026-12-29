@@ -1,5 +1,7 @@
 """Onboarding v5 walk (Konnor, clean version 2026-12-12) in Playwright WebKit against a page file served by
-the promise-ledger mock engine. No live server. Usage: /usr/bin/python3 test_onboarding_v4.py <crate.html>"""
+the promise-ledger mock engine. No live server. This is the flow a phone gets when /onb/flags says no or fails.
+Usage: /usr/bin/python3 test_onboarding_v5.py <crate.html>   (no Playwright WebKit on the Mac: copy it with
+p.webkit.launch( -> p.chromium.launch(channel='chrome', , or run it through a wrapper that does)"""
 import asyncio, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import test_promise_ledger as LG
@@ -41,7 +43,7 @@ async def main():
         # 1-5 fresh install
         ctx, pg = await fresh()
         s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/1-screen1.png")
-        check("O1", "Fresh install opens slide 1: 2 dots, 'Find the exact song in any reel', Get started + Skip", s["open"] and s["dots"] == 2 and "Find the exact song" in s["h"] and s["btns"] == ["Get started", "Skip"], s)
+        check("O1", "Fresh install opens slide 1: 2 dots, 'Find the exact edit in any reel', Get started + Skip", s["open"] and s["dots"] == 2 and "Find the exact edit" in s["h"] and s["btns"] == ["Get started", "Skip"], s)
         await pg.click("#ob-next"); await pg.wait_for_timeout(700)
         s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/2-screen2.png")
         check("O2", "Slide 2 is 'Share a reel to Addify' with Instagram/TikTok tabs, Start scanning + Skip", s["open"] and "Share a reel to Addify" in s["h"] and s["btns"] == ["Instagram", "TikTok", "Start scanning", "Skip"], s)
@@ -49,7 +51,7 @@ async def main():
         await pg.click("#ob-tab-tt"); await pg.wait_for_timeout(400); await pg.screenshot(path=OUT + "/2b-tiktok.png")
         st2 = await pg.evaluate("()=>[].map.call(document.querySelectorAll('#onbbody .sx'),function(x){return x.textContent;})")
         lit = await pg.evaluate("()=>document.querySelectorAll('#onbbody .obstep.lit').length")
-        check("O2b", "TikTok tab swaps step 2 to 'Swipe the middle row, tap More', one step lit", st[1] == "Tap More" and st2[1] == "Swipe the middle row, tap More" and lit == 1, {"ig": st, "tt": st2, "lit": lit})
+        check("O2b", "Instagram step 2 is 'Share to...' (Konnor's PDF, 15 Dec), the TikTok tab swaps it to 'Swipe the middle row, tap More', one step lit", st[1] == "Tap Share to\u2026" and st2[1] == "Swipe the middle row, tap More" and lit == 1, {"ig": st, "tt": st2, "lit": lit})
         await pg.click("#ob-go"); await pg.wait_for_timeout(900)
         s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/3-home.png")
         check("O3", "'Let's go' closes onboarding and lands on Home", (not s["open"]) and s["onboarded"] == "1" and s["homeVis"], s)
@@ -95,8 +97,8 @@ async def main():
         check("O13", "Skip closes onboarding on Home and marks it done", (not s["open"]) and s["onboarded"] == "1" and s["homeVis"], s)
         await pg.evaluate("()=>{PIN_DUE=true; goHome();}"); await pg.wait_for_timeout(900)
         s = await pg.evaluate(ONB); await pg.screenshot(path=OUT + "/5-pin.png")
-        check("O14", "After a first real scan, Home shows the pin prompt once with 'Got it'", s["open"] and "Pin Addify" in s["h"] and s["btns"] == ["Got it"], s)
-        await pg.click("#ob-go"); await pg.wait_for_timeout(500)
+        check("O14", "After a first real scan, Home shows the pin prompt once: the app tabs and 'Got it' (ONBFIX 1216: slide 2's First time only rows)", s["open"] and "Pin Addify" in s["h"] and s["btns"] == ["Instagram", "TikTok", "Got it"], s)
+        await pg.click("#ob-pinok"); await pg.wait_for_timeout(500)
         await pg.evaluate("()=>{pinNote(); goHome();}"); await pg.wait_for_timeout(900)
         s = await pg.evaluate(ONB)
         check("O15", "The pin prompt never shows a second time", not s["open"], s)

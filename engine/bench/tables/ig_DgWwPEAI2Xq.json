@@ -1,0 +1,62 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=6.7949295e-05",
+"t_total": 0.5,
+"offset_seconds": 79.632976562
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": -0.0002416372299194336,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=0.00044882298",
+"t_total": 0.5,
+"offset_seconds": 73.625828125
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT",
+"artist": "UdieNnx",
+"shazam_id": "817782943",
+"frequency_skew": -0.009299993515014648,
+"web_url": "https://www.shazam.com/track/817782943?timeSkew=-0.009219468",
+"t_total": 0.5,
+"offset_seconds": 65.137332031
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT",
+"artist": "UdieNnx",
+"shazam_id": "817782943",
+"frequency_skew": 0.061502814292907715,
+"web_url": "https://www.shazam.com/track/817782943?timeSkew=0.06120336",
+"t_total": 0.5,
+"offset_seconds": 65.1365
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRICT",
+"artist": "Meechie Alexander",
+"shazam_id": "859322159",
+"frequency_skew": 0.0417248010635376,
+"web_url": "https://www.shazam.com/track/859322159?timeSkew=0.0415138",
+"t_total": 0.5,
+"offset_seconds": 237.116171875
+}
+}

@@ -1,0 +1,125 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE (Slowed + Reverbed)",
+"artist": "Thekidszn",
+"shazam_id": "902199536",
+"frequency_skew": -0.043334126472473145,
+"web_url": "https://www.shazam.com/track/902199536?timeSkew=-0.04274553",
+"t_total": 0.5,
+"offset_seconds": 65.25942968700001
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE (Slowed + Reverbed)",
+"artist": "Thekidszn",
+"shazam_id": "902199536",
+"frequency_skew": 0.019067883491516113,
+"web_url": "https://www.shazam.com/track/902199536?timeSkew=0.019510508",
+"t_total": 0.5,
+"offset_seconds": 65.257203125
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE (Slowed + Reverbed)",
+"artist": "Thekidszn",
+"shazam_id": "902199536",
+"frequency_skew": -0.007382988929748535,
+"web_url": "https://www.shazam.com/track/902199536?timeSkew=-0.0069604516",
+"t_total": 0.5,
+"offset_seconds": 65.261964843
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE",
+"artist": "Thekidszn",
+"shazam_id": "862148083",
+"frequency_skew": -0.04001492261886597,
+"web_url": "https://www.shazam.com/track/862148083?timeSkew=-0.039770246",
+"t_total": 0.5,
+"offset_seconds": 58.905832030999996
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE (Slowed + Reverbed)",
+"artist": "Thekidszn",
+"shazam_id": "902199536",
+"frequency_skew": 0.04571807384490967,
+"web_url": "https://www.shazam.com/track/902199536?timeSkew=0.04562509",
+"t_total": 0.5,
+"offset_seconds": 65.258539062
+},
+"0.00|1.300": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE",
+"artist": "Thekidszn",
+"shazam_id": "862148083",
+"frequency_skew": 0.03988051414489746,
+"web_url": "https://www.shazam.com/track/862148083?timeSkew=0.03998339",
+"t_total": 0.5,
+"offset_seconds": 58.903800781
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE",
+"artist": "Thekidszn",
+"shazam_id": "862148083",
+"frequency_skew": -0.0002416372299194336,
+"web_url": "https://www.shazam.com/track/862148083?timeSkew=6.1273575e-05",
+"t_total": 0.5,
+"offset_seconds": 58.905960937
+},
+"0.00|1.400": {
+"matched": true,
+"reason": "match",
+"title": "IMPULSIVE (Sped Up)",
+"artist": "Thekidszn",
+"shazam_id": "902317115",
+"frequency_skew": 0.04588663578033447,
+"web_url": "https://www.shazam.com/track/902317115?timeSkew=0.04607737",
+"t_total": 0.5,
+"offset_seconds": 55.013015625
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

@@ -97,10 +97,12 @@ async def main(html):
         # R3: an answer with no result field shows an error card, never a blank screen
         # reviewer runs 2 (BN-3): a non-2xx without a result is now "Couldn't reach Addify" (test_reviewer_fixes2 R2-4b),
         # so the no-result body comes back as a 200 here: the blank-screen guard this check protects
+        # ZERO ERRORS 2026-12-16: it is asked again quietly first (ZERO_SECS, off here), then the rescue card
         ctx, pg = await page(overrides={"7000000000000000041": (200, NORESULT)})
+        await pg.evaluate("()=>{ZERO_SECS=0;}")
         await go(pg, LG.CLIP % 41); await pg.wait_for_timeout(5000)
-        r = await pg.evaluate("()=>({html:document.getElementById('result').innerHTML.length, t:document.getElementById('result').innerText})")
-        check("R3", "A scan answer with no result shows 'Couldn't read that link', not a blank screen", r["html"] > 0 and "read that link" in r["t"], r)
+        r = await pg.evaluate("()=>({html:document.getElementById('result').innerHTML.length, t:document.getElementById('result').innerText, rz:!!document.querySelector('#result .bigq.rz')})")
+        check("R3", "A scan answer with no result shows the rescue card (was 'Couldn't read that link'), not a blank screen", r["html"] > 0 and r["rz"], r)
         check("E2", "No page errors in the no-result scan", not pg.errs, pg.errs); await ctx.close()
         # R4: a no-song scan does not use a free scan
         ctx, pg = await page(overrides={"7000000000000000040": NOMATCH})

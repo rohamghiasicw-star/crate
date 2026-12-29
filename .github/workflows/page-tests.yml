@@ -83,6 +83,12 @@ jobs:
           - id: round5e-cr
             name: 'Round 5e bad network (Chromium)'
             run: PW_BROWSER=chromium python -u engine/test_round5e.py
+          - id: xvote-wk
+            name: 'X counts at the tap, pick list once (WebKit)'
+            run: python -u engine/test_xvote1218.py --shots out/xvote --tag after
+          - id: xvote-cr
+            name: 'X counts at the tap, pick list once (Chromium)'
+            run: PW_BROWSER=chromium python -u engine/test_xvote1218.py
           - id: r5b-a11y-wk
             name: 'Round 5b accessibility and naming (WebKit)'
             run: python -u engine/test_round5b_a11y.py
@@ -188,6 +194,12 @@ jobs:
           - id: round9c-cr
             name: 'Round 9c Listen wait, link words, share through the plan wait, page shared mid-scan (Chromium)'
             run: PW_BROWSER=chromium python -u engine/test_round9c.py
+          - id: zero-ui-wk
+            name: 'Zero errors, rescue card (WebKit)'
+            run: python -u engine/test_zero_ui_page.py --shots out/zero-ui && python -u engine/test_zero_refund.py
+          - id: zero-ui-cr
+            name: 'Zero errors, rescue card (Chromium)'
+            run: PW_BROWSER=chromium python -u engine/test_zero_ui_page.py --shots out/zero-ui
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

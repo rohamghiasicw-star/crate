@@ -1,0 +1,56 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "UNDERJUMP (Slowed)",
+"artist": "NILXRO",
+"shazam_id": "842779908",
+"frequency_skew": -0.00016111135482788086,
+"web_url": "https://www.shazam.com/track/842779908?timeSkew=0.0001257658",
+"t_total": 0.5,
+"offset_seconds": 12.004010742
+},
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Crystal Dawn",
+"artist": "Metizone",
+"shazam_id": "855639014",
+"frequency_skew": 0.01058042049407959,
+"web_url": "https://www.shazam.com/track/855639014?timeSkew=0.0053864717",
+"t_total": 0.5,
+"offset_seconds": 195.786203125
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "UNDERJUMP (Super Slowed)",
+"artist": "NILXRO",
+"shazam_id": "842537088",
+"frequency_skew": -0.046142578125,
+"web_url": "https://www.shazam.com/track/842537088?timeSkew=-0.045827508",
+"t_total": 0.5,
+"offset_seconds": 13.476700195
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "UNDERJUMP (Slowed)",
+"artist": "NILXRO",
+"shazam_id": "842779908",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/842779908?timeSkew=-0.0002553463",
+"t_total": 0.5,
+"offset_seconds": 24.008210937
+}
+}

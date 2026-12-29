@@ -1,0 +1,73 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": -8.052587509155273e-05,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=-4.1007996e-05",
+"t_total": 0.5,
+"offset_seconds": 79.637828125
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": -0.00016111135482788086,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=0.00048172474",
+"t_total": 0.5,
+"offset_seconds": 73.626710937
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT",
+"artist": "UdieNnx",
+"shazam_id": "817782943",
+"frequency_skew": -0.009299993515014648,
+"web_url": "https://www.shazam.com/track/817782943?timeSkew=-0.009363115",
+"t_total": 0.5,
+"offset_seconds": 65.143628906
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT",
+"artist": "UdieNnx",
+"shazam_id": "817782943",
+"frequency_skew": 0.061759352684020996,
+"web_url": "https://www.shazam.com/track/817782943?timeSkew=0.06138265",
+"t_total": 0.5,
+"offset_seconds": 65.137546875
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=0.00025892258",
+"t_total": 0.5,
+"offset_seconds": 85.634195312
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": 8.058547973632812e-05,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=0.0010792017",
+"t_total": 0.5,
+"offset_seconds": 91.634023437
+}
+}

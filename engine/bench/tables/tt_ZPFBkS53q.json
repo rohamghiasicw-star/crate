@@ -1,0 +1,171 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"24.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"36.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"30.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|0.850": {
+"matched": true,
+"reason": "match",
+"title": "addiction",
+"artist": "LONOWN & Asenssia",
+"shazam_id": "874216841",
+"frequency_skew": 0.020012259483337402,
+"web_url": "https://www.shazam.com/track/874216841?timeSkew=0.020209908",
+"t_total": 0.5,
+"offset_seconds": 28.654255859
+},
+"23.90|0.900": {
+"matched": true,
+"reason": "match",
+"title": "A-Team",
+"artist": "al3x",
+"shazam_id": "889670861",
+"frequency_skew": 0.023839831352233887,
+"web_url": "https://www.shazam.com/track/889670861?timeSkew=0.02373588",
+"t_total": 0.5,
+"offset_seconds": 80.77578125
+},
+"23.90|0.770": {
+"matched": true,
+"reason": "match",
+"title": "addiction (Slowed)",
+"artist": "LONOWN & Asenssia",
+"shazam_id": "874137118",
+"frequency_skew": 0.032648563385009766,
+"web_url": "https://www.shazam.com/track/874137118?timeSkew=0.032784224",
+"t_total": 0.5,
+"offset_seconds": 32.00840625
+},
+"23.90|0.800": {
+"matched": true,
+"reason": "match",
+"title": "addiction",
+"artist": "LONOWN & Asenssia",
+"shazam_id": "874216841",
+"frequency_skew": -0.039827167987823486,
+"web_url": "https://www.shazam.com/track/874216841?timeSkew=-0.03997624",
+"t_total": 0.5,
+"offset_seconds": 28.653193359
+},
+"23.90|0.700": {
+"matched": true,
+"reason": "match",
+"title": "addiction (Slowed)",
+"artist": "LONOWN & Asenssia",
+"shazam_id": "874137118",
+"frequency_skew": -0.061650216579437256,
+"web_url": "https://www.shazam.com/track/874137118?timeSkew=-0.061267138",
+"t_total": 0.5,
+"offset_seconds": 32.013664062
+},
+"23.90|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"23.90|1.500": {
+"matched": true,
+"reason": "match",
+"title": "<3 <3 <3",
+"artist": "DDOS HO",
+"shazam_id": "911445716",
+"frequency_skew": 0.005532741546630859,
+"web_url": "https://www.shazam.com/track/911445716?timeSkew=0.0046362877",
+"t_total": 0.5,
+"offset_seconds": 58.055800780999995
+},
+"31.90|0.850": {
+"matched": true,
+"reason": "match",
+"title": "addiction",
+"artist": "LONOWN & Asenssia",
+"shazam_id": "874216841",
+"frequency_skew": 0.020012259483337402,
+"web_url": "https://www.shazam.com/track/874216841?timeSkew=0.019910812",
+"t_total": 0.5,
+"offset_seconds": 38.2515
+},
+"31.90|0.800": {
+"matched": true,
+"reason": "match",
+"title": "addiction",
+"artist": "LONOWN & Asenssia",
+"shazam_id": "874216841",
+"frequency_skew": -0.040092289447784424,
+"web_url": "https://www.shazam.com/track/874216841?timeSkew=-0.04023528",
+"t_total": 0.5,
+"offset_seconds": 38.257316406
+},
+"31.90|0.770": {
+"matched": true,
+"reason": "match",
+"title": "addiction (Slowed)",
+"artist": "LONOWN & Asenssia",
+"shazam_id": "874137118",
+"frequency_skew": 0.032535672187805176,
+"web_url": "https://www.shazam.com/track/874137118?timeSkew=0.03222227",
+"t_total": 0.5,
+"offset_seconds": 42.74460156200001
+}
+}

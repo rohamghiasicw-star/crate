@@ -1,0 +1,160 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Lovin On Me",
+"artist": "Sineval Barros",
+"shazam_id": "896462512",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/896462512?timeSkew=0.00020515919",
+"t_total": 0.5,
+"offset_seconds": 5.976946289000001
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "La F\u00f3rmula",
+"artist": "Frikitona Producer",
+"shazam_id": "422854503",
+"frequency_skew": 0.021986007690429688,
+"web_url": "https://www.shazam.com/track/422854503?timeSkew=0.026752114",
+"t_total": 0.5,
+"offset_seconds": 72.394070312
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "E4 (feat. Sons of Sounds Duo)",
+"artist": "Oliver Handsome",
+"shazam_id": "217806947",
+"frequency_skew": 0.028692126274108887,
+"web_url": "https://www.shazam.com/track/217806947?timeSkew=0.028541207",
+"t_total": 0.5,
+"offset_seconds": 400.619
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Noche de Luna",
+"artist": "Gerardo Benito",
+"shazam_id": "618916007",
+"frequency_skew": 0.01783740520477295,
+"web_url": "https://www.shazam.com/track/618916007?timeSkew=0.023489833",
+"t_total": 0.5,
+"offset_seconds": 23.742263671
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "City Horizons",
+"artist": "Elintseeker",
+"shazam_id": "718077826",
+"frequency_skew": 0.030815601348876953,
+"web_url": "https://www.shazam.com/track/718077826?timeSkew=0.035769105",
+"t_total": 0.5,
+"offset_seconds": 291.550375
+},
+"0.00|0.900": {
+"matched": true,
+"reason": "match",
+"title": "Divine Particles",
+"artist": "Takkra",
+"shazam_id": "350415150",
+"frequency_skew": 0.022974371910095215,
+"web_url": "https://www.shazam.com/track/350415150?timeSkew=0.020993471",
+"t_total": 0.5,
+"offset_seconds": 148.880421875
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Exode",
+"artist": "Alkimix Factory",
+"shazam_id": "822376002",
+"frequency_skew": 0.029642701148986816,
+"web_url": "https://www.shazam.com/track/822376002?timeSkew=0.039051175",
+"t_total": 0.5,
+"offset_seconds": 210.57915625
+},
+"0.00|0.770": {
+"matched": true,
+"reason": "match",
+"title": "Island Paradise",
+"artist": "L.D.B Time to Chill",
+"shazam_id": "873584791",
+"frequency_skew": -0.010815024375915527,
+"web_url": "https://www.shazam.com/track/873584791?timeSkew=-0.0064923167",
+"t_total": 0.5,
+"offset_seconds": 71.778
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "Cumbia Turra Mix",
+"artist": "Turra Mix",
+"shazam_id": "562882301",
+"frequency_skew": 0.03851127624511719,
+"web_url": "https://www.shazam.com/track/562882301?timeSkew=0.034852386",
+"t_total": 0.5,
+"offset_seconds": 232.34890625
+},
+"0.00|0.700": {
+"matched": true,
+"reason": "match",
+"title": "Blah Blah Blah",
+"artist": "Armin van Buuren",
+"shazam_id": "432787043",
+"frequency_skew": 0.00958240032196045,
+"web_url": "https://www.shazam.com/track/432787043?timeSkew=-0.008482873",
+"t_total": 0.5,
+"offset_seconds": 17.830435546
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Noche de Luna",
+"artist": "Gerardo Benito",
+"shazam_id": "618916007",
+"frequency_skew": 0.045044541358947754,
+"web_url": "https://www.shazam.com/track/618916007?timeSkew=0.053431034",
+"t_total": 0.5,
+"offset_seconds": 38.351710937
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "Santa Maria",
+"artist": "DandyLisbon",
+"shazam_id": "870113695",
+"frequency_skew": 0.014032244682312012,
+"web_url": "https://www.shazam.com/track/870113695?timeSkew=0.016629457",
+"t_total": 0.5,
+"offset_seconds": 208.841140625
+},
+"0.00|1.300": {
+"matched": true,
+"reason": "match",
+"title": "New Moon",
+"artist": "Tronic Sound",
+"shazam_id": "71797628",
+"frequency_skew": -0.004340112209320068,
+"web_url": "https://www.shazam.com/track/71797628?timeSkew=-0.015731156",
+"t_total": 0.5,
+"offset_seconds": 310.84225
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

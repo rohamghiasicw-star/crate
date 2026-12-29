@@ -1,0 +1,137 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Chunk Up The Duece (feat. Paul Wall & UGK)",
+"artist": "666ixo.wav",
+"shazam_id": "717869012",
+"frequency_skew": -0.0006441473960876465,
+"web_url": "https://www.shazam.com/track/717869012?timeSkew=0.028329134",
+"t_total": 0.5,
+"offset_seconds": 79.806125
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Dj Rolling Coster",
+"artist": "Vitor Sousa Cavalcanti",
+"shazam_id": "890172531",
+"frequency_skew": 0.0002416372299194336,
+"web_url": "https://www.shazam.com/track/890172531?timeSkew=0.00079989433",
+"t_total": 0.5,
+"offset_seconds": 3.052041503
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Diamonds in My Mouth (feat. Boo)",
+"artist": "Rich Rocka",
+"shazam_id": "406650739",
+"frequency_skew": 0.006594300270080566,
+"web_url": "https://www.shazam.com/track/406650739?timeSkew=0.00921464",
+"t_total": 0.5,
+"offset_seconds": 1.278642578
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Chunk up the Duece",
+"artist": "Swishahouse & Michael Watts",
+"shazam_id": "104876348",
+"frequency_skew": -0.001046597957611084,
+"web_url": "https://www.shazam.com/track/104876348?timeSkew=0.028862357",
+"t_total": 0.5,
+"offset_seconds": 265.1436875
+},
+"18.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Dj Rolling Coster",
+"artist": "Vitor Sousa Cavalcanti",
+"shazam_id": "890172531",
+"frequency_skew": -0.00021475553512573242,
+"web_url": "https://www.shazam.com/track/890172531?timeSkew=-0.00039601326",
+"t_total": 0.5,
+"offset_seconds": 43.048148437
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Chunk up the Deuce",
+"artist": "Lil' Keke",
+"shazam_id": "61139975",
+"frequency_skew": -0.0012879371643066406,
+"web_url": "https://www.shazam.com/track/61139975?timeSkew=0.029748797",
+"t_total": 0.5,
+"offset_seconds": 36.258296875
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Chunk Up The Duece (feat. Paul Wall & UGK)",
+"artist": "666ixo.wav",
+"shazam_id": "717869012",
+"frequency_skew": -0.0006441473960876465,
+"web_url": "https://www.shazam.com/track/717869012?timeSkew=0.03127861",
+"t_total": 0.5,
+"offset_seconds": 85.961023437
+},
+"0.00|0.900": {
+"matched": true,
+"reason": "match",
+"title": "Diamonds in My Mouth",
+"artist": "Sincere of LBP",
+"shazam_id": "232019125",
+"frequency_skew": 0.007600188255310059,
+"web_url": "https://www.shazam.com/track/232019125?timeSkew=0.040534258",
+"t_total": 0.5,
+"offset_seconds": 6.976532226000001
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Chunk Up the Deuce (Chopped & Screwed)",
+"artist": "DJ Fletch & Dj Slugga",
+"shazam_id": "56349520",
+"frequency_skew": -0.008767843246459961,
+"web_url": "https://www.shazam.com/track/56349520?timeSkew=0.022286415",
+"t_total": 0.5,
+"offset_seconds": 302.946
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Diamonds in My Mouth (feat. Boo)",
+"artist": "Rich Rocka",
+"shazam_id": "406650739",
+"frequency_skew": -0.03523474931716919,
+"web_url": "https://www.shazam.com/track/406650739?timeSkew=-0.03468281",
+"t_total": 0.5,
+"offset_seconds": 1.281216552
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

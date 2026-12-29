@@ -1,0 +1,123 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "\u0632\u0627\u0645\u0644 \u064a\u0627\u0644\u0644\u0647 \u0648\u0641\u0642\u0646\u0627",
+"artist": "Issa Allaith",
+"shazam_id": "675055508",
+"frequency_skew": -0.0001208186149597168,
+"web_url": "https://www.shazam.com/track/675055508?timeSkew=-0.00017172098",
+"t_total": 0.5,
+"offset_seconds": 11.076783203000002
+},
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "\u0632\u0627\u0645\u0644 \u064a\u0627\u0644\u0644\u0647 \u0648\u0641\u0642\u0646\u0627",
+"artist": "Issa Allaith",
+"shazam_id": "675055508",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/675055508?timeSkew=0.00015473366",
+"t_total": 0.5,
+"offset_seconds": 17.077427734
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "La Ciudad del Sol",
+"artist": "Omar Camacho & Oscar Maydon",
+"shazam_id": "835600670",
+"frequency_skew": -0.031081318855285645,
+"web_url": "https://www.shazam.com/track/835600670?timeSkew=-0.036820352",
+"t_total": 0.5,
+"offset_seconds": 108.12084375
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "\u0632\u0627\u0645\u0644 \u064a\u0627\u0644\u0644\u0647 \u0648\u0641\u0642\u0646\u0627",
+"artist": "Issa Allaith",
+"shazam_id": "675055508",
+"frequency_skew": -0.00016111135482788086,
+"web_url": "https://www.shazam.com/track/675055508?timeSkew=-0.00010597706",
+"t_total": 0.5,
+"offset_seconds": 23.07628125
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "La Ciudad del Sol",
+"artist": "Omar Camacho & Oscar Maydon",
+"shazam_id": "835600670",
+"frequency_skew": -0.004821181297302246,
+"web_url": "https://www.shazam.com/track/835600670?timeSkew=-0.01090914",
+"t_total": 0.5,
+"offset_seconds": 108.1135
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "\u4e00\u7b11\u6c5f\u6e56 (DJ\u5f39\u9f13\u7248)",
+"artist": "\u95fb\u4eba\u542c\u4e66_",
+"shazam_id": "705996501",
+"frequency_skew": 0.02004837989807129,
+"web_url": "https://www.shazam.com/track/705996501?timeSkew=0.018820047",
+"t_total": 0.5,
+"offset_seconds": 78.191765625
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

@@ -1,0 +1,68 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=-5.3048134e-05",
+"t_total": 0.5,
+"offset_seconds": 81.279804687
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=-0.00012564659",
+"t_total": 0.5,
+"offset_seconds": 75.28153125
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT",
+"artist": "UdieNnx",
+"shazam_id": "817782943",
+"frequency_skew": 0.061588287353515625,
+"web_url": "https://www.shazam.com/track/817782943?timeSkew=0.061420918",
+"t_total": 0.5,
+"offset_seconds": 66.590921875
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT",
+"artist": "UdieNnx",
+"shazam_id": "817782943",
+"frequency_skew": -0.009299993515014648,
+"web_url": "https://www.shazam.com/track/817782943?timeSkew=-0.009459496",
+"t_total": 0.5,
+"offset_seconds": 66.59549218699999
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "FLVR'$ REVENGE INTRO (feat. Blemz!)",
+"artist": "FLVR",
+"shazam_id": "829369355",
+"frequency_skew": -0.03482019901275635,
+"web_url": "https://www.shazam.com/track/829369355?timeSkew=-0.03267187",
+"t_total": 0.5,
+"offset_seconds": 4.697891113
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "STRUCT (Slowed)",
+"artist": "UdieNnx",
+"shazam_id": "817744020",
+"frequency_skew": 0.0,
+"web_url": "https://www.shazam.com/track/817744020?timeSkew=4.374981e-05",
+"t_total": 0.5,
+"offset_seconds": 87.278125
+}
+}

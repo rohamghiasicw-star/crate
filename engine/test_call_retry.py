@@ -24,6 +24,11 @@ usage:  /usr/bin/python3 test_call_retry.py [--page crate.html] [--only A,B] [--
 --expect-old runs against a page WITHOUT the fix and passes when A, B, C and G show the
 offline card (the bug reproduced), which is how the fix is proven to be the cause.
 exit 0 = all pass.
+
+ZERO ERRORS (Wednesday 16 December 2026): "Couldn't reach Addify", "You're offline" and the busy card are gone. D and H
+now end on the rescue card (Listen + Search + Scan the link again), and E holds on the scan screen ("Waiting for a
+connection") and runs by itself when the network is back. INIT pins ZERO_SECS to 0 so D and H show the rescue card
+exactly where the old cards were; the quiet asks after them are test_zero_ui_page.py.
 """
 import argparse, asyncio, json, os, sys, time
 
@@ -40,6 +45,7 @@ BUSY = {"result": "rate_limited", "busy": "shazam", "retry_after": 3, "url": CLI
 
 INIT = r"""
 try{localStorage.setItem('addify-onboarded','1');}catch(e){}
+try{Object.defineProperty(window,'ZERO_SECS',{value:0,writable:false,configurable:false});}catch(e){}   // ZERO ERRORS: see the docstring
 (function(){
   function seen(){try{return JSON.parse(sessionStorage.getItem('t-cards')||'[]');}catch(e){return [];}}
   function note(s){var a=seen(); if(a[a.length-1]!==s){a.push(s); sessionStorage.setItem('t-cards',JSON.stringify(a));}}
@@ -50,7 +56,7 @@ try{localStorage.setItem('addify-onboarded','1');}catch(e){}
   document.addEventListener('DOMContentLoaded',function(){
     var r=document.getElementById('result'), t=document.getElementById('matchttl');
     var look=function(){var b=r&&r.querySelector('.note b');
-      if(b) note('card:'+b.textContent+'|title:'+(t?t.textContent:''));
+      if(b) note('card:'+b.textContent+'|rz:'+(r.querySelector('.bigq.rz')?1:0)+'|title:'+(t?t.textContent:''));
       var h=r&&r.querySelector('h2'); if(h&&h.textContent) note('song:'+h.textContent.trim().slice(0,60));};
     if(r) new MutationObserver(look).observe(r,{childList:true,subtree:true,characterData:true});
   });
@@ -137,6 +143,10 @@ def offline_card(c):
     return [x for x in c if x.startswith("card:You're offline") or x.startswith("card:Couldn't reach")]
 
 
+def rescue_card(c):   # ZERO ERRORS: the card that stands where "Couldn't reach Addify" and the busy card stood
+    return [x for x in c if x.startswith("card:") and "|rz:1|" in x]
+
+
 def song(c):
     return any(x.startswith("song:") or "Retry Test Song" in x for x in c)
 
@@ -162,7 +172,7 @@ async def run_case(pw, html, name, plan, builds=("T1",), steps=None, secs=20):
     if steps:
         out.update(await steps(page, eng, ctx) or {})
     else:
-        await wait_for(page, lambda c: song(c) or bool(offline_card(c)), secs)
+        await wait_for(page, lambda c: song(c) or bool(offline_card(c)) or bool(rescue_card(c)), secs)
         await page.wait_for_timeout(600)
     out["cards"] = await cards(page)
     out["hits"] = dict(eng.hits)
@@ -199,24 +209,25 @@ async def amain(a):
             results.append((r, ok))
         if want("D") and not a.expect_old:
             r = await run_case(pw, html, "D /base always fails, phone online", {"/base": ["net"]}, secs=20)
-            oc = offline_card(r["cards"])
-            ok = (len(oc) == 1 and oc[0].startswith("card:Couldn't reach Addify|title:Try again soon")
+            oc = rescue_card(r["cards"])
+            ok = (len(oc) == 1 and not offline_card(r["cards"])
                   and r["hits"].get("/base") == 4 and not song(r["cards"]))
             results.append((r, ok))
         if want("E") and not a.expect_old:
             async def steps_e(page, eng, ctx):
                 await ctx.set_offline(True)          # /base is held 1.5 s, then dies offline
-                c = await wait_for(page, lambda c: bool(offline_card(c)), 25)
-                first = offline_card(c)
+                await page.wait_for_timeout(12000)   # ZERO ERRORS: the scan holds, no card
+                c = await cards(page)
+                st = await page.evaluate("({app:document.getElementById('app').getAttribute('data-state'), st:(document.querySelector('#dial .wv-st .on')||{}).textContent||''})")
                 hits_off = dict(eng.hits)
                 await ctx.set_offline(False)
-                await wait_for(page, song, 15)
-                return {"first_card": first, "hits_while_offline": hits_off}
-            r = await run_case(pw, html, "E phone offline, then back",
+                await wait_for(page, song, 25)
+                return {"cards_while_offline": c, "held": st, "hits_while_offline": hits_off}
+            r = await run_case(pw, html, "E phone offline (the scan holds), then back (it runs by itself)",
                                {"/base": [("hold", 1.5, "net"), "ok"]}, steps=steps_e)
-            fc = r.get("first_card") or []
-            ok = (len(fc) == 1 and fc[0].startswith("card:You're offline|title:Offline")
-                  and song(r["cards"]))
+            held = r.get("held") or {}
+            ok = (not r.get("cards_while_offline") and held.get("app") == "scanning" and "connection" in held.get("st", "")
+                  and song(r["cards"]) and not offline_card(r["cards"]) and not rescue_card(r["cards"]))
             results.append((r, ok))
         if want("F") and not a.expect_old:
             async def steps_f(page, eng, ctx):
@@ -241,10 +252,9 @@ async def amain(a):
                   r["page_loads"] == 2 and song(r["cards"]) and not offline_card(r["cards"]))
             results.append((r, ok))
         if want("H") and not a.expect_old:
-            r = await run_case(pw, html, "H engine busy: two quiet retries, then the busy card",
+            r = await run_case(pw, html, "H engine busy: two quiet retries, then the rescue card (was the busy card)",
                                {"/base": ["busy"]}, secs=20)
-            ok = (any(x.startswith("card:Addify is busy") for x in r["cards"])
-                  and r["hits"].get("/base") == 3 and not offline_card(r["cards"]))
+            ok = (bool(rescue_card(r["cards"])) and r["hits"].get("/base") == 3 and not offline_card(r["cards"]))
             results.append((r, ok))
     return results
 

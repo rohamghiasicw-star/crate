@@ -504,8 +504,10 @@ def static_checks(L, html):
             "rowProven(" not in s)
     L.check("S5", "ddef685", "2 free scans, lifetime counter (FREE_SCANS=2, key addify-scans-life; cut from 5 on 2026-12-11)",
             re.search(r"var FREE_SCANS\s*=\s*2\s*;", s) is not None and "'addify-scans-life'" in s)
-    L.check("S6", "kfix-9", "Paywall Option A: 'Addify+' sheet, Yearly / Monthly rows, the trial button only when StoreKit sends a trial, old sheet gone",
-            ">Addify+</h2>" in s and "'Yearly'" in s and "'Monthly'" in s and "'Start '+n+'-'+u+' free trial'" in s
+    # PAYWALL LIVE 1219 (Roham approved, Sat 19 Dec 2026): E2 full screen and the onboarding step replace Option A's
+    # 'Addify+' sheet; the promise that carries over is the plans, the store-only trial button and the old sheet gone
+    L.check("S6", "kfix-9,paywall-live-1219", "Paywall E2 (Roham's question), Yearly / Monthly tiles, the trial button only when StoreKit sends a trial, old sheet gone",
+            "not the right version?'" in s and "'Yearly'" in s and "'Monthly'" in s and "'Start '+n+'-'+u+' free trial'" in s
             and re.search(r"pwbuy|class=\"pwc\"|class=\"pwf\"|\.pwc\{|\.pwf\{", s) is None)
     L.check("S7", "ff5a064,b84521e", "YouTube plays inside the app: nocookie embed with playsinline=1",
             "youtube-nocookie.com/embed/" in s and "playsinline=1" in s)

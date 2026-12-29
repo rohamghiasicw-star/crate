@@ -1,0 +1,101 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "devil eyes (sped up)",
+"artist": "efesnipit, okybwse & MiracVR",
+"shazam_id": "826966717",
+"frequency_skew": 4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/826966717?timeSkew=-0.00023418665",
+"t_total": 0.5,
+"offset_seconds": 17.763992187
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Devil Eyes",
+"artist": "Hippie Sabotage",
+"shazam_id": "706969749",
+"frequency_skew": 0.019067883491516113,
+"web_url": "https://www.shazam.com/track/706969749?timeSkew=0.018813133",
+"t_total": 0.5,
+"offset_seconds": 77.205882812
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Devil Eyes",
+"artist": "Hippie Sabotage",
+"shazam_id": "674851787",
+"frequency_skew": 0.035130977630615234,
+"web_url": "https://www.shazam.com/track/674851787?timeSkew=0.033491373",
+"t_total": 0.5,
+"offset_seconds": 1.00162799
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Devil Eyes + Speed Up",
+"artist": "Wiestox & DexaSocial",
+"shazam_id": "811700336",
+"frequency_skew": 0.046283841133117676,
+"web_url": "https://www.shazam.com/track/811700336?timeSkew=0.046311855",
+"t_total": 0.5,
+"offset_seconds": 16.420435546
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Top Billin'",
+"artist": "Vblock Dutch",
+"shazam_id": "585430651",
+"frequency_skew": -0.046933650970458984,
+"web_url": "https://www.shazam.com/track/585430651?timeSkew=-0.04731393",
+"t_total": 0.5,
+"offset_seconds": 19.757099609
+},
+"30.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "devil eyes (sped up)",
+"artist": "efesnipit, okybwse & MiracVR",
+"shazam_id": "826966717",
+"frequency_skew": -4.601478576660156e-05,
+"web_url": "https://www.shazam.com/track/826966717?timeSkew=4.0888786e-05",
+"t_total": 0.5,
+"offset_seconds": 47.757734375
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Devil Eyes",
+"artist": "Hippie Sabotage",
+"shazam_id": "706969749",
+"frequency_skew": 0.019889116287231445,
+"web_url": "https://www.shazam.com/track/706969749?timeSkew=0.018841624",
+"t_total": 0.5,
+"offset_seconds": 42.928597656
+},
+"42.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "devil eyes (sped up)",
+"artist": "efesnipit, okybwse & MiracVR",
+"shazam_id": "826966717",
+"frequency_skew": 4.601478576660156e-05,
+"web_url": "https://www.shazam.com/track/826966717?timeSkew=-0.0004156828",
+"t_total": 0.5,
+"offset_seconds": 59.765277343
+},
+"54.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "devil eyes (sped up)",
+"artist": "efesnipit, okybwse & MiracVR",
+"shazam_id": "826966717",
+"frequency_skew": 0.00048339366912841797,
+"web_url": "https://www.shazam.com/track/826966717?timeSkew=0.0013090372",
+"t_total": 0.5,
+"offset_seconds": 71.7578125
+}
+}

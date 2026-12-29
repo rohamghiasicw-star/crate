@@ -265,6 +265,83 @@ def _ruling(code, sess):
     return r.status_code, msg
 
 
+# WHY A REEL IS NOT PUBLIC (zero-ig, Wed 16 Dec 2026, reel DayHqd3srh5). The logged-out GraphQL said
+# "none" (xig_polaris_media null) and the embed said "The link to this photo or video may be broken",
+# from the droplet (US), the test box (Toronto) and the Mac (home IP) alike, and get_ruling_for_content
+# answered 200 with an empty title, the same as for a public reel. So the card guessed "private,
+# region-locked, or unavailable" and the negative cache kept that guess 10 minutes. Instagram's own
+# oEmbed route answers logged out and says which one it is (measured 16 Dec, curl_cffi Chrome):
+#   200 = public (Dg5V6EoIgvx, Dgpkhf4HMKn), 404 "No Media Match" = deleted (Dd5RwwHomX9, Dd05qIQPGAl),
+#   403 "Private media" = a private account (the 39-character share link DgtHas-FVMODQ_...),
+#   400 "geoblock_required" + "People under 15 can't see this content" = an age-gated account
+#   (DayHqd3srh5: no logged-out viewer anywhere can read it; only the mic can).
+# _verdict asks the old ruling first (its 404 and its "restricted" text are kept as they were) and
+# oEmbed when the ruling says nothing. A "none" that oEmbed calls public is not an answer: it goes
+# to the relays and patience like a "did not answer". Only a confirmed verdict is negative-cached.
+IG_OEMBED = (os.environ.get("CRATE_IG_OEMBED") or "1").strip().lower() not in ("0", "off", "false", "no")
+_AGE_WORDS = ("restricted", "years old", "can't see", "can’t see", "geoblock")
+
+
+def _oembed(code, sess):
+    """Instagram's logged-out oEmbed answer for a post -> (http status or None, json dict)."""
+    try:
+        r = sess.get("https://www.instagram.com/api/v1/oembed/",
+                     params={"url": "https://www.instagram.com/p/%s/" % code},
+                     headers=_API_HDR, timeout=IG_GQL_TIMEOUT)
+    except Exception:
+        return None, {}
+    try:
+        j = r.json()
+    except Exception:
+        j = {}
+    return getattr(r, "status_code", None), (j if isinstance(j, dict) else {})
+
+
+def _verdict(code, sess, memo=None):
+    """What Instagram says about a post a logged-out read could not see.
+    -> {"kind": "gone" | "age" | "private" | "public" | None, "msg": text, "src": ruling | oembed | code}.
+    `memo` (a dict) keeps the answer so one scan asks once."""
+    if memo is not None and "kind" in memo:
+        return memo
+    v = {"kind": None, "msg": "", "src": None}
+    status, msg = _ruling(code, sess) if sess is not None else (None, "")
+    low = msg.lower()
+    if status == 404:
+        v.update(kind="gone", src="ruling")
+    elif msg and any(w in low for w in _AGE_WORDS):
+        v.update(kind="age", msg=msg, src="ruling")
+    elif len(code) > 28:
+        v.update(kind="private", src="code")
+    elif sess is not None:
+        if IG_OEMBED:
+            st, j = _oembed(code, sess)
+            m = " ".join(str(j.get(k) or "") for k in ("message", "title", "description")).strip()
+            mlow = m.lower()
+            if st == 200 and (j.get("author_name") or j.get("media_id")):
+                v.update(kind="public", src="oembed")
+            elif st == 404:
+                v.update(kind="gone", src="oembed")
+            elif st == 403 or "private media" in mlow:
+                v.update(kind="private", src="oembed")
+            elif st == 400 and any(w in mlow for w in _AGE_WORDS):
+                v.update(kind="age", msg=(j.get("title") or j.get("description") or "").strip(),
+                         src="oembed")
+            v["oembed_st"] = st
+    if memo is not None:
+        memo.update(v)
+        return memo
+    return v
+
+
+class Unreadable(RuntimeError):
+    """A post the logged-out routes could not read. str() keeps the old wording (crate.html's error
+    card matches on it). `kind` is the reason for the page: age | gone | private | photo | busy.
+    `confirmed` = Instagram itself said so (only those are negative-cached)."""
+    def __init__(self, msg, kind, confirmed=False):
+        RuntimeError.__init__(self, msg)
+        self.kind, self.confirmed = kind, confirmed
+
+
 def _logged_out_reel(code, page, sess, retry=True, timeout=None, info=None):
     """Embed first (one request, carries the naming). If it withholds the video, the
     logged-out GraphQL query. -> (result or None, why) where why explains a None:
@@ -367,7 +444,7 @@ def _try_row(route, t0, code, info, why, relay=None):
     """One tlog row per attempt (direct, each relay, the direct retry): what Instagram said."""
     _tlog("ig_try", time.time() - t0, code=code, route=route, relay=relay, why=why,
           **{k: info.get(k) for k in ("embed_st", "embed_kind", "gql_st", "gql_kind",
-                                      "gql2_st", "gql2_kind") if k in info})
+                                      "gql2_st", "gql2_kind", "verdict") if k in info})
 
 
 def _relay_reel(code):
@@ -463,6 +540,14 @@ def _cookie_reel(url):
         "Cookie": cookie, "Referer": "https://www.instagram.com/reel/%s/" % code})
     with urllib.request.urlopen(req, timeout=30) as r:
         item = json.load(r)["items"][0]
+    return _item_reel(code, item, mid)
+
+
+def _item_reel(code, item, mid=None):
+    """One media item in Instagram's private-API shape (media/<id>/info items[0]) -> the reel dict.
+    Shared by the owner's login backup and the paid route (_paid_reel), which answers the same shape."""
+    if mid is None:
+        mid = item.get("pk") or str(item.get("id") or "").split("_")[0]
     out = {"code": code, "media_id": str(mid), "music": None, "video_url": None,
            "thumbnail": None, "owner": (item.get("user") or {}).get("username"), "caption": ""}
     vv = item.get("video_versions") or []
@@ -607,7 +692,7 @@ def fetch_reel(url, direct=True, login_on_fail=True, info=None, retry_blocked=Tr
     info = {} if info is None else info
     sess = None
     t0 = time.time()
-    dinfo = {}
+    dinfo, vmemo = {}, {}
     if direct:
         if HAVE_CFFI:
             try:
@@ -617,6 +702,13 @@ def fetch_reel(url, direct=True, login_on_fail=True, info=None, retry_blocked=Tr
         page = _embed_page(code, sess, info=dinfo)
         r, why = _logged_out_reel(code, page, sess, info=dinfo)
         route = "direct"
+        if why in ("none", "gated") and sess is not None:
+            # Instagram says the post is public, yet this read saw nothing: not an answer
+            v = _verdict(code, sess, vmemo)
+            dinfo["verdict"] = v.get("kind")
+            if v.get("kind") == "public":
+                why = "fail"
+                vmemo.clear()
         if not (r and r.get("video_url")):
             _try_row("direct", t0, code, dinfo, why)
     else:
@@ -650,11 +742,12 @@ def fetch_reel(url, direct=True, login_on_fail=True, info=None, retry_blocked=Tr
     # a measured block on this IP, or a relay reading what this IP could not: get_reel cools down
     block = _blocked(dinfo) or (direct and route == "relay")
     info.update(route=route, block=block, direct=direct, relay_tries=tries, why=why,
-                **{k: dinfo[k] for k in ("embed_st", "embed_kind", "gql_st", "gql_kind") if k in dinfo})
+                **{k: dinfo[k] for k in ("embed_st", "embed_kind", "gql_st", "gql_kind", "verdict")
+                   if k in dinfo})
     _tlog("ig_route", time.time() - t0, code=code, route=route, why=why, relay_tries=tries,
           relay=relay, via=(r or {}).get("via") or ("embed" if r else None), direct=direct,
-          block=block, **{k: dinfo[k] for k in ("embed_st", "embed_kind", "gql_st", "gql_kind")
-                          if k in dinfo})
+          block=block, **{k: dinfo[k] for k in ("embed_st", "embed_kind", "gql_st", "gql_kind",
+                                                "verdict") if k in dinfo})
     if r and r.get("video_url"):
         return r
     # LOGGED-IN FALLBACK - off unless IG_LOCAL_SESSION=1.
@@ -683,7 +776,7 @@ def fetch_reel(url, direct=True, login_on_fail=True, info=None, retry_blocked=Tr
                 raise RuntimeError("instagram account limits who can see this post (age restricted)")
         except Exception:
             pass
-    raise RuntimeError(_why_unreadable(code, why, sess))
+    raise _unreadable(code, why, sess, vmemo)
 
 
 # THE LOGIN BACKUP ON THE SERVER (CRATE_IG_COOKIE_REEL, 2026-12-13). On the droplet every failed
@@ -718,8 +811,15 @@ def _cookie_reel_on():
 IG_CACHE_H = float(os.environ.get("CRATE_IG_CACHE_H") or 24)
 IG_NEG_S = float(os.environ.get("CRATE_IG_NEG_S") or 600)
 IG_COOL_S = float(os.environ.get("CRATE_IG_COOL_S") or 180)
-IG_PATIENCE_S = float(os.environ.get("CRATE_IG_PATIENCE_S") or 30)
-IG_PATIENCE_STEPS = (5.0, 15.0)
+# ZERO ERRORS (zero-ig, 16 Dec 2026): 30 s / two retries covered a short gap only. The measured windows
+# were 147 s (13 Dec 10:44-10:46, DeXagCbtScT failed 7 times) and ~3 min (20:02-20:05). Patience is
+# now 60 s over four retries (+5, +15, +30, +45 s), each through fresh relays, and every try first
+# looks for the phone's own read (PHONE FETCH) in case it landed late. The page's step line keeps
+# moving ("Instagram is slow, still trying (n)"), so its 30 s liveness bound never cuts the scan;
+# the page's own 20 s auto-retry then adds a second 60 s pass.
+IG_PATIENCE_S = float(os.environ.get("CRATE_IG_PATIENCE_S") or 60)
+IG_PATIENCE_STEPS = tuple(float(x) for x in (os.environ.get("CRATE_IG_PATIENCE_STEPS")
+                                             or "5,15,30,45").split(",") if x.strip())
 IG_PATIENCE_GAP = 2.0      # at least this long between the end of one try and the next
 IG_CACHE_MAX = 2000
 _CACHE_LOCK = threading.Lock()
@@ -797,15 +897,230 @@ def _cool(why):
         _tlog("ig_cool", IG_COOL_S, why=why)
 
 
+# PAID ROUTE (CRATE_IG_PAID_KEY, unset = off; zero-ig 16 Dec 2026, NOT turned on, Roham's call). Two
+# kinds of post have no logged-out reader anywhere, so no phone, relay or residential IP changes them:
+#   - a photo post with a song (Dgpkhf4HMKn, DgaJBv-BNQN, DgtHas-...: the embed, the logged-out
+#     GraphQL product, the post page and oEmbed carry no music field; media/<id>/info answers 401
+#     require_login; the PolarisPostActionLoadPostQuery doc answers "Rate limit exceeded" 1675004
+#     logged out; measured from the Mac's home IP 16 Dec);
+#   - an age-gated account (DayHqd3srh5, oEmbed 400 geoblock_required).
+# A data API that reads Instagram with its OWN logged-in accounts answers both in Instagram's
+# private-API shape (items[0] with music_metadata / clips_metadata), which _item_reel already maps
+# (a photo post comes back with the track's own audio_url, which get_source scans like a reel).
+# Default vendor: HikerAPI GET /v2/media/info/by/code, header x-access-key (openapi.json read
+# 16 Dec; pay as you go, no monthly fee). Addify sends only the shortcode, never a cookie. Used
+# only for the kinds in CRATE_IG_PAID_FOR (default photo,age) and only after every free route.
+# Measured 17 Dec against the real API (Konnor's key): the answer is wrapped in media_or_ad, which
+# _paid_reel unwraps. tlog ig_paid (ok, why, kind, secs); the key is never logged.
+IG_PAID_KEY = (os.environ.get("CRATE_IG_PAID_KEY") or "").strip()
+IG_PAID_URL = (os.environ.get("CRATE_IG_PAID_URL")
+               or "https://api.hikerapi.com/v2/media/info/by/code").strip()
+IG_PAID_FOR = {x.strip() for x in (os.environ.get("CRATE_IG_PAID_FOR") or "photo,age").split(",")
+               if x.strip()}
+IG_PAID_TIMEOUT = float(os.environ.get("CRATE_IG_PAID_TIMEOUT_S") or 12)
+
+
+def _paid_reel(code, kind):
+    """The paid route for a post no free route could read, or None (off, kind not covered, no
+    answer, nothing playable). Never raises."""
+    if not IG_PAID_KEY or (kind not in IG_PAID_FOR and kind != "nosound") or not HAVE_CFFI:
+        return None
+    t0, why, out = time.time(), None, None
+    base = code[:-28] if len(code) > 28 else code
+    try:
+        r = _cr.get(IG_PAID_URL, params={"code": base}, headers={"x-access-key": IG_PAID_KEY,
+                                                                  "accept": "application/json"},
+                    impersonate="chrome", timeout=IG_PAID_TIMEOUT)
+        st = getattr(r, "status_code", None)
+        j = r.json() if st == 200 else {}
+        # HikerAPI v2 wraps the post as {"media_or_ad": {...}, "status": "ok"} (measured 17 Dec
+        # on photo post DgELVu2jo7_: music_metadata inside, _item_reel maps it to the track audio).
+        if isinstance(j, dict) and isinstance(j.get("media_or_ad"), dict):
+            j = j["media_or_ad"]
+        items = (j.get("items") if isinstance(j, dict) else None) or (
+            [j] if isinstance(j, dict) and (j.get("pk") or j.get("code")) else [])
+        if st != 200:
+            why = "http %s" % st
+        elif not items:
+            why = "no item"
+        else:
+            out = _item_reel(code, items[0])
+            if not (out.get("video_url") or out.get("audio_url")):
+                why, out = "no media", None
+    except Exception as e:
+        why = "error:%s" % type(e).__name__
+    _tlog("ig_paid", time.time() - t0, code=code, kind=kind, ok=out is not None, why=why)
+    if out is not None:
+        out["via"] = "paid"
+    return out
+
+
+def sound_read(code):
+    """NO SOUND 1223: the track of a reel whose free copies came as a mute video. Logged out, Instagram leaves a
+    licensed song out of the file and names nothing ("Original audio"); the paid read carries the song's name and
+    its own audio file, but not on every answer, so it is asked twice.
+    -> a reel dict with audio_url and music, no video, or None. Kept in the reel cache: a rescan costs nothing."""
+    import copy
+    for _ in range(2):
+        r = _paid_reel(code, "nosound")
+        if r and r.get("audio_url"):
+            r["video_url"] = None
+            ttl = _cache_ttl(r, time.time())
+            if IG_CACHE_H > 0 and ttl > 60:
+                _cache_put(_REEL_CACHE, code, time.time() + ttl, copy.deepcopy(r))
+            return r
+    return None
+
+
+# PAID HINTS (CRATE_IG_PAID_HINTS, play-1218, default off: Roham's call, each read costs ~$0.02).
+# Instagram comments need a logged-in session (0 rows on the server), and the audio page's most
+# viral reel (the move tiktok-sound-id makes on TikTok) has no logged-out route at all. HikerAPI
+# reads both with its own accounts (openapi.json read 18 Dec 2026):
+#   GET /v2/media/info/by/code  clips_metadata.original_sound_info: audio_asset_id, original_media_id,
+#                               audio_parts (songs Instagram itself found inside an original audio)
+#   GET /v2/track/by/id         the audio page: items[].media with play_count (the viral reel)
+#   GET /v2/media/comments      15 comments per read, Instagram's own ranking
+# At most IG_PAID_HINTS_CALLS reads a scan and IG_PAID_HINTS_DAY a day per process; every read
+# writes one `ig_hiker` tlog row (path, status, secs, code; never the key). The engine asks for
+# this only when no crown is near by a set point of the hunt (crate_engine IG_PAID_AFTER_S).
+# Measured 18 Dec on 7 no-crown reels: the reel's own top 15 comments named no song on any of
+# them (2 had a "Song?" ask; the one reply read named the base song), so it ships off.
+IG_PAID_HINTS = (os.environ.get("CRATE_IG_PAID_HINTS") or "off").strip().lower() in ("1", "on", "true", "yes")
+IG_PAID_HINTS_CALLS = int(os.environ.get("CRATE_IG_PAID_HINTS_CALLS") or 3)
+IG_PAID_HINTS_DAY = int(os.environ.get("CRATE_IG_PAID_HINTS_DAY") or 20)
+IG_HIKER_BASE = (os.environ.get("CRATE_IG_HIKER_BASE") or "https://api.hikerapi.com").rstrip("/")
+_HIKER_DAY = {"day": None, "n": 0}
+_HIKER_LOCK = threading.Lock()
+
+
+def _hiker(path, params, code, budget):
+    """One HikerAPI GET -> parsed JSON or None. `budget` is the scan's own [left] counter."""
+    if not (IG_PAID_KEY and HAVE_CFFI) or budget[0] <= 0:
+        return None
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    with _HIKER_LOCK:
+        if _HIKER_DAY["day"] != day:
+            _HIKER_DAY.update(day=day, n=0)
+        if _HIKER_DAY["n"] >= IG_PAID_HINTS_DAY:
+            _tlog("ig_hiker", 0.0, path=path, code=code, skipped="day_cap", n=_HIKER_DAY["n"])
+            return None
+        _HIKER_DAY["n"] += 1
+        n = _HIKER_DAY["n"]
+    budget[0] -= 1
+    t0, st, j = time.time(), None, None
+    try:
+        r = _cr.get(IG_HIKER_BASE + path, params=params,
+                    headers={"x-access-key": IG_PAID_KEY, "accept": "application/json"},
+                    impersonate="chrome", timeout=IG_PAID_TIMEOUT)
+        st = getattr(r, "status_code", None)
+        j = r.json() if st == 200 else None
+    except Exception as e:
+        st = "error:%s" % type(e).__name__
+    _tlog("ig_hiker", time.time() - t0, path=path, code=code, status=st, n_today=n, ok=j is not None)
+    return j
+
+
+def _hiker_rows(j, owners=()):
+    """/v2/media/comments -> rows shaped like tiktok_comments (text, meta)."""
+    r = (j or {}).get("response") if isinstance(j, dict) else None
+    out = []
+    for c in ((r or {}).get("comments") or []):
+        t = (c.get("text") or "").strip()
+        if not t:
+            continue
+        who = (c.get("user") or {}).get("username")
+        m = {"likes": int(c.get("comment_like_count") or 0), "who": who}
+        if who and who.lower() in owners:
+            m["creator"] = True
+        out.append((t, m))
+    return out
+
+
+def paid_hint_rows(url, poster=None):
+    """CRATE_IG_PAID_HINTS: (rows, info) for a reel no free route can read comments for. rows are
+    tiktok_comments-shaped; info says which reads ran, the audio page's top reel and Instagram's
+    own audio_parts names ("Artist - Title"). ([], info) when off or nothing came back."""
+    info = {"calls": 0, "top": None, "parts": [], "why": None}
+    code = parse_code(url)
+    if not (IG_PAID_HINTS and IG_PAID_KEY and code):
+        info["why"] = "off"
+        return [], info
+    budget = [IG_PAID_HINTS_CALLS]
+    owners = {(p or "").lower() for p in ([poster] if isinstance(poster, str) else (poster or [])) if p}
+    base = code[:-28] if len(code) > 28 else code
+    mid = str(shortcode_to_mediaid(base))
+    read_mid = mid
+    j = _hiker("/v2/media/info/by/code", {"code": base}, code, budget)
+    m = (j or {}).get("media_or_ad") if isinstance(j, dict) else None
+    osi = (((m or {}).get("clips_metadata") or {}).get("original_sound_info") or {}) if m else {}
+    for p in (osi.get("audio_parts") or []):
+        try:
+            mi = p.get("music_info") or p
+            a = (mi.get("music_asset_info") or mi)
+            t, ar = a.get("title"), a.get("display_artist")
+            if t:
+                info["parts"].append("%s - %s" % (ar, t) if ar else t)
+        except Exception:
+            continue
+    aid = osi.get("audio_asset_id")
+    src_mid = str(osi.get("original_media_id") or "")
+    if src_mid and src_mid != mid:
+        read_mid = src_mid                  # the sound came from another reel: its comments
+        info["top"] = {"media_id": src_mid, "why": "original_media_id"}
+    elif aid:
+        jt = _hiker("/v2/track/by/id", {"track_id": str(aid)}, code, budget)
+        items = (((jt or {}).get("response") or {}).get("items") or []) if isinstance(jt, dict) else []
+        best = None
+        for it in items:
+            md = (it or {}).get("media") or {}
+            if not md.get("pk"):
+                continue
+            pc = int(md.get("play_count") or md.get("ig_play_count") or 0)
+            if best is None or pc > best[0]:
+                best = (pc, str(md.get("pk")), md.get("code"), int(md.get("comment_count") or 0))
+        if best and best[1] != mid and best[3] > 0:
+            read_mid = best[1]
+            info["top"] = {"media_id": best[1], "code": best[2], "plays": best[0], "why": "audio_page"}
+    jc = _hiker("/v2/media/comments", {"id": read_mid}, code, budget)
+    rows = _hiker_rows(jc, owners)
+    info["calls"] = IG_PAID_HINTS_CALLS - budget[0]
+    info["rows"] = len(rows)
+    return rows, info
+
+
+def _ask_phone(phone, code, timeout=None):
+    """The phone's read, waiting up to `timeout` (None = phone_fetch's own WAIT_S, 0 = only if it has
+    landed). An older callable that takes no timeout is asked only for the first, full wait."""
+    try:
+        if timeout is None:
+            return phone(code)
+        try:
+            return phone(code, timeout)
+        except TypeError:
+            return None, "timeout"
+    except Exception as e:
+        return None, "error:%s" % type(e).__name__
+
+
+def _phone_route(pr, code, secs, late=False):
+    _tlog("ig_route", secs, code=code, route="phone", why=None, relay_tries=0, relay=None,
+          via=pr.get("via"), direct=False, block=False, **({"late": True} if late else {}))
+    return pr
+
+
 def get_reel(url, phone=None):
     """fetch_reel with the reel cache, the cooldown and patience (GET_REEL above).
 
-    PHONE FETCH (CRATE_PHONE_FETCH, phone_fetch.py). `phone` is a callable(code) -> (result or
-    None, why) that waits a few seconds for the scanning phone's own logged-out read of this reel
-    and returns it already checked (Instagram CDN link, matching shortcode and media id). It is
-    asked only after the reel cache misses. A phone answer is used for this scan and NEVER put in
-    the reel cache (it is client input); its result carries phone=True. Anything else (no answer
-    in time, a refusal, a check that failed) falls through to the server's own read, unchanged."""
+    PHONE FETCH (CRATE_PHONE_FETCH, phone_fetch.py). `phone` is a callable(code[, timeout]) ->
+    (result or None, why) that waits a few seconds for the scanning phone's own logged-out read of
+    this reel and returns it already checked (Instagram CDN link, matching shortcode and media id).
+    It is asked first, right after the reel cache misses, and asked AGAIN (no wait) before every
+    server retry and before any error leaves here, so a phone read that lands late still wins over
+    an error card. A phone answer is used for this scan and NEVER put in the reel cache (it is
+    client input); its result carries phone=True.
+
+    Errors are ig.Unreadable (a RuntimeError, same wording as before) with .kind = age | gone |
+    private | photo | busy. Only a verdict Instagram itself gave (.confirmed) is negative-cached."""
     import copy
     code = parse_code(url)
     if not code:
@@ -816,22 +1131,28 @@ def get_reel(url, phone=None):
         if hit is not None:
             _tlog("ig_cache", 0.0, code=code, kind="hit")
             return copy.deepcopy(hit)
+    tp = time.time()
     if phone is not None:
-        t0 = time.time()
-        try:
-            pr, pwhy = phone(code)
-        except Exception as e:
-            pr, pwhy = None, "error:%s" % type(e).__name__
+        pr, pwhy = _ask_phone(phone, code)
         if pr and (pr.get("video_url") or pr.get("audio_url")):
-            _tlog("ig_route", time.time() - t0, code=code, route="phone", why=None,
-                  relay_tries=0, relay=None, via=pr.get("via"), direct=False, block=False)
-            return pr
-        _tlog("ig_phone", time.time() - t0, code=code, ok=False, why=pwhy)
+            return _phone_route(pr, code, time.time() - tp)
+        _tlog("ig_phone", time.time() - tp, code=code, ok=False, why=pwhy)
+
+    def late_phone():
+        # the phone's read may have landed after the first wait (or a page retry re-read it)
+        if phone is None:
+            return None
+        pr2, w2 = _ask_phone(phone, code, 0)
+        if pr2 and (pr2.get("video_url") or pr2.get("audio_url")):
+            return _phone_route(pr2, code, time.time() - tp, late=True)
+        return None
+
     if IG_NEG_S > 0:
-        msg = _cache_get(_NEG_CACHE, code, now)
-        if msg is not None:
+        neg = _cache_get(_NEG_CACHE, code, now)
+        if neg is not None:
             _tlog("ig_cache", 0.0, code=code, kind="neg")
-            raise RuntimeError(msg)
+            msg, kind = neg if isinstance(neg, tuple) else (neg, None)
+            raise Unreadable(msg, kind, confirmed=True)
     t0 = time.time()
     steps = list(IG_PATIENCE_STEPS) if IG_PATIENCE_S > 0 else []
     n = 0
@@ -846,16 +1167,31 @@ def get_reel(url, phone=None):
             if info.get("block"):
                 _cool("embed %s/%s gql %s/%s" % (info.get("embed_st"), info.get("embed_kind"),
                                                   info.get("gql_st"), info.get("gql_kind")))
+            pr = late_phone()
+            if pr is not None:
+                return pr
             if "did not answer" not in msg:
-                if IG_NEG_S > 0:
-                    _cache_put(_NEG_CACHE, code, time.time() + IG_NEG_S, msg)
+                if IG_NEG_S > 0 and getattr(e, "confirmed", False):
+                    _cache_put(_NEG_CACHE, code, time.time() + IG_NEG_S, (msg, getattr(e, "kind", None)))
+                pd = _paid_reel(code, getattr(e, "kind", None))
+                if pd is not None:
+                    return pd
                 raise
             if not steps or time.time() - t0 >= IG_PATIENCE_S:
                 _tlog("ig_patience", time.time() - t0, code=code, tries=n + 1, ok=False)
+                pd = _paid_reel(code, "busy")
+                if pd is not None:
+                    return pd
                 raise
             n += 1
             _wait_note("Instagram is slow, still trying (%d)" % n)
-            time.sleep(max(IG_PATIENCE_GAP, t0 + steps.pop(0) - time.time()))
+            until = time.time() + max(IG_PATIENCE_GAP, t0 + steps.pop(0) - time.time())
+            if phone is not None:
+                # wait on the phone's slot instead of a blind sleep: a late read is taken at once
+                pr2, _w = _ask_phone(phone, code, max(0.0, until - time.time()))
+                if pr2 and (pr2.get("video_url") or pr2.get("audio_url")):
+                    return _phone_route(pr2, code, time.time() - tp, late=True)
+            time.sleep(max(0.0, until - time.time()))
             continue
         if info.get("block"):
             _cool("relay read it")
@@ -868,27 +1204,35 @@ def get_reel(url, phone=None):
         return r
 
 
-def _why_unreadable(code, why, sess):
-    """One honest sentence for a reel no logged-out route could read."""
+def _unreadable(code, why, sess, memo=None):
+    """One honest sentence for a post no logged-out route could read, as an Unreadable error:
+    the wording crate.html matches on, the kind the page shows, and whether Instagram said so."""
     if why == "photo":
-        return ("instagram photo post: Instagram only shows the song on photo posts "
-                "to logged-in viewers")
+        return Unreadable("instagram photo post: Instagram only shows the song on photo posts "
+                          "to logged-in viewers", "photo", confirmed=True)
     if why == "fail":
-        return "instagram did not answer (busy or rate limited), try again in a minute"
-    # "none" / "gated" / no embed page: ask Instagram's own accessibility verdict once.
-    status, msg = _ruling(code, sess) if sess is not None else (None, "")
-    if status == 404:
-        return "instagram video is unavailable (deleted or private)"
-    low = msg.lower()
-    if msg and ("restricted" in low or "years old" in low or "can't see" in low
-                or "can\u2019t see" in low):
-        return "instagram account limits who can see this post (age restricted: %s)" % msg[:80]
-    if len(code) > 28:
-        return "instagram reel is private (only the account's followers can see it)"
+        return Unreadable("instagram did not answer (busy or rate limited), try again in a minute",
+                          "busy")
+    # "none" / "gated" / no embed page: Instagram's own verdict (ruling, then oEmbed), asked once
+    v = _verdict(code, sess, memo)
+    kind, msg = v.get("kind"), v.get("msg") or ""
+    if kind == "gone":
+        return Unreadable("instagram video is unavailable (deleted or private)", "gone", True)
+    if kind == "age":
+        return Unreadable("instagram account limits who can see this post (age restricted: %s)"
+                          % msg[:80], "age", True)
+    if kind == "private":
+        return Unreadable("instagram reel is private (only the account's followers can see it)",
+                          "private", True)
     if why == "gated":
-        return ("instagram reel is private, region-locked, or limited to logged-in viewers"
-                + (" (%s)" % msg[:80] if msg else ""))
-    return "instagram reel is private, region-locked, or unavailable"
+        return Unreadable("instagram reel is private, region-locked, or limited to logged-in viewers"
+                          + (" (%s)" % msg[:80] if msg else ""), "private")
+    return Unreadable("instagram reel is private, region-locked, or unavailable", "private")
+
+
+def _why_unreadable(code, why, sess):
+    """The sentence alone (older callers and tests)."""
+    return str(_unreadable(code, why, sess))
 
 
 if __name__ == "__main__":

@@ -14,7 +14,10 @@ promise-ledger mock engine. No network, no live server: every outside request is
        addify:entitlements event asks for the status and Plus turning on ends it; when the wait ends the button
        comes back with the line cleared
   C4   The paywall shows "Addify Plus" on screen (a line under the "Addify+" title), the title stays "Addify+" in the
-       h2 (ledger S6), the rows still read Yearly / Monthly, and the code comment says so
+       h2 (ledger S6), the rows still read Yearly / Monthly, and the code comment says so.
+       PAYWALL LIVE 1219: E2 (Roham's approved copy, word for word) has no "Addify+" title and no "Addify Plus
+       subscription" line. C4 now checks what carries the name: the dialog "Addify Plus" and the tiles' names
+       "Addify Plus Yearly / Monthly" (on screen Yearly / Monthly), and prints whether the name is on screen.
   C5   Safe area (env(safe-area-inset-top)=59px, bottom=34px) at 440x956, 393x852 and 375x667: at every scroll
        position of the result card, nothing but the strip is in the top 59 px (hit-test and pixels), and the strip
        sits under an open paywall
@@ -37,6 +40,8 @@ promise-ledger mock engine. No network, no live server: every outside request is
 
 Usage: python engine/test_round5c.py [--file engine/crate.html] [--yml .github/workflows/page-tests.yml] [--only 1,28]
        PW_BROWSER=chromium to use Chromium instead of WebKit (WebKit is the iOS engine).
+  ZERO ERRORS 2026-12-16: C6 (busy) and C28 (dead engine, silent network) set ZERO_SECS=0, so the rescue card shows
+  exactly where the busy and "didn't answer" cards did; the quiet asks after them are test_zero_ui_page.py.
 """
 import argparse, asyncio, base64, hashlib, json, os, re, struct, sys, time
 from urllib.parse import quote
@@ -318,7 +323,7 @@ async def main(html, yml, only):
                 key = await pg.evaluate("()=>localStorage.getItem('addify-pw-pending')")   # ROUND 6 (IAP-R6-03): localStorage
                 await pg.reload(wait_until="load"); await pg.wait_for_timeout(900)
                 await pg.evaluate("()=>{var o=document.getElementById('onb'); if(o) o.hidden=true; var s=document.getElementById('splash'); if(s) s.hidden=true;}")
-                polling = await pg.evaluate("()=>!!pendT&&PW_BUYING==='%s'&&PW_NOTE===%s" % (YR_ID, json.dumps(PEND)))
+                polling = await pg.evaluate("()=>!!pendT&&PW_BUYING==='%s'&&PW_NOTE===%s" % (MO_ID, json.dumps(PEND)))
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(500); rl = await pg.evaluate(PW)
                 n0 = rl["status"]
                 await pg.evaluate("()=>{__sk.pro=true; window.dispatchEvent(new CustomEvent('addify:entitlements'));}")
@@ -326,14 +331,14 @@ async def main(html, yml, only):
                 on = await pg.evaluate("()=>({pw:!document.getElementById('paywall').hidden, pro:PRO, buying:PW_BUYING, key:localStorage.getItem('addify-pw-pending'), status:__calls.filter(function(c){return c.op==='status';}).length, pill:(document.getElementById('scanpill')||{}).textContent})")
                 errs = list(pg.errs); await close(ctx)
                 # the wait ends (the stored deadline passes): the button comes back and the line goes
-                ctx, pg = await page(init=scans(5) + "try{localStorage.setItem('addify-pw-pending',JSON.stringify({id:'%s',until:Date.now()+1800}));}catch(e){}" % YR_ID)
+                ctx, pg = await page(init=scans(5) + "try{localStorage.setItem('addify-pw-pending',JSON.stringify({id:'%s',until:Date.now()+1800}));}catch(e){}" % MO_ID)
                 await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(400); w0 = await pg.evaluate(PW)
                 await pg.wait_for_timeout(1800); w1 = await pg.evaluate(PW)
                 errs += pg.errs; await close(ctx)
-                ok = (a["msg"] == PEND and a["goDis"] and all(a["plansDis"]) and a["buys"] == [YR_ID]
-                      and a2["buys"] == [YR_ID] and a2["checked"] == ["true", "false"]
+                ok = (a["msg"] == PEND and a["goDis"] and all(a["plansDis"]) and a["buys"] == [MO_ID]
+                      and a2["buys"] == [MO_ID] and a2["checked"] == ["true", "false"]
                       and r["open"] and r["msg"] == PEND and r["goDis"] and all(r["plansDis"])
-                      and bool(key) and json.loads(key)["id"] == YR_ID and polling
+                      and bool(key) and json.loads(key)["id"] == MO_ID and polling
                       and rl["msg"] == PEND and rl["goDis"] and all(rl["plansDis"]) and rl["checked"] == ["true", "false"]
                       and not on["pw"] and on["pro"] and on["buying"] is False and on["key"] is None and on["status"] > n0 and on["pill"] == "Unlimited"
                       and w0["msg"] == PEND and w0["goDis"] and not w1["goDis"] and not w1["msg"] and not any(w1["plansDis"])
@@ -350,24 +355,19 @@ async def main(html, yml, only):
                 ctx, pg = await page(w=375, h=667, init=scans(3))
                 await pg.evaluate("()=>openPaywall()")
                 await until(pg, "()=>document.querySelectorAll('#pwb .pwplan').length===2", 6); await pg.wait_for_timeout(400)
-                d = await pg.evaluate(r"""()=>{var f=document.getElementById('pwfull'), h=document.getElementById('pwh'), r=f?f.getBoundingClientRect():null,
-                    cs=f?getComputedStyle(f):null, go=document.getElementById('pwgo').getBoundingClientRect();
-                  var row=document.querySelector('#pwb .pwplan'), c=row.cloneNode(true); c.style.visibility='hidden'; row.parentNode.appendChild(c);
-                  var b=c.querySelector('.pwname b'), tag=c.querySelector('.pwtag'); b.textContent='Addify Plus Yearly';
-                  var fit={nameTop:b.getBoundingClientRect().top, tagTop:tag?tag.getBoundingClientRect().top:null, nameW:b.getBoundingClientRect().width,
-                           room:c.querySelector('.pwname').getBoundingClientRect().width}; c.remove();
-                  return {full:f?f.textContent:null, shown:!!r&&r.width>0&&r.height>0&&r.top>=0&&r.bottom<=innerHeight&&cs.visibility!=='hidden'&&cs.display!=='none',
-                    color:cs&&cs.color, title:h&&h.textContent, tag:h&&h.tagName, below:!!r&&!!h&&r.top>=h.getBoundingClientRect().bottom-1,
-                    rows:[].map.call(document.querySelectorAll('#pwb .pwplan .pwname b'),function(x){return x.textContent;}),
-                    sheetText:document.querySelector('#paywall .pws').innerText, goBottom:go.bottom, vh:innerHeight, fit:fit};}""")
+                d = await pg.evaluate(r"""()=>{var S=document.querySelector('#paywall .pwes'), h=document.getElementById('pwh'), go=document.getElementById('pwgo').getBoundingClientRect();
+                  return {dialog:S&&S.getAttribute('aria-label'), title:h&&h.textContent, tag:h&&h.tagName,
+                    rows:[].map.call(document.querySelectorAll('#pwb .pwplan .tn'),function(x){return x.textContent;}),
+                    names:[].map.call(document.querySelectorAll('#pwb .pwplan'),function(x){return x.getAttribute('aria-label');}),
+                    nameOnScreen:/Addify Plus/.test(S?S.innerText:''), goBottom:go.bottom, vh:innerHeight};}""")
                 await close(ctx)
-                ok = (d["full"] == "Addify Plus subscription" and d["shown"] and d["below"] and d["title"] == "Addify+" and d["tag"] == "H2"
-                      and "Addify Plus" in d["sheetText"] and sorted(d["rows"]) == ["Monthly", "Yearly"]
-                      and ">Addify+</h2>" in html and "is on screen too, in the line under the title (#pwfull)" in html)
-                check("C4", "The paywall shows 'Addify Plus subscription' under the 'Addify+' h2 at 375x667; rows read Yearly / Monthly; "
-                            "the comment at the title says where the full name is (row fit measured: see evidence when run with R5C_VERBOSE=1)",
+                ok = (d["dialog"] == "Addify Plus" and d["title"] == "Found the song but not the right version?" and d["tag"] == "H2"
+                      and sorted(d["rows"]) == ["Monthly", "Yearly"] and d["goBottom"] <= d["vh"]
+                      and any(n.startswith("Addify Plus Yearly") for n in d["names"]) and any(n.startswith("Addify Plus Monthly") for n in d["names"]))
+                check("C4", "E2 at 375x667: Roham's question in the h2, tiles read Yearly / Monthly, the dialog named 'Addify Plus' and the tiles "
+                            "'Addify Plus Yearly / Monthly' (the name on screen: see evidence with R5C_VERBOSE=1)",
                       ok, d)
-                if os.environ.get("R5C_VERBOSE") == "1": print("   C4 evidence:", json.dumps(d["fit"]), "goBottom", d["goBottom"], "vh", d["vh"])
+                if os.environ.get("R5C_VERBOSE") == "1": print("   C4 evidence: 'Addify Plus' on screen:", d["nameOnScreen"], "goBottom", d["goBottom"], "vh", d["vh"])
         except Exception as e:
             check("C4", "section finished", False, "%s: %s" % (type(e).__name__, str(e)[:300]))
 
@@ -393,7 +393,8 @@ async def main(html, yml, only):
                         rows.append({"y": y, "bad": bad, "uniform": await pg.evaluate(UNIFORM, base64.b64encode(png).decode())})
                     await pg.evaluate("()=>window.scrollTo(0,0)")
                     await pg.evaluate("()=>openPaywall()"); await pg.wait_for_timeout(400)
-                    under = await pg.evaluate("()=>{var e=document.elementFromPoint(20,30); return e?e.id||e.className:'';}")
+                    # PAYWALL LIVE 1219: E2 is full screen, so what is hit there is inside #paywall (its dialog), not a backdrop
+                    under = await pg.evaluate("()=>{var e=document.elementFromPoint(20,30); return e?(e.closest&&e.closest('#paywall')?'paywall':e.id||e.className):'';}")
                     out["%dx%d" % (w, h)] = {"maxy": maxy, "rows": rows, "pw_on_top": under, "errs": pg.errs}
                     await close(ctx)
                 m2.stop()
@@ -421,9 +422,12 @@ async def main(html, yml, only):
                 await pg.reload(wait_until="load"); await pg.wait_for_timeout(900)
                 res["paywall"] = {"pw": pw, "un": await pg.evaluate(UN), "errs": pg.errs}; await close(ctx)
                 busy = {"result": "rate_limited", "busy": "shazam", "retry_after": 1, "quiet": False}
-                ctx, pg = await page(init=seed(u1, 2), routes={"/base?": answer(busy)}); await retry(pg)
+                ctx, pg = await page(init=seed(u1, 2), routes={"/base?": answer(busy)})
+                await pg.evaluate("()=>{ZERO_SECS=0;}")   # ZERO ERRORS 2026-12-16: the rescue card where the busy card was
+                await retry(pg)
                 await until(pg, "()=>!busy&&document.getElementById('app').getAttribute('data-state')==='locked'", 20); await pg.wait_for_timeout(500)
-                res["busy"] = {"un": await pg.evaluate(UN), "card": (await pg.evaluate("()=>document.getElementById('result').innerText"))[:120], "errs": pg.errs}
+                res["busy"] = {"un": await pg.evaluate(UN), "card": (await pg.evaluate("()=>document.getElementById('result').innerText"))[:120],
+                               "rescue": await pg.evaluate("()=>!!document.querySelector('#result .bigq.rz')"), "errs": pg.errs}
                 await close(ctx)
                 ctx, pg = await page(init=seed(u1, 2), routes={"/base?": hold}); await retry(pg); await pg.wait_for_timeout(1200)
                 await pg.evaluate("()=>goHome()"); await pg.wait_for_timeout(500)
@@ -436,7 +440,7 @@ async def main(html, yml, only):
                 ctx, pg = await page(init=seed(u5, 2)); await retry(pg)
                 await until(pg, "()=>!busy&&document.getElementById('app').getAttribute('data-state')==='locked'", 20); await pg.wait_for_timeout(500)
                 res["nomatch"] = {"un": await pg.evaluate(UN), "errs": pg.errs}; await close(ctx)
-                ok = (res["paywall"]["pw"] and res["paywall"]["un"] == [u1] and res["busy"]["un"] == [u1] and "busy" in res["busy"]["card"].lower()
+                ok = (res["paywall"]["pw"] and res["paywall"]["un"] == [u1] and res["busy"]["un"] == [u1] and res["busy"]["rescue"]
                       and res["back"]["un"] == [u1] and res["found"]["un"] == [] and res["found"]["finds"] >= 1 and res["nomatch"]["un"] == [u5]
                       and not any(v["errs"] for v in res.values()))
                 check("C6", "Retry keeps the 'Not matched yet' row on the paywall, a busy engine and Back; found and in Finds removes it; "
@@ -686,19 +690,19 @@ async def main(html, yml, only):
                         try: await route.fulfill(status=200, content_type="application/json", body=json.dumps({"pct": 20, "label": "Reading the clip"}))
                         except Exception: pass
                     ctx, pg = await page(init=CLOCK + scans(1), routes={"/base?": hold, "/progress": prog})
-                    await pg.evaluate("()=>{SCAN_STILL=8000;}")
+                    await pg.evaluate("()=>{SCAN_STILL=8000; ZERO_SECS=0;}")   # ZERO ERRORS: the rescue card at the cut
                     await go(pg, clip(56)); await pg.wait_for_timeout(3000)
                     st["dead"] = True
                     await away(pg, 60, "events"); t_back = time.time()
-                    end = await until(pg, "()=>/didn.t answer just now/.test(document.getElementById('result').innerText)", 25)
+                    end = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')", 25)
                     out["dead"] = {"ended": bool(end), "at": round(time.time() - t_back, 1), "errs": pg.errs}
                     await close(ctx)
                     # nothing answered at all before the hide: 'Couldn't reach Addify' LIVE_BOUND after the return
                     ctx, pg = await page(init=CLOCK + scans(1), routes={"/base?": hold, "/progress": hold, "/health": hold})
-                    await pg.evaluate("()=>{LIVE_BOUND=6000;}")
+                    await pg.evaluate("()=>{LIVE_BOUND=6000; ZERO_SECS=0;}")
                     await go(pg, clip(57)); await pg.wait_for_timeout(4500)
                     await away(pg, 60, "events"); t_back = time.time()
-                    end = await until(pg, "()=>/reach Addify|didn.t answer/i.test(document.getElementById('result').innerText)", 25)
+                    end = await until(pg, "()=>!!document.querySelector('#result .bigq.rz')", 25)
                     out["silent-net"] = {"ended": bool(end), "at": round(time.time() - t_back, 1),
                                          "card": (await pg.evaluate("()=>document.getElementById('result').innerText"))[:100], "errs": pg.errs}
                     await close(ctx)

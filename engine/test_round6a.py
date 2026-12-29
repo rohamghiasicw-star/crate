@@ -245,7 +245,7 @@ async def main(html, yml, only):
         # ---------------- A2 (IAP-R6-02): the You card and Upgrade before the first answer ----------------
         try:
             if want(2):
-                YOU = r"""()=>{nav('profile'); var b=document.getElementById('profbody'), sp=b.querySelector('.avarow span:not(.ava)'),
+                YOU = r"""()=>{nav('profile'); var b=document.getElementById('profbody'), sp=b.querySelector('.pfplan'),
                     u=b.querySelector('.upcard'), o=document.getElementById('paywall');
                   return {line:sp?sp.textContent:'', up:!!u&&!u.hidden&&u.getBoundingClientRect().height>0, pw:!!o&&!o.hidden};}"""
                 out = {}

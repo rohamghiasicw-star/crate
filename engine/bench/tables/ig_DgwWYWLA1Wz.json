@@ -1,0 +1,46 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Struggle (Slowed)",
+"artist": "onimanxd",
+"shazam_id": "845053723",
+"frequency_skew": -4.029273986816406e-05,
+"web_url": "https://www.shazam.com/track/845053723?timeSkew=0.00042378902",
+"t_total": 0.5,
+"offset_seconds": 6.782763183
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Struggle",
+"artist": "onimanxd",
+"shazam_id": "845208844",
+"frequency_skew": -0.033264100551605225,
+"web_url": "https://www.shazam.com/track/845208844?timeSkew=-0.033225894",
+"t_total": 0.5,
+"offset_seconds": 5.473645996
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "7th Dimension",
+"artist": "SkyYamaha",
+"shazam_id": "674944771",
+"frequency_skew": 0.015203595161437988,
+"web_url": "https://www.shazam.com/track/674944771?timeSkew=0.015525937",
+"t_total": 0.5,
+"offset_seconds": 199.99084375
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Struggle (Super Slowed)",
+"artist": "onimanxd",
+"shazam_id": "844691370",
+"frequency_skew": 0.011258959770202637,
+"web_url": "https://www.shazam.com/track/844691370?timeSkew=0.010097504",
+"t_total": 0.5,
+"offset_seconds": 8.091575683
+}
+}

@@ -9,6 +9,7 @@ node with stand-ins for the native handler, /health and fetch: no browser, no en
   P4  a TikTok link or a private Instagram link (code + 28): no pf
   P5  a native refusal still reaches the engine as {ok:false, why:'page'}, so it stops waiting
   P6  call('/base') adds &pf= and nothing else does
+  P7  a retry after a FAILED phone read reads again under the same id (and only once)
 Run: /usr/bin/python3 engine/test_phone_fetch_page.py"""
 import json, os, re, shutil, subprocess, sys, unittest
 
@@ -49,6 +50,14 @@ if(step==='other'){native(); engineInfo={phone_fetch:{on:true}};
   out.ids.push(pfStart('https://vt.tiktok.com/ZSXWjGrqT/'));
   out.ids.push(pfStart('https://www.instagram.com/reel/Dg5V6EoIgvx'+'a'.repeat(28)+'/'));}
 if(step==='refuse'){native('refuse'); engineInfo={phone_fetch:{on:true}}; out.ids.push(pfStart(R));}
+if(step==='reread'){native(); engineInfo={phone_fetch:{on:true}};
+  var n=0, pm=window.webkit.messageHandlers.addifyIG.postMessage;
+  window.webkit.messageHandlers.addifyIG.postMessage=function(m){n++;
+    if(n===1){out.asked.push(m); return Promise.resolve({v:1,ok:false,code:m.code,why:'net'});}
+    return pm(m);};
+  out.ids.push(pfStart(R));
+  setTimeout(function(){out.ids.push(pfStart(R));
+    setTimeout(function(){out.ids.push(pfStart(R));},10);},10);}
 setTimeout(function(){console.log(JSON.stringify(out));},50);
 """
 
@@ -92,6 +101,16 @@ class Page(unittest.TestCase):
         self.assertFalse(b["ok"])
         self.assertEqual(b["why"], "page")
         self.assertEqual(b["code"], "Dg5V6EoIgvx")
+
+    def test_p7_a_failed_phone_read_is_read_again_on_the_retry(self):
+        # zero-ig 16 Dec 2026: a retry used to reuse the failed answer and never ask the phone again
+        o = run("reread")
+        pf = o["ids"][0]
+        self.assertRegex(pf, r"^p[a-f0-9]{32}$")
+        self.assertEqual(o["ids"], [pf, pf, pf])                # same scan, same id throughout
+        self.assertEqual(len(o["asked"]), 2)                    # failed read, then one re-read only
+        self.assertEqual([p["body"]["ok"] for p in o["posts"]], [False, True])
+        self.assertTrue(all(p["u"].endswith(pf) for p in o["posts"]))
 
     def test_p6_only_base_carries_pf(self):
         i = PAGE.index("function call(path,url,opt){")

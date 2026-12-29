@@ -1,0 +1,101 @@
+{
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "help_urself",
+"artist": "Ezekiel",
+"shazam_id": "629257176",
+"frequency_skew": 0.03720366954803467,
+"web_url": "https://www.shazam.com/track/629257176?timeSkew=0.03641486",
+"t_total": 0.5,
+"offset_seconds": 18.561357421
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "help_urself",
+"artist": "Ezekiel",
+"shazam_id": "629257176",
+"frequency_skew": 0.0370783805847168,
+"web_url": "https://www.shazam.com/track/629257176?timeSkew=0.03703034",
+"t_total": 0.5,
+"offset_seconds": 6.107331542
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Help_Urself (Remix)",
+"artist": "ZHXN",
+"shazam_id": "664937489",
+"frequency_skew": 0.027930140495300293,
+"web_url": "https://www.shazam.com/track/664937489?timeSkew=0.028346777",
+"t_total": 0.5,
+"offset_seconds": 2.5869914549999997
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "help_urself (spedup)",
+"artist": "spedup & 1LoveCraft",
+"shazam_id": "670023573",
+"frequency_skew": 0.015421748161315918,
+"web_url": "https://www.shazam.com/track/670023573?timeSkew=0.01584053",
+"t_total": 0.5,
+"offset_seconds": 4.484067871000001
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "help_urself (slowed)",
+"artist": "Ezekiel",
+"shazam_id": "584102235",
+"frequency_skew": 0.021633267402648926,
+"web_url": "https://www.shazam.com/track/584102235?timeSkew=0.022811651",
+"t_total": 0.5,
+"offset_seconds": 6.711580078
+},
+"30.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "help_urself",
+"artist": "Ezekiel",
+"shazam_id": "629257176",
+"frequency_skew": 0.036618947982788086,
+"web_url": "https://www.shazam.com/track/629257176?timeSkew=0.037453294",
+"t_total": 0.5,
+"offset_seconds": 37.229363281
+},
+"24.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "help_urself",
+"artist": "Ezekiel",
+"shazam_id": "629257176",
+"frequency_skew": 0.03778862953186035,
+"web_url": "https://www.shazam.com/track/629257176?timeSkew=0.03663373",
+"t_total": 0.5,
+"offset_seconds": 31.007501953
+},
+"42.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "help_urself",
+"artist": "Ezekiel",
+"shazam_id": "629257176",
+"frequency_skew": 0.03712010383605957,
+"web_url": "https://www.shazam.com/track/629257176?timeSkew=0.036953807",
+"t_total": 0.5,
+"offset_seconds": 49.681640625
+},
+"54.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "help_urself",
+"artist": "Ezekiel",
+"shazam_id": "629257176",
+"frequency_skew": 0.03833210468292236,
+"web_url": "https://www.shazam.com/track/629257176?timeSkew=0.03549087",
+"t_total": 0.5,
+"offset_seconds": 62.128695312000005
+}
+}

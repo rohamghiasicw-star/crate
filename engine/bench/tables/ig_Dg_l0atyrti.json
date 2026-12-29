@@ -1,0 +1,141 @@
+{
+"6.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "clarity (remiix)",
+"artist": "Eliias",
+"shazam_id": "836651668",
+"frequency_skew": -0.04113548994064331,
+"web_url": "https://www.shazam.com/track/836651668?timeSkew=-0.04473871",
+"t_total": 0.5,
+"offset_seconds": 44.63065625
+},
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Revolution",
+"artist": "Like Mike & Dimitri Vegas",
+"shazam_id": "274066431",
+"frequency_skew": -0.007611393928527832,
+"web_url": "https://www.shazam.com/track/274066431?timeSkew=-0.015174508",
+"t_total": 0.5,
+"offset_seconds": 47.585777343000004
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "No Clarity (Instrumental)",
+"artist": "Finesse God",
+"shazam_id": "642284618",
+"frequency_skew": 0.011340498924255371,
+"web_url": "https://www.shazam.com/track/642284618?timeSkew=0.008549094",
+"t_total": 0.5,
+"offset_seconds": 70.659695312
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "clarity (remiix)",
+"artist": "Eliias",
+"shazam_id": "836651668",
+"frequency_skew": -0.0417402982711792,
+"web_url": "https://www.shazam.com/track/836651668?timeSkew=-0.04514414",
+"t_total": 0.5,
+"offset_seconds": 50.365820312000004
+},
+"0.00|0.900": {
+"matched": true,
+"reason": "match",
+"title": "Clarity (Remix)",
+"artist": "Pemandu Karaoke Sedih JJ Remix",
+"shazam_id": "837357498",
+"frequency_skew": -0.03088623285293579,
+"web_url": "https://www.shazam.com/track/837357498?timeSkew=-0.039832592",
+"t_total": 0.5,
+"offset_seconds": 37.41919531200001
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "clarity (remiix)",
+"artist": "Eliias",
+"shazam_id": "836651668",
+"frequency_skew": 0.036118149757385254,
+"web_url": "https://www.shazam.com/track/836651668?timeSkew=0.03169608",
+"t_total": 0.5,
+"offset_seconds": 38.893542968
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "No Clarity (Instrumental)",
+"artist": "Finesse God",
+"shazam_id": "642284618",
+"frequency_skew": 0.03833210468292236,
+"web_url": "https://www.shazam.com/track/642284618?timeSkew=0.035197496",
+"t_total": 0.5,
+"offset_seconds": 70.65388281199999
+},
+"0.00|1.180": {
+"matched": true,
+"reason": "match",
+"title": "Remedy",
+"artist": "Moneytalk",
+"shazam_id": "599033605",
+"frequency_skew": 0.006788969039916992,
+"web_url": "https://www.shazam.com/track/599033605?timeSkew=0.04250002",
+"t_total": 0.5,
+"offset_seconds": 9.54080371
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "Clarity!",
+"artist": "b4rn",
+"shazam_id": "693172156",
+"frequency_skew": 0.00873708724975586,
+"web_url": "https://www.shazam.com/track/693172156?timeSkew=0.029740691",
+"t_total": 0.5,
+"offset_seconds": 22.504357421
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

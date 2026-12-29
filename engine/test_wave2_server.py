@@ -15,6 +15,8 @@ os.environ.update({"ADDIFY_CORRECTIONS": os.path.join(TMP, "corrections.json"),
                    "CRATE_PERSIST_CACHE": "0", "PORT": "8989", "ADDIFY_X_ALERT": "0",
                    "CRATE_TIMING": TLOG})
 sys.path.insert(0, HERE)
+for _k in ("CRATE_BEST_SO_FAR", "CRATE_AUDIO_GATE", "CRATE_RECENT_BUDGET"):
+    os.environ.pop(_k, None)     # CACHEBUSY 1218: this file pins the default (30 min, RAM) soft hold
 import server as S          # noqa: E402
 import verify as V          # noqa: E402
 

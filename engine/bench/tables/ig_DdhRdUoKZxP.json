@@ -1,0 +1,46 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Gata Only (Slowed)",
+"artist": "NightGTA, killumusic & Polyphagus",
+"shazam_id": "714933045",
+"frequency_skew": -0.00027614831924438477,
+"web_url": "https://www.shazam.com/track/714933045?timeSkew=-0.006233752",
+"t_total": 0.5,
+"offset_seconds": 188.993328125
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "GATA ONLY",
+"artist": "DENO INC. & SDM Nation",
+"shazam_id": "709604359",
+"frequency_skew": -0.0312764048576355,
+"web_url": "https://www.shazam.com/track/709604359?timeSkew=-0.036099017",
+"t_total": 0.5,
+"offset_seconds": 169.49975
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "GATA ONLY",
+"artist": "DENO INC. & SDM Nation",
+"shazam_id": "709604359",
+"frequency_skew": 0.03870248794555664,
+"web_url": "https://www.shazam.com/track/709604359?timeSkew=0.033388495",
+"t_total": 0.5,
+"offset_seconds": 169.49865625
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Gata Only (Slowed)",
+"artist": "FloyyMenor & Cris MJ",
+"shazam_id": "824242007",
+"frequency_skew": 0.0003625154495239258,
+"web_url": "https://www.shazam.com/track/824242007?timeSkew=-0.0068825483",
+"t_total": 0.5,
+"offset_seconds": 222.297140625
+}
+}

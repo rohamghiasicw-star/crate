@@ -299,7 +299,7 @@ async def main(html, yml, only):
                     await pg.focus("#pwr"); await pg.keyboard.press("Space"); await pg.wait_for_timeout(700)
                     r["restore"] = {"calls": await pg.evaluate("()=>__calls.filter(function(c){return c.op==='restore';}).length"),
                                     "ae": await pg.evaluate(AE), "msg": await pg.evaluate("()=>{var m=document.getElementById('pwm'); return m&&!m.hidden?m.textContent:'';}"),
-                                    "y": await pg.evaluate("()=>{var s=document.querySelector('#paywall .pws'); return s?s.scrollTop:-1;}")}
+                                    "y": await pg.evaluate("()=>{var s=document.querySelector('#paywall .pwes'); return s?s.scrollTop:-1;}")}
                     r["errs"] = pg.errs
                     res[theme] = r
                     await close(ctx)
@@ -309,7 +309,7 @@ async def main(html, yml, only):
                     got = [(x[1]["focus"], x[1]["checked"]) for x in r.get("keys", [])]
                     gos = [x[1]["go"] for x in r.get("keys", [])]
                     ok = ok and r["start"]["focus"] == "0" and r["start"]["checked"] == "true,false" and got == want_keys
-                    ok = ok and gos[0] == "Continue" and gos[1] == "Start 3-day free trial"
+                    ok = ok and gos[0] == "Start 3-day free trial" and gos[1] == "Continue"
                     ok = ok and r["restore"]["calls"] == 1 and r["restore"]["ae"].get("id") == "pwr" \
                         and r["restore"]["msg"] == "No active subscription found on this Apple ID." and not r["errs"]
                 check("C5", "Paywall: the arrow keys move the plan selection and the focus together (down, up, right, left, "

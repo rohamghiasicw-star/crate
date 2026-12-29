@@ -1,0 +1,40 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Darlana Cinnemon Baby",
+"artist": "KURDAYETI",
+"shazam_id": "875531386",
+"frequency_skew": 0.012073874473571777,
+"web_url": "https://www.shazam.com/track/875531386?timeSkew=0.011651516",
+"t_total": 0.5,
+"offset_seconds": -2.9725947259999996
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": true,
+"reason": "match",
+"title": "Cinnamon Girl",
+"artist": "Lana Del Rey",
+"shazam_id": "481972015",
+"frequency_skew": 0.008899569511413574,
+"web_url": "https://www.shazam.com/track/481972015?timeSkew=0.0039737225",
+"t_total": 0.5,
+"offset_seconds": 39.068324218
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Cinnamon Girl",
+"artist": "Lana Del Rey",
+"shazam_id": "860912765",
+"frequency_skew": 0.019913673400878906,
+"web_url": "https://www.shazam.com/track/860912765?timeSkew=0.019932628",
+"t_total": 0.5,
+"offset_seconds": 1.844576293
+}
+}

@@ -27,3 +27,6 @@ mobile/dist/
 engine/corrections.json
 engine/corrections.json.lock
 engine/fixqueue.jsonl
+
+# other people's reels: on the server only, never in this public repo (onbflags.py, CRATE_ONB_EX_DIR)
+engine/onb_ex/

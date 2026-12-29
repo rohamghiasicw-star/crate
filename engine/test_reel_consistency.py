@@ -98,6 +98,11 @@ class owner_lock_off(object):
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # OWNERS ONLY (2026-12-17): this suite covers the 2026-12-11 vote, which now runs only with
+        # CRATE_CHECK_TRUSTED_ONLY=0; the default (a stranger's tick is feedback only) is in
+        # test_cache_1217.py
+        self._trusted = S.CHECK_TRUSTED_ONLY
+        S.CHECK_TRUSTED_ONLY = False
         for d in (S.CACHE, S._FAIL_AT, S.SOUND_CACHE, S.VID_CACHE, S.SHORT_MAP, S._REPLAY,
                   S._RECENT, S.SESSIONS):
             d.clear()
@@ -110,6 +115,7 @@ class Base(unittest.TestCase):
 
     def tearDown(self):
         S.E._fast_full, S._source_is_dead = self._ff, self._dead
+        S.CHECK_TRUSTED_ONLY = self._trusted
 
     @staticmethod
     def _no_net(u):

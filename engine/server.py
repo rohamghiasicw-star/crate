@@ -30,11 +30,14 @@ import find_song as FS
 import phone_probes as P     # on-device ShazamKit, off unless CRATE_PHONE_PROBES=1
 import phone_fetch as PF     # the phone reads the Instagram reel, off unless CRATE_PHONE_FETCH=1
 import push as PUSH          # one notification when a hunt the user left ends, off unless CRATE_PUSH=1
+import onbflags as ONBF       # ONBOARDING 1214: the Try-it onboarding, off unless CRATE_ONB_TRYIT=owners|1
+import metacfg as METACFG     # META KEYS: /cfg/meta, {} unless CRATE_META_APP_ID + CRATE_META_CLIENT_TOKEN are set
 # APPLYALL 2026-09-29: per-client limits, strict link check, internal pages closed. All off
 # unless ADDIFY_RATE_LIMIT / ADDIFY_STRICT_LINKS / ADDIFY_CLOSE_INTERNAL are set.
 import ratelimit as RL
 import vidcache as VC          # SPEED FIX 1: the video key and what a saved answer may be
 import owners as OWN          # OWNER LOCK 2026-12-11: which requests come from Roham or Konnor
+import sharelink as SL         # SEND TO A FRIEND 2026-12-15: addify.app/s/<id>, the friend's page for one find
 RL.configure(tlog=E.tlog)     # rl_seen / rl_refuse rows, only when CRATE_TIMING is set
 import find_song as _FS
 
@@ -460,6 +463,17 @@ def _corr_sync(store):
         if want != (r.get("correction") or {}).get("url"):
             _vid_drop(vk, "correction")
             dv += 1
+    for vk, e in list(globals().get("NAMES", {}).items()):       # CACHE 1217: a corrected reel
+        if store.by_key.get(vk) is not None or _corr_want(store, (e or {}).get("url") or "", {}):
+            _name_drop(vk, "correction")                         # names from its correction scan
+            dv += 1
+    for vk, g in list(globals().get("GATE_STORE", {}).items()):  # CACHEBUSY 1218: a gated row
+        r = (g or {}).get("res") or {}
+        ce = store.by_key.get(vk)
+        want = ce["right_url"] if ce is not None else _corr_want(store, r.get("url") or "", r)
+        if want != (r.get("correction") or {}).get("url"):
+            _gate_drop(vk, "correction")
+            dv += 1
     E.tlog("corrections_sync", 0.0, entries=len(store.entries), urls=du, sounds=ds, vids=dv)
 
 
@@ -542,8 +556,17 @@ def _disk_open():
     # SPEED FIX 1: the url/sound rows keep their rule (code md5 + PERSIST_TTL). The video rows
     # ("vid": confirmed answers, "short": short link -> resolved link) carry VC.VID_EPOCH and
     # live VC.VID_TTL_S from when they were made, so a deploy no longer empties them.
-    db.execute("DELETE FROM kv WHERE kind NOT IN ('vid', 'short') AND (epoch != ? OR t < ?)",
+    db.execute("DELETE FROM kv WHERE kind NOT IN ('vid', 'short', 'name', 'soft', 'gate') "
+               "AND (epoch != ? OR t < ?)",
                (_DISK["epoch"], time.time() - PERSIST_TTL))
+    # CACHEBUSY 1218: best-so-far ('soft') and audio-gated ('gate') rows carry VC.VID_EPOCH and
+    # their own lifetime (checked again on load); a row older than the longest one any of them
+    # can have goes here
+    db.execute("DELETE FROM kv WHERE kind IN ('soft', 'gate') AND (epoch != ? OR t < ?)",
+               (VC.VID_EPOCH, time.time() - max(VC.VID_TTL_S, BSF_TTL_S, BSF_BARE_TTL_S)))
+    # CACHE 1217: name rows carry VC.VID_EPOCH and live NAME_TTL_S from when they were made
+    db.execute("DELETE FROM kv WHERE kind = 'name' AND (epoch != ? OR t < ?)",
+               (VC.VID_EPOCH, time.time() - NAME_TTL_S))
     # OWNER LOCK: an owner-locked answer is written under epoch 'owner' (_disk_put) and is never
     # purged here, by age or by a CRATE_VID_EPOCH bump; only an owner's X, a correction or an
     # admin delete removes it (_vid_drop)
@@ -568,7 +591,7 @@ def _disk_put(kind, key, val, t=None):
             else:
                 # SPEED FIX 1: video rows carry their own epoch and their CREATED time, so a
                 # re-verify never extends the 90 days
-                ep = VC.VID_EPOCH if kind in ("vid", "short") else _DISK["epoch"]
+                ep = VC.VID_EPOCH if kind in ("vid", "short", "name", "soft", "gate") else _DISK["epoch"]
                 if kind == "vid" and _owner_held(val.get("res")):
                     ep = OWNER_EPOCH          # OWNER LOCK: kept for good (_disk_open)
                 db.execute("INSERT OR REPLACE INTO kv VALUES (?,?,?,?,?)",
@@ -623,7 +646,53 @@ def _disk_load():
                 nv += 1
     except Exception:
         pass
-    E.tlog("persist_cache_load", 0.0, urls=nu, sounds=ns, vids=nv, shorts=len(SHORT_MAP))
+    nn = 0
+    try:                        # CACHE 1217: the name rows, under the video epoch
+        with _DISK_LOCK:
+            db = _disk_open()
+            nrows = db.execute("SELECT k, t, v FROM kv WHERE kind = 'name' AND epoch = ? "
+                               "AND t >= ? ORDER BY t DESC LIMIT ?",
+                               (VC.VID_EPOCH, time.time() - NAME_TTL_S, VID_MAX)).fetchall()
+        for k, t, v in nrows:
+            try:
+                val = json.loads(v)
+            except Exception:
+                continue
+            if k not in NAMES and isinstance(val.get("base"), dict):
+                val["t"] = float(t)
+                NAMES[k] = val
+                nn += 1
+    except Exception:
+        pass
+    nsft = ngt = 0
+    if BEST_SO_FAR or AUDIO_GATE:
+        try:                    # CACHEBUSY 1218: best-so-far and audio-gated rows
+            with _DISK_LOCK:
+                db = _disk_open()
+                grows = db.execute("SELECT kind, k, t, v FROM kv WHERE kind IN ('soft', 'gate') "
+                                   "AND epoch = ? ORDER BY t DESC LIMIT ?",
+                                   (VC.VID_EPOCH, BSF_MAX + GATE_MAX)).fetchall()
+            for kind, k, t, v in grows:
+                try:
+                    val = json.loads(v)
+                except Exception:
+                    continue
+                if not isinstance(val.get("res"), dict):
+                    continue
+                val["t"] = float(t)
+                if kind == "soft" and _bsf_on() and k not in VID_CACHE:
+                    e = dict(val, soft=True)
+                    if not VC.expired(e):
+                        VID_CACHE[k] = e
+                        nsft += 1
+                elif kind == "gate" and AUDIO_GATE and k not in GATE_STORE and val.get("fp"):
+                    if not VC.expired(val) and (val.get("kind") == "vid" or _bsf_on()):
+                        GATE_STORE[k] = val
+                        ngt += 1
+        except Exception:
+            pass
+    E.tlog("persist_cache_load", 0.0, urls=nu, sounds=ns, vids=nv, shorts=len(SHORT_MAP), names=nn,
+           **({"soft": nsft, "gate": ngt} if (BEST_SO_FAR or AUDIO_GATE) else {}))
     return nu, ns
 
 
@@ -713,11 +782,17 @@ def _short_lookup(u):
 
 
 E.SHORT_LOOKUP = _short_lookup
+# ZERO TT: this scan's phone read of a TikTok (the page asked tikwm from the phone, phone_fetch.py,
+# CRATE_TT_PHONE off by default). PF.CUR is bound for the length of the /base call, the same thread
+# tiktok_fetch runs on.
+E.TT_PHONE_LOOKUP = lambda: PF.tiktok_for(PF.CUR.get())
 
 
 def _vid_disk(vk, e):
     _disk_put("vid", vk, {k: e.get(k) for k in ("res", "base", "meta", "tv", "td")},
               t=e.get("t"))
+    if BEST_SO_FAR:
+        _disk_put("soft", vk, None)      # CACHEBUSY 1218: a stored row replaces a held one on disk too
 
 
 def _vid_drop(vk, why="drop"):
@@ -730,6 +805,8 @@ def _vid_drop(vk, why="drop"):
             return False
         e = VID_CACHE.pop(vk, None)
     _disk_put("vid", vk, None)
+    if BEST_SO_FAR:
+        _disk_put("soft", vk, None)      # CACHEBUSY 1218: a best-so-far row lives on disk too
     E.tlog("vid_drop", 0.0, vkey=vk, why=why, had=e is not None)
     return e is not None
 
@@ -778,8 +855,8 @@ def _vid_get(vk, check_dead=True):
     # a row saved under an older, looser confirmed() rule (unsure / withheld crown, before
     # 2026-10-07) is dropped on read, so the good rows survive without a CRATE_VID_EPOCH bump
     ok, why = VC.confirmed(e.get("res"))
-    if not ok and e.get("soft") and why in _SOFT_WHY:
-        return e                 # CRATE_SOFT_CACHE: held on purpose, for SOFT_TTL_S only
+    if not ok and e.get("soft") and (why in _SOFT_WHY or (e.get("bsf") and _bsf_on())):
+        return e                 # CRATE_SOFT_CACHE / CRATE_BEST_SO_FAR: held on purpose, for its ttl
     _own = _owner_held(e.get("res"))
     if not ok and not _own and not (PROVEN_ON and not _owner_on()
                                     and (e.get("res") or {}).get("user_locked")
@@ -814,13 +891,13 @@ def _vid_replayed(res):
 
 # ------------------------------------------------ ONE REEL, ONE BEST ANSWER (2026-12-10)
 # ig:Dgt_4yINZ5f (UdieNnx - AKAI super slowed) crowned SoundCloud arala1320 at figure 100
-# ("Matched - exact version") at 23:18 UTC 12-09, then crowned YouTube Y9PFExaF1xY at figure
+# ("Matched - exact version", now "Matched, exact version") at 23:18 UTC 12-09, then crowned YouTube Y9PFExaF1xY at figure
 # 90 ("closest version") for another user at 00:06 UTC 12-10. Both scans logged
 # vid_skip why=phone_named: the phone's ShazamKit named the song, so _vid_put and _cache_put
 # kept the answer out of every shared store and the second scan hunted from nothing (the
 # hunt races its downloads, so it landed on a weaker row). The deploy between them was not
 # what lost it: it was never saved.
-#   1. A PROVEN crown (_proven: the crown prints figure 100, the page's own "Matched - exact
+#   1. A PROVEN crown (_proven: the crown prints figure 100, the page's own "Matched, exact
 #      version", and VC.confirmed passes) goes in the video store (kind 'vid', survives
 #      deploys) even when a phone named the song, when the crowned upload's own title (fetched
 #      by the server, audio-verified against the clip by the server) names that song and its
@@ -869,7 +946,7 @@ _PROVEN_LINK_HOSTS = ("shazam.com", "apple.com")
 def _proven(res):
     """True for a proven exact crown: a found, confirmed answer whose crown prints figure 100
     (_row_figure: exact, never gated, never the source recording), the same flag the page's
-    "Matched - exact version" chip reads."""
+    "Matched, exact version" chip reads."""
     r = res or {}
     if r.get("result") != "found" or not r.get("base_song") or r.get("crown_is_source"):
         return False
@@ -963,6 +1040,330 @@ PHONE_FIG90 = E._speed_flag("CRATE_PHONE_FIG90", True)
 SOFT_CACHE = E._speed_flag("CRATE_SOFT_CACHE", True)
 _SOFT_WHY = ("unsure", "weak_exact", "crown_rejected")
 
+# ------------------------------------------------ CACHEBUSY 1218: A REPEAT OF A REEL COMES BACK AT ONCE
+# Live tlog 11 Dec 00:00 to 18 Dec 20:37 UTC: 452 scans of 355 reels, 97 repeats of 54 reels, 25
+# of them answered in 12 s or less (11 store hits, 2 named fast, the rest errors and busy answers).
+# The store was never short of room (78 rows on disk at the last restart, CRATE_VID_MAX 20000, no
+# eviction); what kept repeats slow is what it refused (vid_skip, 318 in the week):
+#   * PHONE FETCH (CRATE_PHONE_FETCH=1 live since 16 Dec 01:54 UTC): 88 of 126 finished Instagram
+#     scans since then read the reel through the phone (47 of 57 Instagram reads on 18 Dec), and
+#     _phone_unconfirmed keeps every one out of the video store, the soft hold and the name rows;
+#     37 were confirmed answers refused for that alone. -> CRATE_AUDIO_GATE.
+#   * unsure (110) and hunt_budget (94) are never stored for 90 days (Konnor item 4), and the
+#     30 min soft hold is RAM only while the engine restarted 55 times in the week. -> CRATE_BEST_SO_FAR.
+#   * a hunt-budget answer never reached _recent_put, so an owner's check mark on it found nothing
+#     to lock: all 4 check_lock why=not_seen in the week (Roham's on ig:Dgv_1NvxTwC, 11 Dec 06:12
+#     UTC, included). -> CRATE_RECENT_BUDGET.
+#
+# CRATE_BEST_SO_FAR (default off). The soft hold becomes a best-so-far store: a finished answer the
+# 90-day store refuses for its confidence alone is held BSF_TTL_S (12 h, the page's own
+# DEV_SOFT_TTL for "same phone, same answer") for EVERY user, on disk (kind 'soft', VC.VID_EPOCH)
+# so a restart keeps it, at most BSF_MAX rows (oldest out first). Held: unsure / weak_exact /
+# crown_rejected, and a hunt-budget answer whose crown printed figure >= BSF_BUDGET_FIG and that
+# VC.confirmed passes otherwise. Re-hunts of one reel in the week (no X between): a no-crown budget
+# answer came back better 1 time in 7 inside 30 min (Dg8LeuEzf1h none -> figure 71 at 2.8 min),
+# unsure answers only after 10 h or more (DeXagCbtScT 25 -> 33 at 10.4 h, Dg0LJLzBX8N none -> 90
+# at 19.5 h), a crowned budget answer came back the same (DgzaSJUB6gz figure 100 at 64 and 85 min).
+# So a no-crown budget answer is held only with CRATE_BSF_BARE_TTL_S > 0 (default 0). Never over a
+# stored answer, never downgraded by a weaker one inside its window, replaced by any stored-quality
+# answer, dropped by any X on the reel, a correction or an admin delete. Its replay carries
+# soft_hit, never vid_hit, so the page keeps no 90-day device copy of it.
+#
+# CRATE_AUDIO_GATE (default off). An answer built on a phone-fetched clip is kept apart (GATE_STORE,
+# disk kind 'gate') beside a chromaprint of that clip, and replayed only to a later scan of the reel
+# whose OWN clip carries the same audio (VC.gate_match, checked right after get_source, before any
+# Shazam call). A planted answer (another reel's video handed over by a scripted client) never
+# matches the real reel's audio, so it is only ever served back to a scan holding the same planted
+# audio. Otherwise the normal rules: a confirmed answer lives VID_TTL_S, a best-so-far one BSF_TTL_S
+# (with CRATE_BEST_SO_FAR on), a phone-NAMED answer still needs the server's own vouch, the reel's
+# display fields (caption, handle, thumbnail, credit, waveform) are never kept and come from the
+# matching scan's own read. A server read that matches promotes the answer into the normal store.
+# Any X on the reel, a correction or an admin delete drops it; a newer answer built on different
+# audio replaces it, so a planted row can never hold a reel's slot.
+BEST_SO_FAR = E._speed_flag("CRATE_BEST_SO_FAR", False)
+BSF_TTL_S = float(os.environ.get("CRATE_BSF_TTL_S", "43200") or 0)
+BSF_BUDGET_FIG = float(os.environ.get("CRATE_BSF_BUDGET_FIG", "90") or 90)
+BSF_BARE_TTL_S = float(os.environ.get("CRATE_BSF_BARE_TTL_S", "0") or 0)
+BSF_MAX = max(1, int(os.environ.get("CRATE_BSF_MAX", "5000") or 5000))
+AUDIO_GATE = E._speed_flag("CRATE_AUDIO_GATE", False)
+GATE_MIN = float(os.environ.get("CRATE_AUDIO_GATE_MIN", "0.90") or 0.90)
+GATE_DSECS = float(os.environ.get("CRATE_AUDIO_GATE_DSECS", "1.5") or 1.5)
+GATE_MAX = max(1, int(os.environ.get("CRATE_AUDIO_GATE_MAX", "5000") or 5000))
+RECENT_BUDGET = E._speed_flag("CRATE_RECENT_BUDGET", False)
+GATE_STORE = {}      # vkey -> {"fp", "secs", "res", "base", "kind" vid|soft, "t", "ttl"}
+_GATE_FP = {}        # scan key -> {"fp", "secs", "t"}: the clip print of a phone-fetched scan
+_GATE_FP_TTL = 900.0
+_IN_BASE = contextvars.ContextVar("addify_in_base", default=False)
+_BSF_NEVER = ("hunt_starved", "shazam_partial", "busy", "edits_pending", "base_uncertain",
+              "listen", "uncached", "from_credit", "from_caption", "from_correction")
+# per-scan markers a stored row never carries (a replay of it is a replay, not an answer)
+_ROW_DROP = ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
+             "vid_hit", "replay", "busy", "vid_ok", "held", "soft_hit", "gate_hit")
+_BASE_DROP = ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
+              "cached", "soft_hit", "gate_hit", "replay", "vid_hit")
+
+
+def _bsf_on():
+    return bool(BEST_SO_FAR and SOFT_CACHE and VID_CACHE_ON and BSF_TTL_S > 0)
+
+
+def _bsf_why(res):
+    """-> (why, ttl) when the best-so-far store may hold this finished answer, else (None, why_not)."""
+    r = res or {}
+    if r.get("result") != "found" or not r.get("base_song"):
+        return None, "no_song"
+    for k in _BSF_NEVER:
+        if r.get(k):
+            return None, k
+    ok, why = VC.confirmed(r)
+    if ok:
+        return None, "confirmed"          # the 90-day store's answer, not this one's
+    if why in _SOFT_WHY:
+        return why, BSF_TTL_S
+    if why == "hunt_budget":
+        rest = dict(r, hunt_budget=False)
+        ex = r.get("exact") or {}
+        f = ex.get("fig")
+        if ex.get("url") and isinstance(f, (int, float)) and not isinstance(f, bool) \
+                and f >= BSF_BUDGET_FIG and VC.confirmed(rest)[0]:
+            return "hunt_budget", BSF_TTL_S
+        if BSF_BARE_TTL_S > 0 and VC.confirmed(dict(rest, unsure=False, weak_exact=False,
+                                                     crown_rejected=False))[0]:
+            return "hunt_budget_bare", BSF_BARE_TTL_S
+        return None, "hunt_budget_uncrowned"
+    return None, why
+
+
+def _clip_print(src):
+    """-> (raw chromaprint of this scan's clip as ints, clip seconds), or (None, None). JSON only:
+    a fingerprint, never audio (hard-rules: Retention)."""
+    a = (src or {}).get("audio")
+    if not a:
+        return None, None
+    t0 = time.time()
+    fp = secs = None
+    try:
+        import verify as _V
+        fp = _V._fp_raw(a, length=24)
+        secs = float(E.duration_of(a) or 0) or None
+    except Exception:
+        fp = None
+    ok = fp is not None and len(fp) > 0 and bool(secs)
+    E.tlog("gate_print", time.time() - t0, ok=ok, n=(len(fp) if fp is not None else 0))
+    if not ok:
+        return None, None
+    return [int(v) for v in fp], round(float(secs), 2)
+
+
+def _gate_fp_keep(key, fp, secs):
+    now = time.time()
+    with _VID_LOCK:
+        for k, v in list(_GATE_FP.items()):
+            if now - v["t"] > _GATE_FP_TTL:
+                _GATE_FP.pop(k, None)
+        _GATE_FP[key] = {"fp": fp, "secs": secs, "t": now}
+
+
+def _gate_fp_note(key, src):
+    """CRATE_AUDIO_GATE: print a phone-fetched clip while its scan runs (a side thread)."""
+    fp, secs = _clip_print(src)
+    if fp:
+        _gate_fp_keep(key, fp, secs)
+
+
+def _gate_drop(vk, why="drop"):
+    with _VID_LOCK:
+        g = GATE_STORE.pop(vk, None)
+    if g is None:
+        return False
+    _disk_put("gate", vk, None)
+    E.tlog("gate_drop", 0.0, vkey=vk, why=why, kind=g.get("kind"))
+    return True
+
+
+def _gate_has(vk):
+    """A live gated answer waits for this reel (CRATE_AUDIO_GATE)."""
+    if not (AUDIO_GATE and VID_CACHE_ON and vk):
+        return False
+    with _VID_LOCK:
+        g = GATE_STORE.get(vk)
+    return g is not None and not VC.expired(g) and (g.get("kind") == "vid" or _bsf_on())
+
+
+def _gate_put(key, vk, r, base, kind, ttl, bsf=None):
+    """CRATE_AUDIO_GATE: keep an answer built on a phone-fetched clip beside that clip's print.
+    kind 'vid' (a confirmed answer) or 'soft' (a best-so-far one). -> True if kept."""
+    if not (AUDIO_GATE and VID_CACHE_ON and vk) or not ttl or ttl <= 0:
+        return False
+    with _VID_LOCK:
+        p = _GATE_FP.pop(key, None)
+    if not p or not p.get("fp"):
+        E.tlog("gate_skip", 0.0, url=key, vkey=vk, why="no_print", kind=kind)
+        return False
+    # phone-NAMED as well: the server's own vouch, judged as if it had read the clip itself
+    c = {k: v for k, v in r.items() if k != "_phone_fetched"}
+    phone = bool(_phone_unconfirmed(c))
+    pv = None
+    if phone:
+        if kind == "vid":
+            pok, pv = _phone_proven(c) if PROVEN_ON else (False, "off")
+            if not pok and pv == "not_proven" and PHONE_FIG90 and _fig90(c):
+                pok, pv = _crown_vouches(c)
+                pv = "fig90" if pok else pv
+            if not pok and pv != "mashup" and POOL_VOUCH and _pool_vouch(c)[0]:
+                pok, pv = True, "pool"
+        else:
+            pok, pv = _phone_name_vouched(c) if POOL_VOUCH else (False, "off")
+        if not pok:
+            E.tlog("gate_skip", 0.0, url=key, vkey=vk, why="phone_%s" % pv, kind=kind)
+            return False
+    keep = {k: v for k, v in c.items() if k not in _ROW_DROP and k not in VC.GATE_DISPLAY}
+    b = ({k: v for k, v in base.items() if k not in _BASE_DROP and k not in VC.GATE_DISPLAY}
+         if isinstance(base, dict) else None)
+    if phone:
+        keep["phone_proven"] = True
+        keep["phone_vouch"] = pv
+        _phone_scrub(keep)
+        _phone_scrub(b)
+    if kind != "vid":
+        keep["soft_cache"] = True
+        keep["bsf"] = bsf
+    now = time.time()
+    g = {"fp": p["fp"], "secs": p["secs"], "res": keep, "base": b, "kind": kind, "t": now,
+         "ttl": float(ttl)}
+    with _VID_LOCK:
+        old = GATE_STORE.get(vk)
+        if old is not None and not VC.expired(old) and VC.gate_match(
+                old.get("fp"), old.get("secs"), p["fp"], p["secs"], GATE_MIN, GATE_DSECS)[0]:
+            # the same audio: never downgrade (a confirmed row over a best-so-far one, else strength)
+            stands = (old.get("kind") == "vid" and kind != "vid") or (
+                old.get("kind") == kind and (not _may_replace(old.get("res"), keep) if kind == "vid"
+                                             else _strength(old.get("res")) > _strength(keep)))
+            if stands:
+                E.tlog("gate_skip", 0.0, url=key, vkey=vk, why="stored_stands", kind=kind)
+                return False
+        GATE_STORE[vk] = g          # (different audio: the newer read replaces a planted row)
+        if len(GATE_STORE) > GATE_MAX:
+            for _k, _ in sorted(GATE_STORE.items(),
+                                key=lambda kv: kv[1].get("t", 0))[:len(GATE_STORE) - GATE_MAX]:
+                GATE_STORE.pop(_k, None)
+    _disk_put("gate", vk, {k: g[k] for k in ("fp", "secs", "res", "base", "kind", "ttl")}, t=now)
+    E.tlog("gate_store", 0.0, url=key, vkey=vk, kind=kind, why=bsf or "confirmed",
+           frames=len(p["fp"]), ttl_h=round(float(ttl) / 3600.0, 1),
+           **({"phone_vouch": pv} if phone else {}))
+    return True
+
+
+def _gate_promote(key, vk, g):
+    """A SERVER read of the reel matched a gated answer: its audio is the reel's, so it joins the
+    normal store (kind 'vid' -> the video store, 'soft' -> the best-so-far hold) and leaves the gate."""
+    now = time.time()
+    keep = dict(g.get("res") or {})
+    keep["audio_proven"] = True
+    t = float(g.get("t") or now)           # created when first built: a promotion never renews it
+    e = {"res": keep, "base": g.get("base"), "meta": VC.summary(vk, keep, t, now), "t": t,
+         "tv": now, "td": now}
+    soft = g.get("kind") != "vid"
+    if soft:
+        if not _bsf_on():
+            return False
+        e.update(soft=True, ttl=g.get("ttl"), bsf=keep.get("bsf"))
+    with _VID_LOCK:
+        old = VID_CACHE.get(vk)
+        if old is not None and not VC.expired(old) and not (old.get("soft") and not soft):
+            return False                   # a live row stands (the early lookup serves it)
+        VID_CACHE[vk] = e
+    if soft:
+        _disk_put("soft", vk, {k: e.get(k) for k in ("res", "base", "meta", "tv", "td", "ttl", "bsf")},
+                  t=t)
+    else:
+        _vid_disk(vk, e)
+    _gate_drop(vk, "promoted")
+    E.tlog("gate_promote", 0.0, url=key, vkey=vk, kind=g.get("kind"))
+    return True
+
+
+def _gate_try(key, vk, src, res):
+    """CRATE_AUDIO_GATE: this scan's clip against the gated answer for its reel.
+    -> (answer to replay or None, (print, secs) computed here or None)."""
+    if not (AUDIO_GATE and VID_CACHE_ON and vk):
+        return None, None
+    with _VID_LOCK:
+        g = GATE_STORE.get(vk)
+    if g is None:
+        return None, None
+    if VC.expired(g):
+        _gate_drop(vk, "expired")
+        return None, None
+    if g.get("kind") != "vid" and not _bsf_on():
+        return None, None
+    fp, secs = _clip_print(src)
+    ok, sc = VC.gate_match(g.get("fp"), g.get("secs"), fp, secs, GATE_MIN, GATE_DSECS)
+    server_read = not (src or {}).get("phone_fetched")
+    E.tlog("gate_check", 0.0, url=key, vkey=vk, ok=ok, score=sc, kind=g.get("kind"),
+           server_read=server_read)
+    if not ok:
+        return None, ((fp, secs) if fp else None)
+    out = dict(g.get("res") or {})
+    for k in VC.GATE_DISPLAY:
+        out.pop(k, None)
+        if (res or {}).get(k) is not None:
+            out[k] = res[k]
+    out.update(replay=True, vkey=vk, gate_hit=True, url=key)
+    out["soft_hit" if g.get("kind") != "vid" else "vid_hit"] = True
+    if not server_read:
+        out["_phone_fetched"] = True      # this scan's clip came from its phone, as on any scan
+    base = dict(g.get("base") or {}) or None
+    if PROVEN_ON:
+        _recent_put(vk, out, base)         # a check mark on what this user saw can lock it
+    if server_read:
+        _gate_promote(key, vk, g)
+    return {"full": out, "base": base}, None
+
+
+def _hunt_cut_store(key, res, ctx, no_corr):
+    """The end of a hunt that is not cached as a finished answer: one the hunt budget cut short,
+    or a correction that was never downloaded (_phase2). vid_skip, and for a budget cut the name
+    row (CACHE 1217), the check-mark record (CRATE_RECENT_BUDGET) and the best-so-far hold of a
+    crowned answer (CRATE_BEST_SO_FAR)."""
+    ctx = ctx or {}
+    res["vid_ok"] = False
+    E.tlog("vid_skip", 0.0, url=key, vkey=res.get("vkey"),
+           why="hunt_budget" if res.get("hunt_budget") else "correction_transient")
+    rvk = res.get("vkey")
+    if RECENT_BUDGET and PROVEN_ON and VID_CACHE_ON and rvk and not _vid_replayed(res):
+        # CACHEBUSY 1218: what this scan answered, so an owner's check mark can lock it (every
+        # other finished answer gets this in _vid_put)
+        _recent_put(rvk, res, ctx.get("base_view"))
+    if res.get("hunt_budget") and no_corr and not ctx.get("forced"):
+        # CACHE 1217: the song was named on full evidence; only the edit hunt was cut.
+        # Keep the NAME (never this answer): the next scan names at once and hunts again.
+        _name_put(key, res, ctx.get("base_view"), "hunt_budget")
+        if _bsf_on() and rvk and not _vid_replayed(res):
+            # CACHEBUSY 1218: a crowned budget answer (figure >= BSF_BUDGET_FIG) is held whole
+            # for BSF_TTL_S; _bsf_why refuses the rest (vid_soft_skip)
+            _soft_put(key, rvk, res, ctx.get("base_view"))
+
+
+def _gate_reply(key, gh, t0):
+    """The answer a gated hit sends: on a /base, the /base payload (edits_pending) with the whole
+    answer parked in the replay slot for the page's /edits (the vid store's own /base replay,
+    _answer_get); otherwise the whole answer."""
+    full = gh["full"]
+    full["secs"] = round(time.time() - t0, 1)
+    E.tlog("gate_hit", time.time() - t0, url=key, vkey=full.get("vkey"),
+           hunted=bool(full.get("hunted")), base=bool(_IN_BASE.get()))
+    if _IN_BASE.get() and full.get("hunted"):
+        _replay_put(key, full)
+        bv = VC.base_view(full, gh.get("base"))
+        bv["edits_pending"] = True
+        for k in ("replay", "vid_hit", "soft_hit", "gate_hit", "vkey", "_phone_fetched",
+                  "secs") + VC.GATE_DISPLAY:
+            if full.get(k) is not None:
+                bv[k] = full[k]
+        return bv
+    return full
+
 
 def _fig90(res):
     """A finished, confirmed answer whose crown the server verified and prints figure >= 90."""
@@ -988,9 +1389,9 @@ def _crown_vouches(res):
         return False, "mashup"
     ex = r.get("exact") or {}
     sw = _closest_song_words(r.get("base_song"))
-    if not _closest_names_song(ex.get("title"), sw, _closest_words(r.get("base_artist"))):
+    if not _closest_names_song(ex.get("title"), sw, _closest_words(r.get("base_artist"), sw)):
         return False, "crown_not_song"
-    an = _closest_artist_names(r.get("base_artist"))
+    an = _closest_artist_names(r.get("base_artist"), sw)
     if an and not _closest_artist_named(ex, an):
         return False, "crown_not_artist"
     return True, "ok"
@@ -1052,7 +1453,10 @@ def _recent_put(vk, r, base=None):
         phone = True
     keep = {k: v for k, v in r.items()
             if k not in ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
-                         "vid_hit", "replay", "busy", "vid_ok", "held")}
+                         "vid_hit", "replay", "busy", "vid_ok", "held",
+                         # CACHEBUSY 1218: a check mark on a best-so-far / gated replay locks the
+                         # answer itself; a locked row carrying soft_cache would be replaceable
+                         "soft_cache", "bsf", "soft_hit", "gate_hit")}
     b = ({k: v for k, v in base.items()
           if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
                          "cached")}
@@ -1072,6 +1476,15 @@ def _said(r):
     return ((r.get("exact") or {}).get("url") or "", (r.get("base_song") or "").strip().lower())
 
 
+# OWNERS ONLY (owners' decision, Thu 17 Dec 2026, 9:01 PM ET). Only the two owners' check marks
+# may save or lock an answer for everyone. CRATE_CHECK_TRUSTED_ONLY (default on, with the owner
+# lock on): anyone else's check mark is feedback only (the feedback log keeps it) and never writes
+# or marks the shared store (check_lock why=feedback_only). Live 11-17 Dec it stored a stranger's
+# confident answer for 90 days 6 times (why locked_recent / locked_stored), so a stranger ticking a
+# wrong edit could make it stick. Off: the 2026-12-11 vote (user_locked, normal TTL, tiebreak).
+CHECK_TRUSTED_ONLY = E._speed_flag("CRATE_CHECK_TRUSTED_ONLY", True)
+
+
 def _check_lock(obj, owner=None):
     """A check mark ("right version?" yes: kind result, verdict right) on the answer that user
     saw: the reel's stored row when it is that answer, or else the matching answer this server
@@ -1081,7 +1494,8 @@ def _check_lock(obj, owner=None):
     expires, survives deploys, beats every other answer, only an owner's X, a correction or an
     admin delete clear it), whatever the store would think of it on its own: unsure, or a
     phone-named crown that does not vouch for the song (scrubbed like a proven one).
-    From anyone else (OWNER LOCK on) it is a vote (user_locked): it marks a stored row, or
+    From anyone else (OWNER LOCK on) it is feedback only (CRATE_CHECK_TRUSTED_ONLY, default on:
+    why=feedback_only, nothing written). With that flag off it is a vote (user_locked): it marks a stored row, or
     stores a confirmed answer (VC.confirmed; a phone-named one only when its crown vouches,
     _crown_vouches) for the normal VID_TTL_S, never over a stronger stored answer. With
     CRATE_OWNER_LOCK=0 anyone's check mark locks, as on 2026-12-10. Never over a different
@@ -1097,6 +1511,11 @@ def _check_lock(obj, owner=None):
     song = (o.get("guess_song") or "").strip().lower() if isinstance(o.get("guess_song"), str) else ""
     own = bool(owner) and _owner_on()
     gate = _owner_on()                   # the 2026-12-11 rule (else: anyone's mark locks)
+    if gate and not own and CHECK_TRUSTED_ONLY:
+        # OWNERS ONLY: a stranger's check mark is feedback, never a write to the shared store
+        E.tlog("check_lock", 0.0, url=url.split("?")[0], vkey=vk, crown=crown or None,
+               why="feedback_only")
+        return "feedback_only"
 
     def seen(r):
         cu, sg = _said(r)
@@ -1127,6 +1546,13 @@ def _check_lock(obj, owner=None):
             cands = [x for x in _RECENT.get(vk, []) if time.time() - x["t"] < CHECK_TTL_S
                      and seen(x["res"])]
         x = cands[-1] if cands else None
+        if x is None and _bsf_on() and e is not None and e.get("soft") and not VC.expired(e) \
+                and seen(e.get("res")):
+            # CACHEBUSY 1218: a best-so-far row survives a restart, _RECENT does not; it is what
+            # this user was shown (its phone text already scrubbed when it was held)
+            _sr = {k: v for k, v in (e.get("res") or {}).items() if k not in ("soft_cache", "bsf")}
+            x = {"res": _sr, "base": e.get("base"), "phone": bool(_sr.get("phone_vouch")),
+                 "pf": False}
         r = dict(x["res"]) if x else None
         if r is None:
             why = "not_seen"
@@ -1194,6 +1620,8 @@ def _x_drop(obj, owner=None):
         if e is not None and (hit(e.get("res")) or e.get("soft")):
             sids.add(_corr_sid(e.get("res")))
             dv = int(_vid_drop(vk, "owner_x" if owner and _owner_on() else "x_mark"))
+        _name_drop(vk, "x_mark")         # CACHE 1217: any X on the reel, the name may be what was wrong
+        _gate_drop(vk, "owner_x" if owner and _owner_on() else "x_mark")   # CACHEBUSY 1218: any X
     for ck, r in list(CACHE.items()):
         if (ck == key or (vk and ((r or {}).get("vkey") == vk or VC.vkey_of(ck) == vk))) \
                 and (r or {}).get("result") == "found" and hit(r):
@@ -1241,12 +1669,19 @@ def _vid_put(key, res, base=None):
             pok, pwhy = _crown_vouches(r)
             if pok:
                 pwhy = "fig90"
+        if not pok and pwhy != "mashup" and POOL_VOUCH:
+            # CACHE 1217: rows the server scored against the clip it fetched name the song
+            _vok, _vwhy = _pool_vouch(r)
+            if _vok:
+                pok, pwhy = True, "pool"
+            elif _vwhy not in ("no_row", "off"):
+                pwhy = "%s+pool_%s" % (pwhy, _vwhy)
         if _phone_fetched(r):
             # PHONE FETCH: the crown was verified against the phone's audio, so "proven" proves
             # nothing about the reel itself
             pok, pwhy = False, "phone_fetched"
         if pok:
-            phone, why = True, ("phone_fig90" if pwhy == "fig90" else "phone_proven")
+            phone, why = True, {"fig90": "phone_fig90", "pool": "phone_pool"}.get(pwhy, "phone_proven")
         else:
             ok, why = False, "phone_named"
     if ok and vk and not replayed and PROVEN_ON:
@@ -1260,6 +1695,11 @@ def _vid_put(key, res, base=None):
     if not ok:
         if why in _SOFT_WHY and vk and not replayed:
             _soft_put(key, vk, r, base)
+            _name_put(key, r, base, why)     # CACHE 1217: the name, for the next /base
+        elif why == "phone_named" and pwhy == "phone_fetched" and vk and not replayed and AUDIO_GATE:
+            # CACHEBUSY 1218: a confirmed answer kept out only because the PHONE read the clip:
+            # shared behind the audio gate (same audio, same answer)
+            _gate_put(key, vk, r, base, "vid", VC.VID_TTL_S)
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
@@ -1272,6 +1712,8 @@ def _vid_put(key, res, base=None):
                          "cached")}
     if phone:
         keep["phone_proven"] = True
+        if why == "phone_pool":
+            keep["phone_vouch"] = "pool"   # CACHE 1217: which proof let a phone-named answer in
         _phone_scrub(keep)
         _phone_scrub(b)
     e = {"res": keep, "base": b, "meta": VC.summary(vk, keep, now, now), "t": now, "tv": now,
@@ -1290,38 +1732,382 @@ def _vid_put(key, res, base=None):
                                  key=lambda kv: kv[1].get("t", 0))[:len(VID_CACHE) - VID_MAX]:
                 VID_CACHE.pop(_k, None)
     _vid_disk(vk, e)
+    _name_drop(vk, "stored")             # CACHE 1217: the full answer replaces the name row
+    _gate_drop(vk, "stored")             # CACHEBUSY 1218: a server-read answer replaces a gated one
     return True
 
 
 def _soft_put(key, vk, r, base=None):
     """CRATE_SOFT_CACHE: hold a finished no-crown answer for SOFT_TTL_S, RAM only. Never over
-    a live entry that is not itself soft, never a phone-named answer. -> True if held."""
-    if not (SOFT_CACHE and VID_CACHE_ON and VC.SOFT_TTL_S > 0):
+    a live entry that is not itself soft, never a phone-named answer the server cannot vouch for
+    (CACHE 1217: _phone_name_vouched, behind CRATE_PHONE_POOL_VOUCH). -> True if held.
+    CACHEBUSY 1218, CRATE_BEST_SO_FAR on: the best-so-far store instead (_bsf_why picks what it
+    holds and for how long, on disk, never downgraded inside its window), and with CRATE_AUDIO_GATE
+    on a phone-fetched answer goes to the audio gate (_gate_put kind 'soft')."""
+    bsf = _bsf_on()
+    if not (SOFT_CACHE and VID_CACHE_ON and (VC.SOFT_TTL_S > 0 or bsf)):
         return False
-    if r.get("result") != "found" or not r.get("base_song") or _phone_unconfirmed(r):
+    if r.get("result") != "found" or not r.get("base_song"):
         return False
-    if any(r.get(k) for k in ("hunt_budget", "hunt_starved", "shazam_partial", "busy",
-                              "edits_pending", "base_uncertain", "listen")):
+    bw, ttl = None, VC.SOFT_TTL_S
+    if bsf:
+        bw, ttl = _bsf_why(r)
+        if bw is None:
+            E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why=ttl)    # (ttl holds why_not here)
+            return False
+        if _phone_fetched(r):
+            if AUDIO_GATE:
+                return _gate_put(key, vk, r, base, "soft", ttl, bw)
+            E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why="phone_fetched")
+            return False
+    phone = bool(_phone_unconfirmed(r))
+    pv = None
+    if phone:
+        if not POOL_VOUCH:
+            return False
+        _pok, pv = _phone_name_vouched(r)
+        if not _pok:
+            if bsf:
+                E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why="phone_%s" % pv)
+            return False
+    if not bsf and any(r.get(k) for k in ("hunt_budget", "hunt_starved", "shazam_partial", "busy",
+                                          "edits_pending", "base_uncertain", "listen")):
         return False
     now = time.time()
     keep = {k: v for k, v in r.items()
-            if k not in ("cached", "_phone_named", "_phone_nomatch", "phone", "joined",
-                         "vid_hit", "replay", "busy", "vid_ok", "held")}
+            if k not in ("cached", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "joined",
+                         "vid_hit", "replay", "busy", "vid_ok", "held", "soft_hit", "gate_hit")}
     keep["soft_cache"] = True
+    if bsf:
+        keep["bsf"] = bw
     b = None
     if isinstance(base, dict):
         b = {k: v for k, v in base.items()
-             if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "phone", "cached")}
+             if k not in ("peaks", "wave", "_phone_named", "_phone_nomatch", "_phone_fetched", "phone",
+                         "cached")}
+    if phone:
+        keep["phone_vouch"] = pv
+        _phone_scrub(keep)
+        _phone_scrub(b)
     e = {"res": keep, "base": b, "meta": VC.summary(vk, keep, now, now), "t": now, "tv": now,
          "td": now, "soft": True}
+    if bsf:
+        e.update(ttl=float(ttl), bsf=bw)
     with _VID_LOCK:
         _old = VID_CACHE.get(vk)
         if _old is not None and not _old.get("soft") and not VC.expired(_old):
             return False
+        if bsf and _old is not None and _old.get("soft") and not VC.expired(_old) \
+                and _strength(_old.get("res")) > _strength(keep):
+            # BEST SO FAR: a weaker answer inside the window never replaces a stronger held one
+            E.tlog("vid_soft_skip", 0.0, url=key, vkey=vk, why="stronger_held")
+            return False
         VID_CACHE[vk] = e
-    E.tlog("vid_soft", 0.0, url=key, vkey=vk, why=next((k for k in _SOFT_WHY if r.get(k)), ""),
-           ttl=VC.SOFT_TTL_S)
+        _gone = []
+        if bsf:
+            soft = [(k_, e_) for k_, e_ in VID_CACHE.items() if e_.get("soft")]
+            if len(soft) > BSF_MAX:            # oldest held rows out first, never a stored one
+                for _k, _ in sorted(soft, key=lambda kv: kv[1].get("t", 0))[:len(soft) - BSF_MAX]:
+                    VID_CACHE.pop(_k, None)
+                    _gone.append(_k)
+    if bsf:
+        _disk_put("soft", vk, {k: e.get(k) for k in ("res", "base", "meta", "tv", "td", "ttl", "bsf")},
+                  t=now)
+        for _k in _gone:
+            _disk_put("soft", _k, None)
+    E.tlog("vid_soft", 0.0, url=key, vkey=vk,
+           why=(bw if bsf else next((k for k in _SOFT_WHY if r.get(k)), "")),
+           ttl=ttl, **({"phone_vouch": pv} if phone else {}), **({"disk": True} if bsf else {}))
     return True
+
+
+# ------------------------------------------------ CACHE 1217: A SCAN DONE ONCE, SHARED BY EVERYONE
+# Live 11-18 Dec (tlog, 320 finished scans): 47 stored, 273 not. Of those 273, 89 were phone-named
+# (vid_skip why=phone_named: 44 not_proven, 7 crown_not_song, 7 crown_not_artist, 2 mashup, 28
+# phone_fetched, 1 more) and 76 were cut by the hunt budget, and 98 unsure (75 of them
+# phone-named, so the 30 min soft hold refused them too). Two rules, each with its own switch:
+#
+# CRATE_PHONE_POOL_VOUCH (default on). The 2026-09-27 rule stands: one phone's word never reaches
+# the shared stores. But the server often proves the phone's song ITSELF: it downloaded uploads
+# whose own titles name that song, and scored their audio against the clip IT fetched (never a
+# phone-fetched clip). A row vouches when its raw chromaprint overlap is above E.FP_FLOOR (0.62:
+# over 576 labelled pairs every wrong pair read <= 0.613), its core is at E.CORE_EDIT or above, and
+# _closest_usable stands it (its title is the song's own words, it is not another song or texture
+# only, and below CORE_SAME the artist is named); between them the vouching rows must name EVERY
+# name in the artist credit (_crown_vouches needs only one). One song only (no mashup list), and the
+# phone's text must not carry a link (_phone_text_ok). A vouched answer is kept like a server-named
+# one: a confirmed answer goes in the video store (why=phone_pool), an unsure one gets the soft
+# hold, and the phone's links and art are scrubbed (_phone_scrub). It is never LOCKED (_proven still
+# needs figure 100), so any stronger answer replaces it and any X drops it.
+#
+# CRATE_NAME_CACHE (default on), CRATE_NAME_TTL_DAYS (default 7). A hunt the budget cut short
+# (hunt_budget) or one that ended unsure is never replayed as a final answer (Konnor item 4), but
+# the SONG was named on full evidence. Its name row answers the next /base for the reel at once
+# (the /base payload the first scan sent, scrubbed, edits_pending), and the page's /edits then
+# finds no parked session and runs the whole scan again (_edits_job / identify_edits: the cold path
+# a restart already uses), so the edit hunt always runs and its answer is saved by the normal
+# rules. Name rows live NAME_TTL_S from the last scan that named the song (each budget-cut or
+# unsure rescan writes it again), on disk under VC.VID_EPOCH (a deploy keeps them,
+# an epoch bump or a rollback to older code drops them), and go on any X on the reel, a correction
+# for it, an admin delete, a starved hunt, or a full answer stored for the reel.
+POOL_VOUCH = E._speed_flag("CRATE_PHONE_POOL_VOUCH", True)
+NAME_CACHE = E._speed_flag("CRATE_NAME_CACHE", True)
+NAME_TTL_S = float(os.environ.get("CRATE_NAME_TTL_DAYS", "7") or 0) * 86400.0
+NAMES = {}           # vkey -> {"base", "song", "artist", "url", "why", "t"}
+_NAME_WHY = ("hunt_budget",) + _SOFT_WHY
+_URLISH = re.compile(r"https?:|://|www\.|\.(?:com|net|org|io|ly|gg|me|co|app|link)(?:/|\b)", re.I)
+
+
+def _phone_text_ok(res):
+    """The phone's song and artist read like a title and a credit: short, no link, no control
+    characters. A scripted client cannot ride a vouched song with a URL in the artist slot."""
+    r = res or {}
+    for k, cap in (("base_song", 160), ("base_artist", 160)):
+        v = r.get(k) or ""
+        if not isinstance(v, str) or len(v) > cap or _URLISH.search(v) \
+                or any(ord(ch) < 32 for ch in v):
+            return False
+    return True
+
+
+def _pool_vouch(res):
+    """-> (ok, why). Rows the server downloaded and scored against the clip prove the phone's
+    song (see CRATE_PHONE_POOL_VOUCH above). Never for a phone-fetched clip."""
+    r = res or {}
+    if not POOL_VOUCH:
+        return False, "off"
+    if _phone_fetched(r):
+        return False, "phone_fetched"
+    if len(r.get("songs") or ()) > 1 or len(r.get("sections") or ()) > 1:
+        return False, "mashup"
+    if not _phone_text_ok(r):
+        return False, "phone_text"
+    sw = _closest_song_words(r.get("base_song"))
+    if not sw:
+        return False, "no_song"
+    aw = _closest_words(r.get("base_artist"), sw)
+    an = _closest_artist_names(r.get("base_artist"), sw)
+    rows = [x for x in [r.get("exact")] + list(r.get("candidates") or [])
+            if isinstance(x, dict) and x.get("url")]
+    good = []
+    for x in rows:
+        fp, core = x.get("fp_raw"), x.get("core")
+        if not isinstance(fp, (int, float)) or isinstance(fp, bool) or fp <= E.FP_FLOOR:
+            continue
+        if not isinstance(core, (int, float)) or core < E.CORE_EDIT:
+            continue
+        if _closest_usable(x, sw, aw, an):
+            good.append(x)
+    if not good:
+        return False, "no_row"
+    if an:
+        hay = set()
+        for x in good:
+            hay |= _closest_words("%s %s" % (x.get("title") or "", x.get("uploader") or ""),
+                                  {w for n in an for w in n})
+        if not all(n <= hay for n in an):
+            return False, "artist_unnamed"
+    return True, "pool"
+
+
+def _phone_name_vouched(res):
+    """-> (ok, why): the server stands behind a phone's song NAME (not the whole answer): the
+    crown vouches at any figure (_crown_vouches), or the pool does (_pool_vouch)."""
+    r = res or {}
+    if _phone_fetched(r):
+        return False, "phone_fetched"
+    if not _phone_text_ok(r):
+        return False, "phone_text"
+    if (r.get("exact") or {}).get("url") and _crown_vouches(r)[0]:
+        return True, "crown"
+    return _pool_vouch(r)
+
+
+def _name_ok(res):
+    """-> (ok, why). The song was named on full evidence, whatever the hunt then found."""
+    r = res or {}
+    if r.get("result") != "found" or not r.get("base_song"):
+        return False, "no_song"
+    for k in ("busy", "shazam_partial", "base_uncertain", "from_credit", "from_caption", "listen",
+              "edits_pending", "from_correction", "hunt_starved", "uncached"):
+        if r.get(k):
+            return False, k
+    if (r.get("correction") or {}) and not (r.get("correction") or {}).get("ok", True):
+        return False, "correction_refused"
+    if _phone_unconfirmed(r):
+        ok, why = _phone_name_vouched(r)
+        if not ok:
+            return False, "phone_" + why
+    return True, "ok"
+
+
+def _name_scrub_base(res, base):
+    """The /base payload a name row answers with: the one the first scan sent when it is at
+    hand, else the finished answer with its hunt half removed (VC.base_view). Phone-only and
+    per-scan keys out, phone links and art scrubbed."""
+    v = VC.base_view(res, base if isinstance(base, dict) else None)
+    for k in ("_phone_named", "_phone_nomatch", "_phone_fetched", "phone", "cached",
+              "replay", "vid_hit", "vid_ok", "held", "joined", "soft_cache", "user_locked",
+              "owner_locked", "owner_by", "owner_t", "name_hit", "secs"):
+        v.pop(k, None)
+    if _phone_unconfirmed(res):
+        _phone_scrub(v)
+    return v
+
+
+def _name_put(key, res, base=None, why=""):
+    """Keep the song NAME of a finished answer the store did not keep (why in _NAME_WHY).
+    -> True if a name row was written. Logs name_store / name_skip."""
+    r = res if isinstance(res, dict) else {}
+    vk = r.get("vkey")
+    if not (NAME_CACHE and VID_CACHE_ON and NAME_TTL_S > 0 and vk) or _vid_replayed(r):
+        return False
+    if why not in _NAME_WHY:
+        return False
+    ok, nwhy = _name_ok(r)
+    if not ok:
+        E.tlog("name_skip", 0.0, url=key, vkey=vk, why=nwhy, cause=why)
+        return False
+    now = time.time()
+    b = _name_scrub_base(r, base)
+    e = {"base": b, "song": r.get("base_song"), "artist": r.get("base_artist"),
+         "url": key, "why": why, "t": now,
+         "phone": bool(_phone_unconfirmed(r))}
+    with _VID_LOCK:
+        NAMES[vk] = e
+        if len(NAMES) > VID_MAX:
+            for _k, _ in sorted(NAMES.items(), key=lambda kv: kv[1].get("t", 0))[:len(NAMES) - VID_MAX]:
+                NAMES.pop(_k, None)
+    _disk_put("name", vk, {k: e.get(k) for k in ("base", "song", "artist", "url", "why", "phone")},
+              t=now)
+    E.tlog("name_store", 0.0, url=key, vkey=vk, why=why, phone=e["phone"],
+           ttl_d=round(NAME_TTL_S / 86400.0, 1))
+    return True
+
+
+def _name_get(vk):
+    if not (NAME_CACHE and VID_CACHE_ON and vk):
+        return None
+    with _VID_LOCK:
+        e = NAMES.get(vk)
+    if e is None:
+        return None
+    if time.time() - float(e.get("t") or 0) > NAME_TTL_S:
+        _name_drop(vk, "expired")
+        return None
+    return e
+
+
+def _name_drop(vk, why="drop"):
+    with _VID_LOCK:
+        e = NAMES.pop(vk, None)
+    if e is None:
+        return False
+    _disk_put("name", vk, None)
+    E.tlog("name_drop", 0.0, vkey=vk, why=why)
+    return True
+
+
+def _name_answer(key, vk, e):
+    """A name row shaped as a real /base: the song, edits_pending, no hunt half. Not `replay`
+    or `cached`: the hunt that follows is a real one (the page counts the scan, and it does not
+    hold the name back as a believable replay)."""
+    out = dict(e.get("base") or {})
+    out["result"] = "found"
+    out["edits_pending"] = True
+    out["exact"] = None
+    out["candidates"] = []
+    out["decisive"] = False
+    out["name_hit"] = True
+    out["vkey"] = vk
+    for k in ("replay", "vid_hit", "cached", "hunted"):
+        out.pop(k, None)
+    return out
+
+
+# CACHE 1217 B (zero errors): THE HUNT AFTER A NAME HIT. The page's /edits after a name hit finds
+# no parked session and runs the whole scan (_name_hunt). It must not lose a route the first scan
+# had: the relays, the reel cache, the patience and the paid route live inside ig.get_reel and run
+# there as on any scan, and the phone's own read of the reel (?pf=, bound only on /base and /find)
+# is carried over from the /base the name answered (_NAME_HITS keeps its phone_fetch slot, the same
+# slot the phone POSTs its read into). And it must not end in an error card the first scan never
+# showed: when the whole scan cannot read the reel, is refused (busy, rate_limited, starved) or ends
+# with no song, the user keeps the name, as a finished named answer with no hunt (name_rescue, tlog
+# name_rescue), never stored anywhere. A song the new scan names, or the engine's own retraction
+# (base_uncertain), still stands.
+_NAME_HITS = {}       # scan key -> {"t", "vk", "slot", "base"}: a /base a name row answered
+_NAME_HUNTS = {}      # scan key -> that entry, while its hunt runs (the gate's starve guard reads it)
+_NAME_HIT_TTL = 300.0
+_NAME_FAILED = ("error", "rate_limited", "no_match", "engine_down", "busy", "aborted_server")
+
+
+def _name_hit_note(key, vk, e):
+    now = time.time()
+    with _VID_LOCK:
+        for k, v in list(_NAME_HITS.items()):
+            if now - v["t"] > _NAME_HIT_TTL:
+                _NAME_HITS.pop(k, None)
+        _NAME_HITS[key] = {"t": now, "vk": vk, "slot": PF.CUR.get(),
+                           "base": dict((e or {}).get("base") or {})}
+
+
+def _name_hit_take(key):
+    with _VID_LOCK:
+        v = _NAME_HITS.pop(key, None)
+    if v is not None and time.time() - v["t"] <= _NAME_HIT_TTL:
+        return v
+    return None
+
+
+def _name_hunt_failed(res):
+    """True for a hunt outcome that must not replace the name the user already has."""
+    if not isinstance(res, dict):
+        return True
+    if res.get("busy") or res.get("result") in _NAME_FAILED:
+        return True
+    return res.get("result") == "found" and not res.get("base_song") and not res.get("base_uncertain")
+
+
+def _name_rescue(nh, key, why):
+    """The name the user already has, as a finished named answer with no hunt. Never stored."""
+    out = _name_answer(key, nh["vk"], {"base": nh.get("base") or {}})
+    out.pop("name_hit", None)
+    out["edits_pending"] = False
+    out["name_rescue"] = (why or "failed")[:80]
+    out["uncached"] = True               # the page keeps no soft copy of it either
+    out["vid_ok"] = False
+    E.tlog("name_rescue", 0.0, url=key, vkey=nh["vk"], why=out["name_rescue"])
+    return out
+
+
+def _name_hunt(url, key, forced, nh, on_cand=None):
+    """The whole scan for the /edits that follows a name hit (identify_edits / _edits_job cold path),
+    with the /base's phone-fetch slot bound, and the name kept on any failure (see above)."""
+    _NAME_HUNTS[key] = nh
+    ctx = None
+    try:
+        tok = PF.CUR.set(nh.get("slot")) if nh.get("slot") is not None else None
+        try:
+            res, ctx = _p1(url, key, forced)
+        finally:
+            if tok is not None:
+                PF.CUR.reset(tok)
+        if ctx and ctx.get("worth"):
+            res = _p2(ctx, on_cand=on_cand)
+        elif ctx and not _name_hunt_failed(res):
+            _cache_put(key, res)                 # named, nothing to hunt: as _edits_job does
+            _sound_cache_put(ctx.get("src") or {}, res)
+            _vid_put(key, res)
+    except Exception as e:
+        return _name_rescue(nh, key, "error: %s" % type(e).__name__)
+    finally:
+        if ctx:
+            _cleanup((ctx.get("src") or {}).get("tmp"))
+        if GATE is None:
+            _NAME_HUNTS.pop(key, None)   # (the gated path pops it after its starve guard, _hunt_owner)
+    if _name_hunt_failed(res):
+        return _name_rescue(nh, key, (res or {}).get("result") or "failed")
+    return res
 
 
 def _replay_put(key, full):
@@ -1413,6 +2199,8 @@ def _admin_delete(raw):
         e = VID_CACHE.get(vk)
     res = (e or {}).get("res") or {}
     had = _vid_drop(vk, "admin")
+    had = _name_drop(vk, "admin") or had      # CACHE 1217
+    had = _gate_drop(vk, "admin") or had      # CACHEBUSY 1218
     du = 0
     for ck, r in list(CACHE.items()):
         if (r or {}).get("vkey") == vk or (VC.vkey_of(ck) == vk):
@@ -1430,9 +2218,10 @@ def _admin_delete(raw):
     return {"ok": True, "key": vk, "deleted": {"vid": had, "urls": du, "sounds": ds}}
 
 
-def _answer_peek(key, link):
+def _answer_peek(key, link, path=None):
     """True when _answer_get would answer (no dead check, no logging): the gate and the
-    limiter use it to decide that a request costs no slot."""
+    limiter use it to decide that a request costs no slot. CACHE 1217: a name row answers a
+    /base only (its /edits is the charged work)."""
     if key in _REPLAY:
         return True
     _c = _cache_get(key)
@@ -1444,6 +2233,8 @@ def _answer_peek(key, link):
     vk = _vkey_for(link)
     with _VID_LOCK:
         e = VID_CACHE.get(vk) if vk else None
+    if e is None and path == "/base" and vk:
+        return _name_get(vk) is not None
     return e is not None and not VC.expired(e)
 
 
@@ -1497,11 +2288,27 @@ def _answer_get(key, link, half):
         vk = _vkey_for(link)
         ent = _vid_get(vk) if vk else None
         if ent is None:
-            return None
+            # CACHE 1217: a name row answers /base only; /edits and /find never read it, so the
+            # hunt the page asks for next runs in full (no parked session: the cold path)
+            nm = _name_get(vk) if (vk and half == "base") else None
+            if nm is None:
+                return None
+            out = _name_answer(key, vk, nm)
+            _name_hit_note(key, vk, nm)          # its hunt keeps this /base's routes (_name_hunt)
+            E.tlog("scan_path", time.time() - t0, url=key, path="name", via="name",
+                   vkey=vk, oscore=None, total=round(time.time() - t0, 3), hunted=False,
+                   name_why=nm.get("why"))
+            return out
         c = dict(ent["res"])
-        c["vid_hit"] = True
+        if ent.get("soft") and _bsf_on():
+            # CACHEBUSY 1218: a best-so-far replay is not a stored answer: soft_hit, never vid_hit
+            # (the page keeps no 90-day device copy of it), and the scan_path row says so
+            c["soft_hit"] = True
+            via = "soft"
+        else:
+            c["vid_hit"] = True
+            via = "vid"
         c["vkey"] = vk
-        via = "vid"
     c["replay"] = True
     out = c
     if half == "base":
@@ -1509,7 +2316,7 @@ def _answer_get(key, link, half):
             _replay_put(key, c)
             out = VC.base_view(c, (ent or {}).get("base"))
             out["edits_pending"] = True
-            for k in ("replay", "vid_hit", "vkey", "cached"):
+            for k in ("replay", "vid_hit", "soft_hit", "vkey", "cached"):
                 if c.get(k) is not None:
                     out[k] = c[k]
         E.tlog("scan_path", time.time() - t0, url=key, path="cache", via=via,
@@ -1648,6 +2455,11 @@ def _edit_worthy(src, fp):
     if TT_ALWAYS_HUNT and src.get("platform") == "tiktok":
         return True
     if fp and fp.get("rate", 1.0) != 1.0:
+        return True
+    # CRATE_POSTED_HOLD3 kept the as-posted name against a counter-speed rival. The rival's rate is
+    # what started the hunt on a licensed Instagram sound; without this, two reels on the box came
+    # back named right in 6 s with no upload, where the wrong name had led to an exact one.
+    if fp and fp.get("held_short"):
         return True
     # A credit that NAMES AN EDIT ("... (slowed + reverb)", "hoodtrap remix") is worth
     # hunting. A credit that merely names a real licensed track is NOT: Shazam already
@@ -1837,6 +2649,29 @@ def _hunt_ev(key, ev, n=1):
     p["t"] = time.time()
 
 
+# WAIT CARD 1223: the uploads this hunt hands to its downloads, in order: title, uploader, platform and cover, never the
+# link (the page may be holding the answer back). The page asks for the ones it doesn't have yet (/progress?lk=<how many>).
+LOOKS_MAX = 60
+
+
+def _look_add(key, rows):
+    p = _PROG.get(key)
+    if p is None:
+        return
+    with _HUNT_LOCK:
+        L, seen = p.setdefault("looks", []), p.setdefault("_lseen", set())
+        for c in rows:
+            u = c.get("url") or ""
+            if not u or u in seen or len(L) >= LOOKS_MAX:
+                continue
+            seen.add(u)
+            a = _cand_art(c)
+            if not a or not c.get("title"):
+                continue                 # no cover, nothing to flip to
+            L.append({"t": str(c["title"])[:140], "b": str(c.get("uploader") or "")[:80], "a": a,
+                      "s": "youtube" if "youtu" in u else "soundcloud" if "soundcloud" in u else ""})
+
+
 def _hunt_hold(key, t0=None, until=None):
     """The start hold: its start and deadline when it begins, marked ended when it ends. The
     span stays on the view afterwards so the page can size the stage it just watched."""
@@ -1966,6 +2801,143 @@ def _parse_named_song(text):
     if len(m) == 2 and m[0].strip() and m[1].strip():
         return m[0].strip(), m[1].strip()
     return None, t
+
+
+# CRATE_CAPTION_TRACK (house-1224, Thursday 24 December 2026), default OFF. SHAZAM HAS NOTHING AND THE CAPTION SAYS IT.
+# House pages post DJ clips of tracks nobody has released, so Shazam is silent at every speed, and the caption reads
+# "artist, artist- title (unreleased) @ the festival". comment_song_hints wants a space on both sides of the dash and
+# refuses "(Unreleased)", and the bare-caption step stops at 60 characters, so the scan ended at "No song here". On
+# the test reel SoundCloud had two uploads of that very audio (fp 0.96 and 0.94, test box). With the flag on, a silent
+# scan with no other claim reads one "artist - title" line out of a caption that also carries a music word. It is
+# a claim like any other caption's: it seeds the hunt, and verify() still decides every link.
+# The same line also takes over from a name that rests on a single off-speed Shazam answer (_lone_answer).
+CAPTION_TRACK = (os.environ.get("CRATE_CAPTION_TRACK") or "0").strip().lower() in ("1", "true", "on", "yes")
+_CT_MUSIC = re.compile(r"\b(unreleased|remix|bootleg|rework|re-?edit|vip|track ?id|id drop|out now|forthcoming|free (dl|download)|"
+                       r"tech ?house|house ?music|deep ?house|afro ?house|ukg|uk ?garage|speed ?garage|dnb|drum ?and ?bass|"
+                       r"techno|dj ?set|boiler ?room|rave|new ?music|mashup)\b", re.I)
+_CT_LEAD = re.compile(r"^(.*\btrack ?id|\W*(id ?drop|id|song|track|tune|music|now playing|playing|new))\s*(:|//|\||-{2,})\s*", re.I)
+# "(Unreleased)", "[FREE DL]", "out now ..." and "@ the venue" are not part of the name
+_CT_TAIL = re.compile(r"\s*([\(\[]\s*(unreleased|out now|forthcoming|free (dl|download)|id|live)[^\)\]]*[\)\]]|\b(out now|unreleased|"
+                      r"forthcoming|free (dl|download))\b.*$|@\s.*$)", re.I)
+_CT_NOT_NAME = {"edit", "edits", "credit", "credits", "audio", "video", "media", "song", "music", "sound", "via", "cc", "dc",
+                "ib", "part", "day", "me", "you", "link", "tickets", "follow", "tag", "comment", "pov", "date", "when", "where"}
+
+
+def _caption_track(desc):
+    """CRATE_CAPTION_TRACK: "Artist - Title" from a caption that names its track, or None. Pure."""
+    text = desc or ""
+    if not _CT_MUSIC.search(text.replace("#", " ")):
+        return None
+    for ln in text.splitlines():
+        t = re.sub(r"https?://\S+|@(?=\w)", " ", ln.split("#")[0])      # tags and shout-outs come after the name
+        t = _CT_TAIL.sub("", _CT_LEAD.sub("", t))
+        t = "".join(c for c in t if not (0x1F000 <= ord(c) <= 0x1FAFF or 0x2600 <= ord(c) <= 0x27BF or ord(c) in (0xFE0F, 0x200D)))
+        m = re.split(r"\s+[-\u2013\u2014]\s*|\s*[-\u2013\u2014]\s+", re.sub(r"\s+", " ", t).strip(" .,|"), maxsplit=1)
+        if len(m) != 2:
+            continue
+        a, b = (x.strip(" .,|\"'") for x in m)
+        if not all(re.search(r"[^\W\d_]{2}", x) and len(x) <= 70 and len(x.split()) <= 9 and x.lower() not in _CT_NOT_NAME
+                   for x in (a, b)):
+            continue
+        return "%s - %s" % (a, b)
+    return None
+
+
+# CRATE_LONE_NAME (house-1224, Thursday 24 December 2026), default OFF. ONE ANSWER OUT OF TWENTY IS NOT A NAME. House
+# tracks share drum loops and one-shots, so on a bootleg or an unreleased track Shazam is silent and one probe out of 5
+# to 26 answers with some other house record, a little off speed. Test box, 6 of 9 such names were wrong: "Flight
+# Mode" for Yello's Oh Yeah, "Keep Rocking" for Jump Around, "John Rambo" for Rumble, "Trance Dance Man 1" for
+# Dom Dolla's HEAVEN, "666" for Murder on the Dancefloor, whose licensed TikTok credit said so. With the flag on:
+#   - the platform's licensed credit takes the name from such an answer;
+#   - when the answer's time skew and frequency skew also disagree (a real match moves both alike), or a licensed credit
+#     too weak to name the song names another one, the hunt runs on the answer as today, and if no upload proves it
+#     the card says it is not sure, as it does for a likely-wrong cover. Not when the caption or a comment says the name:
+#     one answer is often another producer's version of the right song.
+# Live, 17 to 24 December, scans that ran alone: 13 names rest on such an answer, 7 of them with skews that disagree,
+# one of those crowned (it keeps its name). The one voted right has skews that agree.
+LONE_NAME = E.LONE_NAME
+
+
+def _lone_answer(fp, hits, off_key=False):
+    """Does the name rest on ONE Shazam answer of the whole scan, at a speed that is not the clip's own? Two answers, or
+    one at the clip's exact speed, are left alone: six of the eight live crowns that rest on one answer are exact.
+    `off_key`: and its time skew and frequency skew are more than 0.004 apart."""
+    tk = E._title_key((fp or {}).get("title"))
+    own = {(h.get("off"), h.get("rate")): h for h in hits or []
+           if tk and not h.get("kept") and E._title_key(h.get("title")) == tk}
+    if len(own) != 1:
+        return False
+    h = next(iter(own.values()))
+    try:
+        ts = float(h["ts"])
+        fs = float(h["fs"]) if h.get("fs") is not None else None
+    except (TypeError, ValueError, KeyError):
+        return False
+    apart = fs is not None and abs(ts - fs) > 0.004
+    return apart if off_key else (apart or abs(ts) > 0.004)
+
+
+def _lone_backed(rows, base_title):
+    """Is a row that names the song this recording on the audio, whatever its speed? Then the lone answer was right."""
+    want = set(E._own_words(re.sub(r"[\(\[].*?[\)\]]", " ", base_title or ""))) - E._OWN_PLAIN
+    for c in rows or []:
+        try:
+            if (want and want <= set(E._own_words(c.get("title"))) and float(c.get("core") or 0) >= E.CORE_SAME
+                    and float(c.get("fp") or c.get("fp_raw") or 0) >= E.SEEK_FP_OK):
+                return True
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def _said(title, texts):
+    """Do the reel's own words (caption, tags, comments) carry the song's name? "Water" came from one answer, another
+    producer's version of it, under a caption tagged #tylawater: the song is right. A name of short words never counts."""
+    want = [w for w in E._own_words(re.sub(r"[\(\[].*?[\)\]]", " ", title or "")) if w not in E._OWN_PLAIN]
+    said = "".join("".join(E._own_words(t)) for t in texts or [] if t)
+    return sum(map(len, want)) >= 5 and "".join(want) in said
+
+
+# CRATE_SAID_NAME (house-1224, Thursday 24 December 2026), default OFF. THE FIRST WINDOW NAMES THE CLIP, AND A DJ IS STILL
+# MIXING. When the 1.0x windows hear two songs the earliest one takes the name, however many windows the other has. On
+# two of the test box's 30 house clips that was the wrong one: "Dirty Hypomania" (2 windows) over PAWSA's "Dirty Cash"
+# (3), whose name is in the caption, and "Guapo (Pool Party)" (3, 4.4% fast, going out) over "Stay" by Misdemeanor (3,
+# exact), the post's licensed credit. With the flag on, a song heard at 1.0x on two windows or more takes the name when
+# the reel's own words (caption, comments, licensed credit) say it and do not say the first one. The hunt then runs on it.
+SAID_NAME = (os.environ.get("CRATE_SAID_NAME") or "0").strip().lower() in ("1", "true", "on", "yes")
+
+
+def _said_pick(fp, hits, src, texts):
+    """CRATE_SAID_NAME: `fp` led by the song the reel names, or None. Pure: `fp` is not modified."""
+    songs = [h for h in fp.get("songs") or [] if h.get("title")]
+    credit = src.get("credit_title") if not src.get("is_original") and src.get("credit_author") else None
+
+    def said(t):
+        return bool(credit and _same_words(credit, t) and _same_words(t, credit)) or _said(t, [src.get("desc")] + list(texts or []))
+
+    def windows(t):
+        tk = E._title_key(t)
+        return len({h.get("off") for h in hits or [] if tk and not h.get("kept") and not h.get("junk")
+                    and abs(float(h.get("rate") or 1.0) - 1.0) < 0.001 and E._title_key(h.get("title")) == tk})
+    if len(songs) < 2 or said(fp.get("title")):
+        return None
+    named = [(windows(h["title"]), -i, h) for i, h in enumerate(songs[1:]) if said(h["title"])]
+    n, _i, h = max(named, key=lambda x: x[:2], default=(0, 0, None))
+    if n < 2:
+        return None
+    out = dict(fp)
+    for k in ("title", "artist", "url", "art", "key", "offset", "at", "timeskew", "freqskew", "offset_in_master", "rate",
+              "edit_label", "span"):
+        if k in h or k in out:
+            out[k] = h.get(k)
+    out["songs"] = [h] + [x for x in songs if x is not h]
+    return out
+
+
+def _same_words(claim, title):
+    """a caption that says what Shazam said, give or take a word, is no reason to set Shazam's name aside"""
+    a, b = (set(E._own_words(x)) - E._OWN_PLAIN for x in (claim, title))
+    return bool(b) and len(a & b) * 2 >= len(b)
 
 
 def _credit_base(src):
@@ -2241,7 +3213,8 @@ _REQ_QR = contextvars.ContextVar("addify_quiet_try", default=None)
 
 def _busy_limit(why):
     if why == "shazam":
-        return {"shazam_calls": getattr(_FS, "PACE_N", None),
+        _pn = getattr(_FS, "_pace_n", None)
+        return {"shazam_calls": _pn() if callable(_pn) else getattr(_FS, "PACE_N", None),
                 "window_s": getattr(_FS, "PACE_WINDOW_S", None),
                 "probe_s": getattr(_FS, "PACE_PROBE_S", None)}   # FIX 4 round 3
     return {"queue_full": {"queue_max": SCAN_QUEUE_MAX},
@@ -2548,6 +3521,11 @@ def _wait_for_shazam(scan, quiet_try):
         return False
     if quiet_try:
         return True
+    if getattr(_FS, "ZERO_BUSY", False):
+        # ZERO SHAZAM BUSY (find_song.ZERO_BUSY): a slower answer beats busy. A scan whose answers
+        # do not keep a name waits for Shazam's room inside its own ask, up to its deadline,
+        # instead of stopping at the second refusal and hoping the clip's other evidence names it
+        return True
     return _shazam_got(scan) < SHAZAM_MIN_ANSWERS
 
 
@@ -2583,6 +3561,21 @@ def _confirmed_hint_name(hint_texts):
     return {"title": r["cat_title"], "artist": r["cat_artist"]}
 
 
+def _err_res(e):
+    """The answer for a scan that raised: {"result": "error", "error": <text, as before>}. An Instagram
+    post no route could read (ig.Unreadable, zero-ig 16 Dec 2026) also carries
+    "unreadable": {"platform": "instagram", "kind": age | gone | private | photo | busy,
+                   "fallback": "listen" | "retry"}
+    so the page can pick its card from data instead of matching the text (the text is unchanged)."""
+    res = {"result": "error", "error": str(e)[:200]}
+    _ig = getattr(E, "ig", None)
+    _U = getattr(_ig, "Unreadable", None)
+    if _U is not None and isinstance(e, _U) and getattr(e, "kind", None):
+        res["unreadable"] = {"platform": "instagram", "kind": e.kind,
+                             "fallback": "retry" if e.kind == "busy" else "listen"}
+    return res
+
+
 def _get_source_noted(url, key):
     """E.get_source with ig.get_reel's "still trying" line wired to this scan's /progress step
     (IG PATIENCE 2026-12-13): each new line moves the page's liveness signature, so a scan that
@@ -2602,12 +3595,36 @@ def _get_source_noted(url, key):
             _setn(None)
 
 
+def _tt_unreadable_res(e, key, t0):
+    """ZERO TT (16 Dec 2026): a TikTok link no route can read (crate_engine.TikTokUnreadable: TikTok's own
+    page said deleted / private, or a short link TikTok sent to a page with no video) -> the error answer,
+    same text as before plus the `unreadable` block zero-ig's Instagram errors carry:
+        {"platform": "tiktok", "kind": "gone" | "private" | "age", "fallback": "listen"}
+    so the page shows its rescue card (listen / search) instead of asking again. None for anything else."""
+    _TU = getattr(E, "TikTokUnreadable", None)
+    if _TU is None or not isinstance(e, _TU):
+        return None
+    kind = getattr(e, "kind", None) or "private"
+    E.tlog("tt_unreadable", time.time() - t0, url=key, kind=kind, status=getattr(e, "status", None),
+           confirmed=bool(getattr(e, "confirmed", False)))
+    return {"result": "error", "error": str(e)[:200], "platform": "tiktok", "url": key,
+            "unreadable": {"platform": "tiktok", "kind": kind,
+                           "fallback": "retry" if kind == "busy" else "listen"},
+            "secs": round(time.time() - t0, 1)}
+
+
+def _scans_near(key):
+    """CRATE_POSTED_HOLD3: -> a callable counting the other clips' scans running now, or None."""
+    return (lambda: GATE.others(key)) if E.POSTED_HOLD3 and GATE is not None else None
+
+
 def _phase1(url, key, t0):
     """NAME THE SONG - the fast half. Fetch the clip, Shazam it, read the comments.
     Deliberately stops before the SoundCloud/YouTube hunt, which is what actually costs
     30-60s: the user shouldn't wait on the edit search to learn what the song is.
     Returns (res, ctx); ctx is None when there's no edit hunt worth running."""
     E.tlog("request_start", 0.0, url=key)
+    E.SCANS_NEAR.set(_scans_near(key))        # set on every scan: request threads are reused
     # server-kit: every Shazam probe of this scan counts into this record (find_song.SCAN).
     _scan = _FS.scan_begin() if _FS.PACE else None
     _qtry = (_REQ_QR.get() or 0) >= 1                  # FIX 4: the page's quiet retry
@@ -2623,6 +3640,12 @@ def _phase1(url, key, t0):
         src = _get_source_noted(url, key)
         E.tlog("get_source", time.time() - _p0)
         _prog_set(key, 18, "Got the audio")
+        if (getattr(E, "HEARD_STT", False) and getattr(E, "HEARD_LINE", False)
+                and getattr(E, "HEARD_STT_AT", "") == "audio"):
+            try:        # CRATE_HEARD_STT_AT=audio: whisper starts with the audio, not with the hunt
+                E.heard_stt_start(src.get("audio"))
+            except Exception:
+                pass
     except RuntimeError as e:
         if str(e) == "tiktok_rate_limited":
             oe = getattr(e, "oembed", {}) or {}
@@ -2640,6 +3663,9 @@ def _phase1(url, key, t0):
                             speed="as posted", decisive=False, exact=None, candidates=[])
                 _closest_pick(base, where="credit")     # FIX 7: the song itself, logged
             return base, None
+        _ttu = _tt_unreadable_res(e, key, t0)
+        if _ttu is not None:
+            return _ttu, None
         raise
     res = {
         "result": "pending",
@@ -3090,7 +4116,10 @@ def _phase1(url, key, t0):
         return _hints_fut is None or _hints_fut.done()
 
     if (E.SPEED_EARLY_PROBES and not (src.get("sound_id") in SOUND_CACHE
-                                       and key not in _NO_SOUND_CACHE)):
+                                       and key not in _NO_SOUND_CACHE)
+            and not (key not in _NO_SOUND_CACHE and _gate_has(res.get("vkey")))):
+        # (CACHEBUSY 1218: like a known sound, a reel with a gated answer spends no Shazam call
+        # before its clip is checked against it below)
         _early_prev_hook = E.PROBE_HOOK
         E.PROBE_HOOK = lambda: _prog_probe(key, 42)
         try:
@@ -3195,6 +4224,30 @@ def _phase1(url, key, t0):
         _corr = None
     if _corr is not None:
         E.tlog("correction_match", 0.0, right=_corr["right_url"][:120])
+    # CACHEBUSY 1218, CRATE_AUDIO_GATE: the answer kept for this reel's audio (a phone-fetched scan
+    # built it); this clip must carry the same audio. Checked where the sound cache is, before a
+    # Shazam probe fires; a miss costs one chromaprint of the clip and the scan goes on as before.
+    _gfp = None
+    if AUDIO_GATE and VID_CACHE_ON and res.get("vkey") and not _forced and _corr is None:
+        _gh, _gfp = _gate_try(key, res["vkey"], src, res)
+        if _gh is not None:
+            if _early is not None:
+                _early.cancel("gate")
+                _early = None
+                E.PROBE_HOOK = _early_prev_hook
+            _prog_set(key, 44, "Known sound")
+            _creator_attach(_gh["full"], _cr, budget=2.0)
+            _fp_done_ev.set()
+            if _hints_ex is not None:
+                _hints_ex.shutdown(wait=False)
+            _cleanup(src.get("tmp"))
+            return _gate_reply(key, _gh, t0), None
+    if AUDIO_GATE and VID_CACHE_ON and src.get("phone_fetched"):
+        # this scan's own clip came from the phone: print it, so its answer can be gated
+        if _gfp and _gfp[0]:
+            _gate_fp_keep(key, _gfp[0], _gfp[1])
+        else:
+            threading.Thread(target=_gate_fp_note, args=(key, src), daemon=True).start()
     _sc = None if _forced else _sound_cache_get(src)
     if _sc and _corr is not None and \
             (_sc.get("correction") or {}).get("url") != _corr["right_url"]:
@@ -3284,12 +4337,13 @@ def _phase1(url, key, t0):
         E.tlog("fingerprint", time.time() - _t,
                probes=(fp or {}).get("probes"), rate=(fp or {}).get("rate"))
         if _scan is not None:
+            _open_to = _FS.open_timeouts(_scan)      # ZERO_BUSY: stalls no later probe answered
             E.tlog("scan_shazam", 0.0, url=key, sent=_scan["sent"],
                    waited=round(_scan["waited"], 2), throttled=_scan["throttled"],
                    http429=_scan["http429"], timeouts=_scan.get("timeouts", 0),
                    why=_scan["why"], memo=_scan.get("memo", 0),
-                   answered=_scan.get("answered", 0))
-            if _scan["throttled"] or (_scan.get("timeouts") and not fp):
+                   answered=_scan.get("answered", 0), open_to=_open_to)
+            if _scan["throttled"] or (_open_to and not fp):
                 # A THROTTLED SCAN IS NOT AN ANSWER (server-kit). Some probe never reached
                 # Shazam, so whatever the sweep decided was decided on missing evidence:
                 # "No match" would be a lie and a crown could be the wrong song. Answer
@@ -3328,6 +4382,20 @@ def _phase1(url, key, t0):
                                          "hits": _nfb["hits"], "agree": _nfb["agree"]}
                 if _nfb["mode"] != "kept":
                     fp = None          # not decisive: the evidence chain below names it or nothing
+        if SAID_NAME and fp and not fp.get("pitch_kept"):
+            _sp = _said_pick(fp, _fpstats.get("ohits"), src, hint_texts)
+            if _sp:
+                E.tlog("said_name", 0.0, title=(_sp.get("title") or "")[:80], over=(fp.get("title") or "")[:80])
+                fp = _sp
+        _lone = bool((LONE_NAME or CAPTION_TRACK) and fp and _lone_answer(fp, _fpstats.get("ohits")))
+        if _lone and LONE_NAME and _credit_base(src)[0] and not _same_words(src.get("credit_title"), fp.get("title")):
+            E.tlog("lone_name", 0.0, by="credit", over=(fp.get("title") or "")[:80])
+            fp = None                          # the platform's own licensed credit names it below
+        if _lone and CAPTION_TRACK and fp:
+            _ct = _caption_track(src.get("desc"))
+            if _ct and not _same_words(_ct, fp.get("title")):
+                E.tlog("caption_track", 0.0, claim=_ct[:120], over=(fp.get("title") or "")[:80])
+                fp = None                      # the caption names it below, as on a silent scan
         base_title = base_artist = None
         edit_label = ""
         if fp:
@@ -3421,6 +4489,11 @@ def _phase1(url, key, t0):
             shazam_reliable = not untrust
             if untrust:
                 res["shazam_suspect"] = why
+            elif LONE_NAME and _lone and not _said(base_title, [src.get("desc")] + hint_texts) and (_lone_answer(fp, _fpstats.get("ohits"), True) or (
+                    not src.get("is_original") and src.get("credit_author")
+                    and not _same_words(src.get("credit_title"), base_title))):
+                res["shazam_suspect"] = res["lone_answer"] = "one Shazam answer, off speed"
+                E.tlog("lone_name", 0.0, by="suspect", over=(fp.get("title") or "")[:80])
 
         # The exact slice the winning probe matched on. The sweep fires short windows
         # across the clip and only one of them answers, so this is a real measurement of
@@ -3521,6 +4594,11 @@ def _phase1(url, key, t0):
                 res["caption_song"] = {"artist": _cs["artist"], "title": _cs["title"],
                                        "tags": _cs.get("tags"), "via": _cs.get("via")}
                 res["speed"] = None
+        if CAPTION_TRACK and not fp and not base_title and not (_claim_from and _parse_named_song(_claim_from[0])[0]):
+            _ct = _caption_track(src.get("desc"))
+            if _ct:
+                E.tlog("caption_track", 0.0, claim=_ct[:120])
+                _claim_from = [_ct]
         if not fp and not base_title and not _claim_from:
             # LAST RESORT: the bare caption. `comment_song_hints` deliberately refuses a
             # plain phrase like "tap out freestyle" - it has no "song is X", no
@@ -3701,7 +4779,11 @@ def _phase1(url, key, t0):
             # CRATE_SEEK_MOFF: where the clip sits in each song Shazam placed it in, from the
             # probes' own track offsets (plain numbers; the hunt reads it, nothing else does)
             try:
-                ctx["seek_plan"] = E.seek_plan(fp, _fpstats.get("seek_hits"))
+                # CRATE_OWN_READ: a name from the credit or the caption gets the whole-upload reads as well (it had
+                # none: every rip of HEAVEN was judged on its first 20 s)
+                _sfp = fp or ({"title": base_title, "artist": base_artist or "", "rate": 1.0}
+                              if E.OWN_READ and base_title and base_artist else fp)
+                ctx["seek_plan"] = E.seek_plan(_sfp, _fpstats.get("seek_hits"), _fpstats.get("ohits"))
             except Exception:
                 ctx["seek_plan"] = None
             if ctx["seek_plan"]:
@@ -3758,7 +4840,7 @@ SECTION_MIN_SECS = 5.0   # below this there isn't enough audio to verify anythin
 def _cands_of(edit, n=6):
     """The verified candidates of a find_edit result, in the shape the UI already eats."""
     out = []
-    for c in [c for c in edit.get("ranked", []) if c.get("editmatch")][:n]:
+    for c in [c for c in edit.get("ranked", []) if c.get("editmatch") and not c.get("dedup_back")][:n]:
         # Same unverified-claim note as the whole-clip rows. A per-section answer is
         # still an answer, so a section crown must not be the one place a "reverb" or
         # "bass boosted" title gets to stand unqualified.
@@ -3951,7 +5033,7 @@ def _lyric_transcript(audio):
                             "-i", audio, "-ac", "1", "-ar", "16000", wav],
                            check=True, timeout=20)
             subprocess.run([WHISPER_BIN, "-m", WHISPER_MODEL, "-f", wav, "-nt", "-sns", "-np",
-                            "-t", "2", "-ojf", "-of", os.path.join(tmp, "stt")],
+                            "-t", str(getattr(E, "STT_THREADS", 2)), "-ojf", "-of", os.path.join(tmp, "stt")],
                            capture_output=True, timeout=30)
             with open(os.path.join(tmp, "stt.json"), "rb") as f:
                 segs = json.loads(f.read().decode("utf-8", "replace")).get("transcription") or []
@@ -4190,6 +5272,12 @@ def _cand_row(c):
             # the audio evidence itself - carried so a result can be
             # audited without re-running the hunt
             "core": round(c.get("core"), 3) if c.get("core") is not None else None,
+            # CACHE 1217 (CRATE_PHONE_POOL_VOUCH): the row's raw chromaprint overlap against the
+            # clip, so a stored answer can show which rows the server itself proved are the same
+            # recording (fp above E.FP_FLOOR). A new key, not "fp": vidcache.confirmed and the
+            # page read exact.fp, and this change must not wake those checks.
+            "fp_raw": (round(float(c["fp"]), 4) if isinstance(c.get("fp"), (int, float))
+                       and not isinstance(c.get("fp"), bool) else None),
             "plays": c.get("plays", 0),
             "bass": round(c.get("bass_delta", 0.0), 1),
             # THE TEMPO RATIO, carried because its absence made the crown gates
@@ -4760,7 +5848,9 @@ def _proven_name(fp, src, top, exact):
     def words(t):
         return {w for w in (E._title_key(t) or "").split() if len(w) >= 3}
     pr = (fp or {}).get("posted_rival") if E.POSTED_LANE else None
-    if pr:
+    for pr in (pr, pr.get("also")) if pr else ():       # "also": the name CRATE_RIVAL_READ displaced
+        if not pr:
+            continue
         rk = words(E._vote_title_key(pr.get("title")))
         if rk and rk <= ck:
             core_t = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", pr.get("title") or "").strip()
@@ -5023,6 +6113,10 @@ def _floor_align(clip_audio, cand, tmpdir):
         out = {"at": round(at, 2), "s": best[2], "slide": round(best[0], 4),
                "fp": round(wf, 4), "core": round(float(w.get("core") or 0), 4),
                "speed": round(ws, 4), "rev_fp": round(rf, 4), "gap": round(wf - rf, 4)}
+        if FLOOR_SECT:                  # the section's other readings, for _floor_sect_row
+            out.update(arr=w.get("arr"), speed_conf=w.get("speed_conf"), rev_core=r.get("core"),
+                       bass_delta=round(float(w.get("bass_delta") or 0.0), 3),
+                       slope_delta=w.get("slope_delta"))
         hv = cand.get("vspeed_locked") or cand.get("vspeed") or 1.0
         out["head_speed"] = round(float(hv), 4)
         out["speed_contradicted"] = abs(math.log2(max(ws, 1e-3) / float(hv))) > _TEMPO_EXACT
@@ -5037,6 +6131,93 @@ def _floor_align(clip_audio, cand, tmpdir):
         return None
     finally:
         shutil.rmtree(fd, ignore_errors=True)
+
+
+# ---- CRATE_FLOOR_SECT (othersong-1221): THE FLOOR'S OWN SECTION READ MAY CROWN -------------
+# Kodak Black "Already" (vt.tiktok.com/ZSGgKfkVQ, Konnor's pick, Sun 20 Dec 2026): the picked
+# upload "Already - Kodak black bass boosted" read head fp 0.585, the floor refused it, and the
+# card said "Different song". _floor_align had already found the clip 23.65 s into that upload at
+# fp 0.728, core 1.000, reversed 0.589, and threw the reading away because narrow mode only lifts
+# a row whose section also contradicts the head's SPEED. A boosted upload at the clip's own speed
+# never contradicts it. With this flag a floor-refused row is adopted on its section (the way a
+# CRATE_SEEK_MOFF row is: seek_at, the section's core / fp / speed / EQ, the head's kept beside
+# them) and takes the crown when, and only when, nothing else did:
+#   - no row passed the gates, and no owner's correction crowned (a crown is never moved);
+#   - the section reads fp >= FLOOR_SECT_FP, core >= CORE_SAME, at the clip's own speed
+#     (_TEMPO_EXACT), and its raw fp beats the time-reversed section by FLOOR_SECT_GAP;
+#   - the adopted row passes every pure gate again, on the section's numbers (the tilt rule reads
+#     the section's EQ, not the intro's).
+# The first rank_key row within FLOOR_SECT_NEAR fp of the best section takes it: two boosts of one
+# master read within 0.01 of each other and fp does not order those. The rows are read at once, so
+# two reads cost what one did. Off (default) = the code above, unchanged.
+FLOOR_SECT = os.environ.get("CRATE_FLOOR_SECT", "0").strip().lower() not in ("", "0", "false", "off", "no")
+FLOOR_SECT_FP = float(os.environ.get("CRATE_FLOOR_SECT_FP", 0.70))
+FLOOR_SECT_GAP = float(os.environ.get("CRATE_FLOOR_SECT_GAP", 0.12))
+FLOOR_SECT_NEAR = 0.03
+FLOOR_SECT_ROWS = int(os.environ.get("CRATE_FLOOR_SECT_ROWS", 4))    # reads a scan, when nothing passed
+FLOOR_SECT_WAIT = float(os.environ.get("CRATE_FLOOR_SECT_WAIT", 8.0))
+
+
+def _floor_sect_row(cand, fa):
+    """The row as its section reads it (a copy, seek_at set), or None when the section does not
+    prove the recording at the clip's own speed."""
+    try:
+        fp, core, gap, sp = (float(fa["fp"]), float(fa["core"]), float(fa["gap"]), float(fa["speed"]))
+    except (TypeError, KeyError, ValueError):
+        return None
+    if (fp < FLOOR_SECT_FP or core < E.CORE_SAME or gap < FLOOR_SECT_GAP or sp <= 0
+            or abs(math.log2(sp)) > _TEMPO_EXACT):
+        return None
+    return dict(cand, core=core, fp=fp, arr=fa.get("arr"), vspeed=sp, vspeed_locked=None,
+                speed_conf=fa.get("speed_conf"), bass_delta=fa.get("bass_delta") or 0.0,
+                slope_delta=fa.get("slope_delta"), seek_at=fa.get("at"), seek_clip_at=None,
+                core_head=cand.get("core"), fp_head=cand.get("fp"), floor_sect=True)
+
+
+def _floor_sect_takes(cand, mash):
+    """May CRATE_FLOOR_SECT read this floor-refused row? Split with CRATE_PAIR_READ (mashup-1221):
+      - a clip the audio confirmed holds two songs (`mash`, fp["mashup"]) is PAIR_READ's: a section of
+        ONE song's upload lining up with the clip's first 20 s says nothing about the other song. This
+        rule stays out whether PAIR_READ is on or not, and the walk runs as it does without the flag;
+      - any other clip is this rule's, also when PAIR_READ read the row and refused it. PAIR_READ runs on
+        fp["multi"] too, which one stray Shazam name can set, and its piece-by-piece read refuses a right
+        upload of a looped beat: Kodak "Already" (ZSGgKfkVQ), forward 0.752 against reversed 0.784 a
+        piece, where this rule's 20 s section beats its reversed copy by 0.139. A row it adopted carries
+        section numbers at fp >= 0.638 and never reaches the floor."""
+    return FLOOR_SECT and not mash and (cand.get("core") or 0) >= E.CORE_EDIT
+
+
+def _floor_reads(src, rows):
+    """{pool index: _floor_align's reading} for [(i, cand, sv)], read at once; a read that is not
+    back after FLOOR_SECT_WAIT is left out (its thread ends on its own fetch timeouts)."""
+    out, ex, t_end = {}, ThreadPoolExecutor(max_workers=max(1, len(rows))), time.time() + FLOOR_SECT_WAIT
+    try:
+        futs = [(i, ex.submit(_floor_align, src.get("audio"), c, src.get("tmp"))) for i, c, _s in rows]
+        for i, f in futs:
+            try:
+                out[i] = f.result(timeout=max(0.05, t_end - time.time()))
+            except Exception:
+                out[i] = None
+    finally:
+        ex.shutdown(wait=False)
+    return out
+
+
+def _floor_sect_pick(rows, gates):
+    """rows: [(pool index, cand, fa)] floor-refused rows with their section reads, rank order.
+    gates(row) -> refusal or None. -> ((i, cand, adopted row) or None, log rows)."""
+    ok, log = [], []
+    for i, c, fa in rows:
+        r = _floor_sect_row(c, fa) if fa else None
+        why = "no read" if not fa else ("section" if r is None else gates(r))
+        log.append([(c.get("title") or "")[:50], (c.get("url") or "")[:100], (fa or {}).get("at"),
+                    (fa or {}).get("fp"), (fa or {}).get("gap"), (why or "ok")[:60]])
+        if not why:
+            ok.append((i, c, r))
+    if not ok:
+        return None, log
+    top = max(r["fp"] for _i, _c, r in ok)
+    return next(x for x in ok if x[2]["fp"] >= top - FLOOR_SECT_NEAR), log
 
 
 # ---- GRADED #16: THE APPLE PREVIEW AS A SPEED REFERENCE (label only) ---------------------
@@ -5255,6 +6436,10 @@ def _crown_other_song(top, base_title, reup=None, res=None):
         for w in (E._title_key(n) or "").split():
             if len(w) >= 3 and w not in _OTHER_SONG_SKIP:
                 words.add(w)
+    # CRATE_NATIVE_NAMES: _title_key drops the native letters of a title that also has Latin ones,
+    # so "ICEGERGERT, A-This 52 - \u041d\u0435 \u0412\u0438\u043d\u043e\u0432\u0435\u043d" read as naming another song than its own
+    nat = E.nn_words(re.sub(r"[\(\[].*?[\)\]]", " ", base_title or ""))
+    words |= nat
     if not words:
         if no_base:
             return "no song was identified in this clip, so no upload can be called the version"
@@ -5270,6 +6455,9 @@ def _crown_other_song(top, base_title, reup=None, res=None):
         song_part = re.split(r"\s[|｜]\s", top.get("title") or "")[0]
         song_part = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", song_part)
         hay = E._title_key(song_part) or ""
+    if nat:
+        hay = " ".join([hay] + sorted(E.nn_words("%s %s" % (top.get("title") or "",
+                                                            top.get("uploader") or ""), nat)))
     hay_words = set(hay.split())
     # A short word must match a whole word ("you" is not "young"); a long one may sit inside
     # a run-together title ("popular" inside "mrpopular").
@@ -5291,7 +6479,7 @@ def _crown_other_song(top, base_title, reup=None, res=None):
     if len(parts) == 2:
         def _kw(t):
             return {w for w in (E._title_key(t or "") or "").split()
-                    if len(w) >= 3 and w not in _OTHER_SONG_SKIP}
+                    if len(w) >= 3 and w not in _OTHER_SONG_SKIP} | E.nn_words(t, nat)
         side_a, side_b = _kw(parts[0]), _kw(parts[1])
         artists = _kw((res or {}).get("base_artist")) | _kw((reup or {}).get("artist"))
         a_hit = any(any(w in x for x in side_a) for w in words)
@@ -5325,7 +6513,134 @@ def _named_speed_ok(cand_title, named):
     return bool(nf and cf and cf <= nf)
 
 
-def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None):
+# CRATE_TILT_THIN (acc-1217, reel DhBDMZoyB9R). The tilt rule reads a big EQ gap on an as-posted
+# clip as "another edit of this recording", which holds when the CLIP carries more bass than the
+# upload (a boosted edit exists to be found) and when the upload claims a boost the clip does not
+# have. It does not hold the other way round: TXKUMOON's own "Moonlight #jerseyclub" verifies on its
+# first 20 s at speed 1.000, fp 0.777 (reversed 0.668 at the best window), and was refused at
+# bass_delta -15.0 dB: the football edit's clip has 15 dB LESS low end than the plain upload (a
+# commentary mix), and no upload can be less boosted than the plain one. So an as-posted crown is
+# no longer refused for tilt when the clip is the thinner side (bass_delta <= -_TILT_MAX), the
+# upload's title and uploader claim no bass edit, its raw fp is at least TILT_THIN_FP, well above
+# every wrong pair (<= 0.613), and it plays at the clip's own speed (|log2 v| <= 0.03). The speed
+# leg is measured: without it the test-box run crowned phonkspeciallist "STRUCT (Slowed + Reverb)"
+# at vspeed 1.039 on reel DgxgDx4s7pi, whose exact upload (user-491180053 "STRUCT (Tiktok
+# Version)", live refused at tilt 17.1 dB) reads speed 1.000. Every other tilt refusal is
+# unchanged. tlog `tilt_thin`.
+TILT_THIN = os.environ.get("CRATE_TILT_THIN", "1").strip().lower() not in ("0", "false", "no", "off")
+TILT_THIN_FP = 0.70
+TILT_THIN_SPEED = 0.03     # rank_key's speed_exact band: the upload plays at the clip's own speed
+_BASS_WORD = re.compile(r"\b(bass|boost(ed)?|bassboost(ed)?|808)\b", re.I)
+
+
+def _tilt_thin(top, title):
+    """CRATE_TILT_THIN (see the flag): True when the tilt gap is the clip being thinner than a
+    plain upload, which says nothing about another edit."""
+    if not TILT_THIN:
+        return False
+    try:
+        bd = float(top.get("bass_delta") or 0.0)
+        fp = float(top.get("fp") or 0.0)
+        v = top.get("vspeed_locked") if top.get("vspeed_locked") is not None else top.get("vspeed")
+        vs = abs(math.log2(float(v))) if v else 9.0
+    except (TypeError, ValueError):
+        return False
+    return (bd <= -_TILT_MAX and fp >= TILT_THIN_FP and vs <= TILT_THIN_SPEED
+            and not _BASS_WORD.search(title or ""))
+
+
+# CRATE_SAME_SOUND (onesong-1221, Monday 21 December 2026), default OFF. TWO TITLE RULES THREW AWAY
+# UPLOADS THE AUDIO HAD PROVED. The speed-claim rule and the official-release rule below read words,
+# and on 9 of 389 one-song reels between 14 and 21 December the upload they refused was the clip's own
+# audio at the clip's own speed: core 1.000, vspeed 1.000 to 1.002, raw fp 0.817 to 0.972. Wrong pairs
+# do not get there (738 labelled wrong pairs on the test box: 0.690 at most). Examples:
+# "Light Triad - Give Me Everything Tonight (slowed + reverb ...)" 0.931 on DhHGZ0Bhie6, "Baby Hamo
+# (Official Video Music)" 0.953 on DhIUgfZou6R, on a clip that plays the plain song. The case the
+# speed-claim rule was built on is not this one: "ATM (slowed + reverb)" read vspeed 1.234 (accuracy.md).
+# So when NO row passed the gates, a row whose only refusal is one of those two sentences is offered
+# again if its own audio clears the bar below, and every other gate then runs on it as on any row: tempo
+# (already passed), tilt, other song, rendition, fp floor and the time-reversed null. It never competes
+# with a row that passed the gates, so no crown given today can change. tlog `same_sound`.
+SAME_SOUND = os.environ.get("CRATE_SAME_SOUND", "0").strip().lower() in ("1", "true", "yes", "on")
+SAME_SOUND_FP = 0.80        # raw fp on the head read
+SAME_SOUND_CORE = 0.999
+SAME_SOUND_SPEED = 0.0145   # |log2 v|: within 1% of the clip's speed
+_SAME_SOUND_KINDS = ("speedclaim", "official")
+
+
+def _same_sound(c, why):
+    """True when `c` was refused for its title alone and its own audio says it is this clip at this
+    speed (CRATE_SAME_SOUND). A speed nothing measured does not count as the clip's speed: verify()
+    writes a bare 1.0 when it could not read one, so that needs its confidence or the lock."""
+    if not SAME_SOUND or _gate_kind(why) not in _SAME_SOUND_KINDS:
+        return False
+    try:
+        if float(c.get("fp") or 0.0) < SAME_SOUND_FP or float(c.get("core") or 0.0) < SAME_SOUND_CORE:
+            return False
+        if c.get("heard_lane") or (c.get("vspeed_locked") is None
+                                   and float(c.get("speed_conf") or 0.0) < 0.10):
+            return False
+        for v in (c.get("vspeed"), c.get("vspeed_locked")):
+            if v is not None and (float(v) <= 0 or abs(math.log2(float(v))) > SAME_SOUND_SPEED):
+                return False
+        return c.get("vspeed") is not None
+    except (TypeError, ValueError):
+        return False
+
+
+# CRATE_KEPT_SECTION (onesong-1221, Monday 21 December 2026), default OFF. A PROVEN SECTION WAS THROWN
+# AWAY BECAUSE A YOUTUBE ROW COULD NOT BE READ. seek_settle (engine) scores a song's rows on their heads
+# as soon as one row whose head matched has no section reading, so that an aligned score never competes
+# with a misaligned one (clip 38). On live YouTube sections nearly always fail to fetch, so that row is
+# usually a YouTube one: 20 of 535 settles from 14 to 21 December dropped a section this way. On
+# DhJ6QZ5AFtF "Who Do You Love (Slowed 37Hz)" had read fp 0.916 / core 1.000 against 0.638 reversed on
+# the right 11 seconds, was put back on its head (0.699 / 0.873) and refused, and the scan had no answer.
+# So when NO row passed the gates there is nothing left to be unfair to: a verified row whose section was
+# dropped is scored on it again if the section clears the bar below, and then meets every gate and the
+# reversed copy (on that section) like any row. Refused = put back exactly as it was. No download.
+KEPT_SECTION = os.environ.get("CRATE_KEPT_SECTION", "0").strip().lower() in ("1", "true", "yes", "on")
+KEPT_SECTION_FP = 0.75      # 738 labelled wrong pairs: 0.690 at most
+KEPT_SECTION_CORE = 0.999
+KEPT_SECTION_SPEED = 0.0145     # |log2 v|: within 1% of the clip's speed
+
+
+def _kept_pick(rows, gates):
+    """CRATE_KEEP_PROVEN: the first set-aside row (best reading first) that passes every gate.
+    `gates`: row -> (why or None, the clip's speed against a source or None). -> (row or None, speed, log)"""
+    log = []
+    for c in rows or []:
+        if (c.get("core") or 0) < E.CORE_EDIT or not c.get("editmatch"):
+            continue
+        why, sv = gates(c)
+        log.append([(c.get("title") or "")[:60], (c.get("url") or "")[:120], c.get("kept_why"),
+                    round(float(c.get("fp") or 0.0), 4), c.get("vspeed"), (why or "")[:100]])
+        if not why:
+            return c, sv, log
+    return None, None, log
+
+
+def _kept_section(c):
+    """The section reading of `c` that seek_settle dropped, when it proves this clip at this speed
+    (CRATE_KEPT_SECTION), else None."""
+    sk = c.get("_seek") if KEPT_SECTION else None
+    if not isinstance(sk, dict) or sk.get("state") != "head" or sk.get("mix") or not sk.get("head"):
+        return None
+    sec = sk.get("sec")
+    if not isinstance(sec, dict) or sk.get("meas") != "section" or not isinstance(sec.get("v"), dict):
+        return None
+    v = sec["v"]
+    try:
+        if (float(v.get("fp") or 0.0) < KEPT_SECTION_FP or float(v.get("core") or 0.0) < KEPT_SECTION_CORE
+                or float(v.get("speed_conf") or 0.0) < 0.10 or float(v.get("speed") or 0.0) <= 0
+                or abs(math.log2(float(v["speed"]))) > KEPT_SECTION_SPEED):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return sec
+
+
+def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True, named=None,
+                       title_rules=True):
     """Why this candidate must not be crowned as the exact edit, or None if it may be.
 
     The two speed rules only fire when the clip was measured to be AT NORMAL SPEED. On a
@@ -5356,7 +6671,7 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
       So the ordering fix is scoped to the rule it is actually about.
     """
     title = "%s %s" % (top.get("title") or "", top.get("uploader") or "")
-    if _OFFICIAL.search(title):
+    if title_rules and _OFFICIAL.search(title):
         return "candidate is the official release, not an edit of it"
 
     # -- RULE 1: the speed claim, judged on the MEASURED view. THIS is cog A.
@@ -5389,7 +6704,7 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
         # NOT "clip measured as posted" - nothing measured it. Saying so was the visible
         # half of cog A: the refusal asserted a finding the engine did not have.
         _phrase = "nothing measured a speed shift on this clip"
-    if speed_as_posted and _SPEED_CLAIM.search(title):
+    if title_rules and speed_as_posted and _SPEED_CLAIM.search(title):
         # ...and only for an upload that plays at the clip's own speed (rank_key's speed_exact
         # band): the consistency argument is "the clip IS Shazam's speed edit at 1.0x", so an
         # upload of it must measure 1.0x too. Test box 2026-12-09, FOCUS II with the YouTube
@@ -5399,7 +6714,11 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
             _vs = abs(math.log(max(0.25, float(top.get("vspeed") or 1.0)), 2))
         except (TypeError, ValueError):
             _vs = 1.0
-        if not (_named_speed_ok(title, named) and _vs <= 0.03):
+        # CRATE_MASH_POP: "as posted" is the named song's speed, and "(Slowed)" on a mashup says what was done to the
+        # other one or to both. DhNpcC5tUL6: "Imitadora X A New Kind of Love (Slowed)" at fp 0.955, core 1.000, 1.01x.
+        _pop = (bool(top.get("mash_pop")) and float(top.get("fp") or 0) >= E.MASH_POP_ENOUGH
+                and float(top.get("core") or 0) >= E.CORE_SAME)
+        if not ((_pop or _named_speed_ok(title, named)) and _vs <= 0.03):
             return "%s, candidate titles itself a speed edit" % _phrase
         try:
             E.tlog("speedclaim_named", 0.0, title=(top.get("title") or "")[:80],
@@ -5414,7 +6733,14 @@ def _crown_contradicts(top, speed_label, mdir, measured=None, tilt_readable=True
     label_as_posted = (speed_label == "as posted") and not mdir
     if tilt_readable and label_as_posted:
         tilt = abs(top.get("bass_delta") or 0.0)
-        if tilt > _TILT_MAX:
+        if tilt > _TILT_MAX and _tilt_thin(top, title):
+            try:
+                E.tlog("tilt_thin", 0.0, title=(top.get("title") or "")[:80],
+                       bass_delta=round(float(top.get("bass_delta") or 0.0), 2),
+                       fp=round(float(top.get("fp") or 0.0), 4), url=(top.get("url") or "")[:120])
+            except Exception:
+                pass
+        elif tilt > _TILT_MAX:
             # The old wording was "clip measured as posted, candidate tilt is X dB off it",
             # which on Get Low printed "measured as posted" on a payload that also said
             # slowed ~0.85x. State the number that was actually measured and nothing else.
@@ -5685,6 +7011,71 @@ def _fig_fp_hold(top, cand):
         return False
 
 
+# CRATE_CLOSER_SPEED (onesong-1221, Monday 21 December 2026), default OFF. THE ANSWER WAS 1% TO 2%
+# OFF THE CLIP'S SPEED WHILE AN UPLOAD AT THE CLIP'S OWN SPEED PASSED EVERY CHECK. speed_exact's
+# bucket 0 and the figure both call anything inside about 2% exact, so between two such uploads the
+# order is decided by EQ, plays and the figure's other legs. DhGMUCptjnj crowned "FUNK CONTRA" at
+# 1.019 (fp 0.955) over the TikTok version at 1.000 (fp 0.966); on DeiVsAYK9pZ the figure moved the
+# crown from fp 0.967 at 1.000 to fp 0.929 at 1.010. With the flag on, a crown clearly off the clip's
+# speed (more than CLOSER_OFF) gives way to a gate-clean row that reads the clip's own speed
+# with a real speed reading, a saturated core, a fingerprint no unrelated song reaches (the wrong
+# pairs top out at 0.690) and at most CLOSER_FP_DROP under the crown's. The row still has to beat
+# its own time-reversed copy. CLOSER_OFF was one step of verify()'s speed grid (0.96%) until Dg96p0mIZM6
+# (Tuesday 22 December 2026): the upload users had voted for, "VUKEINE - SKORN (Ultra Slowed)", reads
+# 1.0096 and lost its crown to a re-upload at 1.000. One step is the grid's own error, so it is no reason
+# to move. And an upload by the artist or producer named in its title, or by Shazam's artist, keeps the
+# crown up to CLOSER_OWN_OFF. The drop is 0.02 because of Dgdb9D1A5r_: "montagem guerreiro (slowed)
+# - edit audio" at 1.000 sat 0.060 under the crown, and read whole it is only 0.046 over its reversed
+# copy, so nothing proves it. The other six rivals of the week sit from 0.011 under to 0.085 over.
+CLOSER_SPEED = os.environ.get("CRATE_CLOSER_SPEED", "0").strip().lower() in ("1", "true", "yes", "on")
+CLOSER_OFF = 0.012          # a crown stays unless its speed is more than this off the clip's
+CLOSER_OWN_OFF = 0.02       # ...and more than this when the artist or producer uploaded it
+CLOSER_ON = 0.005           # the row that may take its place reads the clip's speed within this
+CLOSER_FP = 0.75
+CLOSER_FP_DROP = 0.02
+CLOSER_CONF = 0.30          # verify() writes 1.0 under 0.10 confidence, so 1.0 alone proves nothing
+
+
+def _own_upload(c, artist=""):
+    """Did somebody the title names, or the artist Shazam named, upload `c`? Reads the uploader and
+    the SoundCloud account name. "north" on "Skillet - Monster (slowed & reverb)" did not."""
+    n = E._norm_name
+    title, url = c.get("title") or "", (c.get("url") or "").split("/")
+    up = {n(c.get("uploader")), n(url[3]) if len(url) > 4 and "soundcloud.com" in url[2] else ""}
+    up = {u for u in up if len(u) >= 3 and not E.EDIT_WORDS.search(u)}
+    who = [artist or ""] + E._extract_prod_handles([title]) + re.findall(r"^(.+?)\s[-\u2013\u2014|]\s", title)
+    who = {n(w) for x in who for w in re.split(r",|&|/|\bfeat\.?|\bft\.?|\bx\b|\band\b|\bvs\.?", x, flags=re.I)}
+    who = {w for w in who if len(w) >= 3 and not E.EDIT_WORDS.search(w)}
+    return any(len(u) >= 4 and u in n(title) for u in up) or any(w in u for w in who for u in up)
+
+
+def _closer_speed(top, source_v, rows, artist=""):
+    """-> the (pool_index, cand, source_v) rows that may replace `top`, best fingerprint first."""
+    def d(c):
+        v = c.get("vspeed_locked")
+        if v is None:
+            v = c.get("vspeed")
+        return round(abs(float(v) - 1.0), 6) if v and float(v) > 0 else None
+    try:
+        d0 = d(top) if top is not None and source_v is None else None
+        if d0 is None or d0 <= (CLOSER_OWN_OFF if _own_upload(top, artist) else CLOSER_OFF):
+            return []
+        out = []
+        for r in rows or []:
+            i, c, sv = r
+            if sv is not None or c.get("url") == top.get("url"):
+                continue
+            d1, fp = d(c), float(c.get("fp") or 0.0)
+            if (d1 is None or d1 > CLOSER_ON or float(c.get("speed_conf") or 0.0) < CLOSER_CONF
+                    or float(c.get("core") or 0.0) < SAME_SOUND_CORE or fp < CLOSER_FP
+                    or fp < float(top.get("fp") or 0.0) - CLOSER_FP_DROP):
+                continue
+            out.append(r)
+        return sorted(out, key=lambda r: (-float(r[1].get("fp") or 0.0), r[0]))
+    except (TypeError, ValueError):
+        return []
+
+
 def _crown_by_figure(clean_all, top, source_v, shown_urls, pitched_of, null_of):
     """Move the crown to the gate-clean row with the highest figure.
 
@@ -5826,17 +7217,19 @@ _CLOSEST_SPLIT = re.compile(r"\s*[-–—|~]+\s+|\s+[-–—|~]+\s*|//|\s(?:x|vs
 _CLOSEST_CREDIT = re.compile(r"\b(?:ft|feat|featuring|prod)\b.*$")
 
 
-def _closest_words(s):
+def _closest_words(s, song=()):
     """3+ letter words of `s`, apostrophes dropped (wouldn't = wouldn’t = wouldnt), folded to
-    ASCII, edit tags out."""
+    ASCII, edit tags out. CRATE_NATIVE_NAMES: plus its words in other alphabets, read only when
+    the song's words (`song`) have some too, or when `s` is the song's own name (song=None)."""
+    nat = E.nn_words(s, song)
     s = unicodedata.normalize("NFKD", (s or "").replace("'", "").replace("’", "")).lower()
     s = s.encode("ascii", "ignore").decode()
-    return {w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3 and w not in _CLOSEST_TAGS}
+    return {w for w in re.findall(r"[a-z0-9]+", s) if len(w) >= 3 and w not in _CLOSEST_TAGS} | nat
 
 
 def _closest_song_words(base_song):
     """The identified song's own words: its title without the bracketed parts."""
-    return _closest_words(re.sub(r"[\(\[\{].*?[\)\]\}]", " ", base_song or ""))
+    return _closest_words(re.sub(r"[\(\[\{].*?[\)\]\}]", " ", base_song or ""), None)
 
 
 def _closest_names_song(title, song_words, artist_words=()):
@@ -5844,12 +7237,14 @@ def _closest_names_song(title, song_words, artist_words=()):
     if not song_words:
         return False
     drop = set(artist_words or ()) - set(song_words)
-    t = unicodedata.normalize("NFKD", title or "").lower().replace("×", " x ")
+    # NFKC for a song named in another alphabet: NFKD splits its letters from their marks
+    t = unicodedata.normalize("NFKC" if any(E.nn_has(w) for w in song_words) else "NFKD",
+                              title or "").lower().replace("×", " x ")
     parts = re.findall(r"[\(\[\{]([^\)\]\}]*)[\)\]\}]", t)
     body = re.sub(r"[\(\[\{][^\)\]\}]*[\)\]\}]", " ", t)
     for chunk in [body] + parts:
         for seg in _CLOSEST_SPLIT.split(" %s " % chunk):
-            if (_closest_words(_CLOSEST_CREDIT.sub(" ", seg)) - drop) == song_words:
+            if (_closest_words(_CLOSEST_CREDIT.sub(" ", seg), song_words) - drop) == song_words:
                 return True
     return False
 
@@ -5864,14 +7259,16 @@ def _closest_names_song(title, song_words, artist_words=()):
 _CLOSEST_ARTIST_SPLIT = re.compile(r"\s*(?:,|&|/|\bx\b|\band\b|\bfeat\b\.?|\bft\b\.?|\bwith\b)\s*")
 
 
-def _closest_artist_names(base_artist):
+def _closest_artist_names(base_artist, song=()):
     """The credit's names, each as its word set: "Lil Baby & 42 Dugg" -> [{lil, baby}, {dugg}]."""
-    t = unicodedata.normalize("NFKD", base_artist or "").lower()
-    return [w for w in (_closest_words(p) for p in _CLOSEST_ARTIST_SPLIT.split(t)) if w]
+    t = unicodedata.normalize("NFKC" if any(E.nn_has(w) for w in song) else "NFKD",
+                              base_artist or "").lower()
+    return [w for w in (_closest_words(p, song) for p in _CLOSEST_ARTIST_SPLIT.split(t)) if w]
 
 
 def _closest_artist_named(r, artist_names):
-    hay = _closest_words("%s %s" % (r.get("title") or "", r.get("uploader") or ""))
+    hay = _closest_words("%s %s" % (r.get("title") or "", r.get("uploader") or ""),
+                         {w for n in artist_names or () for w in n})
     return any(n <= hay for n in artist_names or ())
 
 
@@ -5890,6 +7287,57 @@ def _closest_usable(r, song_words, artist_words=(), artist_names=()):
     if not _closest_names_song(r.get("title"), song_words, artist_words):
         return False
     return core >= E.CORE_SAME or _closest_artist_named(r, artist_names)
+
+
+# ---- CRATE_CLOSEST_PROVEN (othersong-1221): THE CARD NAMES A FINGERPRINT-PROVEN UPLOAD FIRST -------
+# "Outside" (ig DgMMsLNuzm1, Konnor X + "none of these", Sun 20 Dec 2026). The reel plays
+# "outside (mylancore remix)" at 0.892x: Italo7's copy verified at core 1.000, fp 0.902 (reversed
+# 0.603). It ranked 8th, past the 6 rows the page gets, under rows at the clip's speed whose core
+# saturated on arr alone, and the card named another song called Outside (core 1.000, fp 0.533).
+# Live 16-21 Dec: 23 of 237 uncrowned hunts showed a row at fp <= 0.62, or only the song, over an
+# upload at fp >= 0.70. With this flag, on a hunt with no crown:
+#   - the best proven row (core >= CORE_SAME, raw fp >= CLOSEST_PROVEN_FP, refused for tempo, EQ or
+#     a speed title only, its title naming the song) joins the shown list when it sat past row 6;
+#   - _closest_pick chooses among proven rows when there is one, and only while today's pick sits
+#     at or under the unrelated-song level (E.FP_FLOOR). Over it the card already names this song,
+#     and a proven copy may be further off in speed: ig Dg-cZILPvdb on the test box, card fp 0.6818
+#     at 0.842x against a proven copy at 1.332x.
+# Never on a clip the audio confirmed holds two songs: there a proven upload of ONE song would push
+# the mashup's own upload off the card. Display only: no crown, no rank and no row's figure changes.
+# Off by default.
+CLOSEST_PROVEN = os.environ.get("CRATE_CLOSEST_PROVEN", "0").strip().lower() not in ("", "0", "false", "off", "no")
+CLOSEST_PROVEN_FP = float(os.environ.get("CRATE_CLOSEST_PROVEN_FP", 0.70))
+_CLOSEST_PROVEN_KINDS = ("tempo", "tilt", "speedclaim")
+
+
+def _fp_proven(core, fp):
+    return (isinstance(core, (int, float)) and isinstance(fp, (int, float)) and not isinstance(fp, bool)
+            and core >= E.CORE_SAME and fp >= CLOSEST_PROVEN_FP)
+
+
+def _fp_related(fp):
+    """The row's raw fp sits over the unrelated-song level, so it may well be this recording."""
+    return isinstance(fp, (int, float)) and not isinstance(fp, bool) and fp > E.FP_FLOOR
+
+
+def _show_proven_row(candidates, rejects, base_song, base_artist):
+    """Append the best proven row that sits past the shown rows (see above). -> its url or None."""
+    sw, aw = _closest_song_words(base_song), _closest_words(base_artist)
+    shown = {r.get("url") for r in candidates}
+    best = None
+    for _i, (why, c) in (rejects or {}).items():
+        if (c.get("url") in shown or _gate_kind(why) not in _CLOSEST_PROVEN_KINDS
+                or not _fp_proven(c.get("core"), c.get("fp"))
+                or not _closest_names_song(c.get("title"), sw, aw)):
+            continue
+        if best is None or c["fp"] > best[0]["fp"]:
+            best = (c, why)
+    if best is None:
+        return None
+    row = _cand_row(best[0])
+    row["gate"] = {"kind": _gate_kind(best[1]), "why": best[1]}
+    candidates.append(row)
+    return row["url"]
 
 
 def _closest_key(r):
@@ -5911,8 +7359,8 @@ def _closest_pick(res, where="hunt"):
         ex = res.get("exact") or None
         rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
         sw = _closest_song_words(res.get("base_song"))
-        aw = _closest_words(res.get("base_artist"))
-        an = _closest_artist_names(res.get("base_artist"))
+        aw = _closest_words(res.get("base_artist"), sw)
+        an = _closest_artist_names(res.get("base_artist"), sw)
         ok = [r for r in rows if _closest_usable(r, sw, aw, an)]
         src = None
         if ex and res.get("crown_is_source") and ex.get("url"):
@@ -5922,6 +7370,10 @@ def _closest_pick(res, where="hunt"):
             src = {"url": ex.get("url"), "title": ex.get("title"), "fig": ex.get("fig")}
             ok = [r for r in ok if r.get("url") != ex.get("url")]
             ex = None
+        if CLOSEST_PROVEN and not ex and not res.get("mashup"):
+            _pv = [r for r in ok if _fp_proven(r.get("core"), r.get("fp_raw"))]
+            if _pv and not _fp_related(sorted(ok, key=_closest_key)[0].get("fp_raw")):
+                ok = _pv
         if ex and (ex.get("url") or ex.get("title")):
             pick = {"kind": "crown", "url": ex.get("url"), "title": ex.get("title"),
                     "fig": ex.get("fig"), "why": "the crowned upload"}
@@ -5948,6 +7400,138 @@ def _closest_pick(res, where="hunt"):
                       (r.get("gate") or {}).get("kind"), any(r is o for o in ok)] for r in rows[:12]])
     except Exception as _ex:
         E.tlog("closest_pick", 0.0, where=where, error=type(_ex).__name__)
+
+
+# ---- CRATE_RESPED_LEAD (play-1218): THE REEL PLAYS A REAL UPLOAD AT ANOTHER SPEED ----
+# 9 of the 37 misses voted 10-18 Dec were reels whose creator re-sped (or re-EQ'd) an upload
+# themselves, so no upload at the clip's own speed exists (STRUCT DgxKLPYRpaM / DgxpYCrtPI5: every
+# "TikTok version" upload reads 0.803x; It Ain't Me DfDH-DYIgnD 0.702x of the official; Cinnamon Girl
+# Dgmh3vPoFEE, the "(slowed)" upload at 0.909x, core 1.000 fp 0.739 in the lab; Heroes Tonight
+# DhBZUlkgKzC, 8-10 dB more bass than every release; the Herdplatte pick DgoRj7poKPc, the
+# voter's own upload at 0.826x, core 1.000 fp 0.762). The card then named the base song with a
+# speed guess ("STRUCT (slowed ~0.71x)") and users X'd it. With this flag the card leads with
+# that real upload and says how the reel plays it ("This reel plays it at 0.80x").
+# A row leads only when:
+#   - no upload was crowned (or the crown is only the source recording and this row's raw fp
+#     beats it): a crown is never moved;
+#   - the engine refused it for tempo or EQ alone (gate kind "tempo" / "tilt"), so the audio says
+#     "this recording, another speed or EQ", and the tempo was measured;
+#   - core >= CORE_SAME and raw fp >= RESPED_FP (0.70; every wrong pair of 576 read <= 0.613),
+#     or >= RESPED_FP_UNTITLED (0.75) when its title does not name the song (the Herdplatte pick
+#     "We Like To Party - Slowed Tiktok Version ..." names no "Herdplatte");
+#   - for tempo, |log2 v| > 0.03 (another speed, the crown gate's own 2%), and the clip itself
+#     measured slowed or sped up (a clip at its own speed is the plain song, not a re-sped upload),
+#     and the reel does not undo the upload's own speed word (a "Slowed" upload the reel plays 1.23x
+#     faster is another edit: help_urself ZPFS798od, a right-voted song card, play-1218 pass B).
+# Highest raw fp wins; a row within 0.03 fp of it at a smaller speed gap is preferred (a creator
+# nudges the nearest upload more often than they re-speed a far one). Display only: no crown,
+# no rank, no store strength changes (closest.fig stays the row's own figure).
+# off (default) | measure (log `resped_lead`, payload unchanged) | on (payload carries it).
+RESPED_LEAD = (os.environ.get("CRATE_RESPED_LEAD") or "off").strip().lower()
+RESPED_FP = float(os.environ.get("CRATE_RESPED_FP") or 0.70)
+RESPED_FP_UNTITLED = float(os.environ.get("CRATE_RESPED_FP_UNTITLED") or 0.75)
+RESPED_OFF = 0.03
+RESPED_NEAR = 0.03
+_RSP_SLOW = re.compile(r"\b(slow(?:ed)?|daycore|super ?slowed|ultra ?slowed)\b", re.I)
+_RSP_FAST = re.compile(r"\b(sped ?up|speed ?up|nightcore|faster)\b", re.I)
+
+
+def _num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _resped_line(rate, bass):
+    """The one line the card says (owner's call on the words; see the play-1218 report)."""
+    if rate is not None:
+        return "This reel plays it at %.2fx" % rate
+    return "This reel plays it with %s bass" % ("more" if (bass or 0) > 0 else "less")
+
+
+def _resped_pick(res):
+    """-> (row, info) for the upload the reel plays at another speed or EQ, or (None, why)."""
+    if res.get("result") != "found" or not res.get("base_song"):
+        return None, "not found"
+    ex = res.get("exact") or None
+    src_crown = bool(ex and res.get("crown_is_source"))
+    if ex and (ex.get("url") or ex.get("title")) and not src_crown:
+        return None, "crowned"
+    rows = [r for r in (res.get("candidates") or []) if isinstance(r, dict) and r.get("url")]
+    sw = _closest_song_words(res.get("base_song"))
+    aw = _closest_words(res.get("base_artist"), sw)
+    as_edit = bool(re.search(r"slow|sped|speed", res.get("speed") or "", re.I))
+    ok = []
+    for r in rows:
+        if src_crown and r.get("url") == ex.get("url"):
+            continue
+        kind = (r.get("gate") or {}).get("kind")
+        core, fp, v = r.get("core"), r.get("fp_raw"), r.get("vspeed")
+        if kind not in ("tempo", "tilt") or not _num(core) or core < E.CORE_SAME or not _num(fp):
+            continue
+        named = _closest_names_song(r.get("title"), sw, aw)
+        if fp < (RESPED_FP if named else RESPED_FP_UNTITLED):
+            continue
+        if r.get("tempo_unmeasured") or not _num(v) or v <= 0:
+            continue
+        gap = abs(math.log2(v))
+        if kind == "tempo" and gap <= RESPED_OFF:
+            continue
+        if kind == "tempo" and not as_edit:
+            continue        # a clip at its own speed is the plain song: an off-speed upload never leads
+        if kind == "tempo":
+            _t = unicodedata.normalize("NFKC", r.get("title") or "")
+            _sl, _fa = bool(_RSP_SLOW.search(_t)), bool(_RSP_FAST.search(_t))
+            if _sl != _fa and ((_sl and v > 1) or (_fa and v < 1)):
+                continue    # the reel undoes the upload's own speed word: another edit, not this one re-sped
+        ok.append((r, kind, gap, named))
+    if not ok:
+        return None, "no row (%d rows)" % len(rows)
+    top = max(float(x[0]["fp_raw"]) for x in ok)
+    near = [x for x in ok if float(x[0]["fp_raw"]) >= top - RESPED_NEAR]
+    r, kind, gap, named = sorted(near, key=lambda x: (round(x[2], 4), -float(x[0]["fp_raw"])))[0]
+    if src_crown:
+        sfp = ex.get("fp_raw")
+        if _num(sfp) and sfp >= r["fp_raw"]:
+            return None, "source crown fp %.3f >= %.3f" % (sfp, r["fp_raw"])
+    rate = round(float(r["vspeed"]), 2) if kind == "tempo" else None
+    info = {"url": r.get("url"), "title": r.get("title"), "uploader": r.get("uploader"),
+            "source": r.get("source"), "kind": kind, "rate": rate,
+            "dir": (None if rate is None else ("slower" if rate < 1 else "faster")),
+            "bass": r.get("bass"), "fp": r.get("fp_raw"), "core": r.get("core"),
+            "named": bool(named), "line": _resped_line(rate, r.get("bass")),
+            "over_source": bool(src_crown)}
+    return r, info
+
+
+def _resped_lead(res, where="hunt"):
+    """CRATE_RESPED_LEAD: res["closest"] becomes the re-sped upload with closest["resped"] = the
+    line the card leads with (see above). measure: logged only. Never fatal."""
+    if RESPED_LEAD not in ("measure", "on"):
+        return
+    try:
+        r, info = _resped_pick(res)
+        if r is None:
+            if res.get("result") == "found" and info not in ("crowned", "not found"):
+                E.tlog("resped_lead", 0.0, mode=RESPED_LEAD, where=where, url=res.get("url"),
+                       fired=False, why=info)
+            return
+        E.tlog("resped_lead", 0.0, mode=RESPED_LEAD, where=where, url=res.get("url"), fired=True,
+               chosen=info["url"], title=(info["title"] or "")[:80], kind=info["kind"],
+               rate=info["rate"], fp=info["fp"], core=info["core"], named=info["named"],
+               over_source=info["over_source"],
+               was=(res.get("closest") or {}).get("url"), speed=res.get("speed"))
+        if RESPED_LEAD != "on":
+            return
+        cl = dict(res.get("closest") or {})
+        src = cl.get("source")
+        res["closest"] = {"kind": "upload", "url": r.get("url"), "title": r.get("title"),
+                          "fig": r.get("fig"), "resped": info,
+                          "why": "the reel plays this upload %s" % (
+                              ("at %.2fx" % info["rate"]) if info["rate"] is not None
+                              else "with %s bass" % ("more" if (info.get("bass") or 0) > 0 else "less"))}
+        if src:
+            res["closest"]["source"] = src
+    except Exception as _ex:
+        E.tlog("resped_lead", 0.0, where=where, error=type(_ex).__name__)
 
 
 # ------------- SIMILAR EDITS (CRATE_DIR_ALIGN, closest-only redesign) -------------
@@ -7117,6 +8701,158 @@ def _fast_original_finish(ctx, d):
     return res
 
 
+# ------------------------------------------------ EARLY ORIGINAL (fastorig-1217, owner 17 Dec 2026)
+# "a lot of the scans people did were just normal songs, so the speed might be annoying for those
+# guys, but when we say we find exact edits that is our USP." When phase 1 shows strong evidence the
+# clip is the plain official recording (earlyorig.py: named at 1.0x in 3+ Shazam windows spanning
+# 4+ s, every skew under 0.6 %, offsets advancing 1 s per clip second, no edit word in the title,
+# credit, caption, comments or the creator's tags, no second song, no correction, and no bass boost
+# if the studio check has already landed), /base answers "Original version" with the official card
+# and links at once, and the edit hunt STILL RUNS (the page asks /edits/stream as today): an exact
+# edit it finds replaces the early answer on the card, its own answer is what gets saved.
+# The early answer is never cached anywhere: it rides only on this /base reply (a copy, never the
+# parked answer, never base_view), so no replay, URL / sound / video row or phone copy can carry it.
+# Not skipped, because 2 of 30 firing hunts live (11-18 Dec) crowned a 1.0x bass-boosted edit that
+# every phase-1 signal passed (Shazam ignores EQ by design): earlyorig.py's docstring has the data.
+# CRATE_EARLY_ORIGINAL=off (default): nothing runs. =measure: decide and log (early_orig at /base,
+# early_orig_check at the hunt's end: did the hunt agree), the reply is unchanged. =on: the reply
+# carries `early_original` too. CRATE_EARLY_ORIG_WAIT_S (default 2.0): only on a clip the rule already
+# fires on, how long /base may wait for a studio check (bass veto) or creator lookup (its tags) still
+# running; every other clip's /base never waits. 0 = only what has landed. In measure mode the
+# decision runs on its own thread, so /base never waits at all.
+import earlyorig as EOR
+EARLY_ORIGINAL = (os.environ.get("CRATE_EARLY_ORIGINAL") or "off").strip().lower()
+if EARLY_ORIGINAL not in ("on", "measure", "off"):
+    EARLY_ORIGINAL = "off"               # an unknown value never turns the early answer on
+EARLY_ORIG_WAIT_S = max(0.0, float(os.environ.get("CRATE_EARLY_ORIG_WAIT_S", "2.0") or 0))
+
+
+def _early_inputs(ctx, deadline=None):
+    """fastorig's inputs for a parked hunt, plus the studio check and the creator evidence when
+    they have landed (by `deadline`, a time.time(); None = only what has landed now). Reads ctx,
+    never pops from it: the hunt still collects the same futures. -> (x, pending) where pending
+    names what was still running when it was read."""
+    def left():
+        return 0.0 if deadline is None else max(0.0, deadline - time.time())
+    x = _orig_inputs(ctx)
+    pending = []
+    f = ctx.get("oref_fut")
+    if f is not None:
+        try:
+            x["ref"] = f.result(timeout=left()) or {}
+        except Exception:
+            x["ref"] = {"why": "pending" if not f.done() else "error"}
+            if not f.done():
+                pending.append("ref")
+    else:
+        x["ref"] = {"why": "none"}
+    ev = (ctx.get("res") or {}).get("creator")
+    ch = ctx.get("creator_h")
+    if not ev and ch is not None:
+        ev = _creator_peek(ch, left())
+        if ev is None and not ch[1].done():
+            pending.append("creator")
+            x["creator_pending"] = True          # unsure: the creator's own tags may say "edit"
+        elif ev is None and not (x.get("desc") or "").strip():
+            x["creator_failed"] = True
+    ev = ev or {}
+    x["desc"] = " ".join(t for t in (x.get("desc"), ev.get("caption"), ev.get("origin_desc")) if t)
+    x["owner_edit_tags"] = list(ev.get("origin_edit_tags") or []) + [
+        t for t in list(ev.get("caption_tags") or []) + list(ev.get("origin_tags") or [])
+        if isinstance(t, str) and FO.AUDIO_EDIT.search("#" + t)]
+    return x, pending
+
+
+def _early_decide(ctx, wait):
+    """Two reads. The first takes only what has landed; when it already fires but the studio
+    check (a bass veto) or the creator lookup (its tags) is still running, the second waits for
+    them, at most `wait` s in all, and decides on what it then has. A clip with any other veto
+    never waits. A creator lookup still running at the end stays a veto (creator_pending)."""
+    x, pending = _early_inputs(ctx)
+    x.pop("creator_pending", None)               # first read: judge the rest, wait below
+    d = EOR.decide(x)
+    waited = 0.0
+    if d["fire"] and pending and wait > 0:
+        t = time.time()
+        x, pending = _early_inputs(ctx, t + wait)
+        waited = round(time.time() - t, 2)
+        d = EOR.decide(x)
+    elif d["fire"] and "creator" in pending:
+        d = EOR.decide(dict(x, creator_pending=True))
+    d["waited"], d["pending"] = waited, pending
+    return d
+
+
+def _early_log(ctx, d, t0, card=None):
+    at = round(time.time() - (ctx.get("t0") or t0), 2)
+    ctx["early_orig"] = {"fire": d["fire"], "at": at, "mode": EARLY_ORIGINAL}
+    E.tlog("early_orig", time.time() - t0, url=ctx.get("key"), mode=EARLY_ORIGINAL,
+           fire=d["fire"], at=at, waited=d.get("waited"), pending=d.get("pending"),
+           vetoes=d["vetoes"][:10], signals=d["signals"], card=bool(card))
+    return at
+
+
+def _early_original(ctx, res):
+    """At the end of /base, for a clip whose hunt is parked. -> the `early_original` block for the
+    reply (mode on and the rule fired), else None. measure: the same decision on its own thread
+    (the reply never waits for it), logged as early_orig. Never fatal, never writes to `res` or
+    to any store."""
+    if EARLY_ORIGINAL == "off" or not ctx or not ctx.get("worth") or ctx.get("shadow"):
+        return None
+    t0 = time.time()
+
+    def _measure():
+        try:
+            _early_log(ctx, _early_decide(ctx, EARLY_ORIG_WAIT_S), t0)
+        except Exception as ex:
+            E.tlog("early_orig", time.time() - t0, url=ctx.get("key"), mode=EARLY_ORIGINAL,
+                   error=str(ex)[:160])
+    if EARLY_ORIGINAL == "measure":
+        try:
+            # this request's context (its scan tally: lost evidence is a veto), as _sse does
+            import contextvars as _cv
+            threading.Thread(target=_cv.copy_context().run, args=(_measure,), daemon=True,
+                             name="early-orig").start()
+        except Exception:
+            pass
+        return None
+    try:
+        d = _early_decide(ctx, EARLY_ORIG_WAIT_S)
+    except Exception as ex:
+        E.tlog("early_orig", time.time() - t0, url=ctx.get("key"), mode=EARLY_ORIGINAL,
+               error=str(ex)[:160])
+        return None
+    card = None
+    if d["fire"]:
+        try:
+            card = _ladder_original(res)          # step 3 of the ladder: the release, playable
+        except Exception:
+            card = None
+    at = _early_log(ctx, d, t0, card)
+    if not d["fire"]:
+        return None
+    return {"label": "Original version", "checking": True, "card": card,
+            "signals": d["signals"], "at": at}
+
+
+def _early_orig_check(ctx, full):
+    """The hunt's end, for a scan the early rule fired on: does the full answer agree with
+    "the original recording, no upload of an edit" (_fast_disagrees)? Logging only."""
+    eo = ctx.get("early_orig") or {}
+    if not eo.get("fire"):
+        return
+    try:
+        r = full or {}
+        why = _fast_disagrees(r)
+        ex = r.get("exact") or {}
+        E.tlog("early_orig_check", time.time() - (ctx.get("t0") or time.time()), url=ctx.get("key"),
+               mode=eo.get("mode"), agree=why is None, why=why, at=eo.get("at"),
+               result=r.get("result"), speed=r.get("speed"), crown=(ex.get("title") or "")[:80],
+               crown_url=(ex.get("url") or "")[:200], vspeed=ex.get("vspeed"), fp=ex.get("fp"))
+    except Exception:
+        pass
+
+
 def _phase2(ctx, on_cand=None):
     """EXPAND - the slow half. Now that the song has a name, go hunt every version of it
     on SoundCloud and YouTube and compare each against the clip's actual audio (same
@@ -7189,6 +8925,14 @@ def _phase2(ctx, on_cand=None):
         _reup_fut = _reup_ex.submit(_reupload_refs, src, _reup, base_title, base_artist,
                                     hint_texts, None, "pre_ro")
         _reup_ex.shutdown(wait=False)
+    # CRATE_HEARD_STT_AT=hunt: the heard line's whisper run starts here, on this (un-niced) thread's
+    # own process, before the lyric lane / lyric-early threads below can own it (lyric-early: nice 19)
+    if (getattr(E, "HEARD_STT", False) and getattr(E, "HEARD_LINE", False)
+            and getattr(E, "HEARD_STT_AT", "") == "hunt" and base_title and src.get("audio")):
+        try:
+            E.heard_stt_start(src["audio"])
+        except Exception:
+            pass
     # THE LYRIC LANE hides under the hunt the same way (see _lyric_vocals). Its ffmpeg
     # read of src["audio"] is its first step, long before the temp dir is removed.
     _lyric_fut = None
@@ -7218,10 +8962,12 @@ def _phase2(ctx, on_cand=None):
     _prog_set(key, 60, "Hunting the exact version")
     _hunt_start(key)                                    # PROGRESS 2026-09-29
     E.hunt_hook_set(lambda ev, n=1: _hunt_ev(key, ev, n))
+    E.hunt_rows_set((lambda rows: _look_add(key, rows)) if ONBF.wait_on() else None)    # WAIT CARD 1223
     _prev_cand_hook = E.CAND_HOOK
     E.CAND_HOOK = lambda: _prog_probe(key, 96)
     loop = asyncio.new_event_loop()
     edit = None     # APPLYALL 2026-09-29: find_edit's result, so the finally sees its tmp
+    _stl = None     # CRATE_SETTLE_SHADOW: this hunt's recorder (settle.py), None when off
     try:
         exact = None
         candidates = []
@@ -7425,9 +9171,12 @@ def _phase2(ctx, on_cand=None):
             if hasattr(E, "hunt_budget_arm"):
                 # CRATE_HUNT_EXTEND: an extended cap still ends inside the scan's deadline
                 E.hunt_budget_arm(_t, deadline=(t0 + SCAN_DEADLINE_S
-                                                - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)))
+                                                - getattr(E, "HUNT_EXTEND_MARGIN", 10.0)),
+                                  near=_scans_near(key))
             if getattr(E, "SEEK_MOFF", False):
                 E.seek_plan_arm(ctx.get("seek_plan"))      # CRATE_SEEK_MOFF (flag-gated)
+            if getattr(E, "SETTLE_SHADOW", False):
+                E.settle_arm(t0, key)                      # CRATE_SETTLE_SHADOW (shadow only)
             edit = loop.run_until_complete(E.find_edit(
                 src["audio"], src.get("credit_title"), src.get("credit_author"),
                 base_title, base_artist, edit_label, known_dir=mdir,
@@ -7437,8 +9186,20 @@ def _phase2(ctx, on_cand=None):
                 pair=(mash or {}).get("pair"), on_cand=_emit,
                 posted_rival=(fp or {}).get("posted_rival"),   # ROOTFIX A (flag-gated)
                 heard=(fp or {}).get("heard"),     # CRATE_TARGET_LANE (flag-gated)
+                caption=" ".join(t for t in (src.get("desc"), (res.get("creator") or {}).get("caption"))
+                                 if isinstance(t, str) and t),   # CRATE_CAPTION_EDIT_Q (play-1218)
+                comment_hints=list(res.get("comment_hints") or []),   # CRATE_HINT_PAIR (play-1218)
+                # CRATE_IG_PAID_HINTS (play-1218, off): an IG original audio whose comments nothing free
+                # could read gets one paid read, and only when no crown is near after wave 1
+                paid_hints=((lambda _u=url, _p=[src.get("handle"), src.get("credit_author")]:
+                             E.ig.paid_hint_rows(_u, poster=_p))
+                            if (getattr(E.ig, "IG_PAID_HINTS", False) and src.get("platform") == "instagram"
+                                and src.get("is_original") and not src.get("credit_is_audio")
+                                and not res.get("comment_hints")) else None),
                 similar_edits=True,    # CRATE_DIR_ALIGN: a separate list, never in the pool
                 **({"comment_urls_more": _more_fn} if _more_fn is not None else {})))
+            if getattr(E, "SETTLE_SHADOW", False):
+                _stl = E.settle_take()
             E.tlog("find_edit", time.time() - _t,
                    fast=bool(edit.get("fast_path")), nranked=len(edit.get("ranked") or []))
             _hunt_ev(key, "k", 0)                           # PROGRESS 2026-09-29: deciding
@@ -7454,7 +9215,9 @@ def _phase2(ctx, on_cand=None):
             # ONLY surface a candidate that actually VERIFIES as the same recording
             # (editmatch). A plain track then correctly reports no edit instead of a
             # coincidental same-title different song (the seyti / 8ball false positives).
-            verified = [c for c in rk if c.get("editmatch")]
+            verified = [c for c in rk if c.get("editmatch") and not c.get("dedup_back")]
+            _dd_back = [c for c in rk if c.get("editmatch") and c.get("dedup_back")     # CRATE_DEDUP_FP, see below
+                        and (c.get("core") or 0) >= E.CORE_SAME]
             # DROP UPLOADS THAT HAVE BEEN TAKEN DOWN. A candidate is downloaded and scored
             # through the API, which can still serve a track whose public page is gone -
             # so a dead upload verifies perfectly and then hands the user a "track was not
@@ -7790,6 +9553,11 @@ def _phase2(ctx, on_cand=None):
                            else (res.get("reupload") or {}).get("speed_vs_credit"))
             _fp_floor_hits = []            # ROOTFIX B: rows the fp floor refused
             _fa_n = [0]                    # FP_FLOOR_ALIGN rows looked at this scan
+            _fs_rows, _fs_read = [], {}    # CRATE_FLOOR_SECT: floor-refused rows, their section reads
+            if _stl is not None:           # CRATE_SETTLE_SHADOW: what the gates read (copies, read only)
+                _stl.gate_ctx(res=dict(res), measured=measured, gate_label=_gate_label, mdir=mdir,
+                              reup=_reup, base_title=base_title, audio=src.get("audio"), corr=_corr,
+                              corr_rows=list(edit.get("corr_rows") or []))
             _clean = []
             for _i, _cand in enumerate(_gate_pool or []):
                 _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
@@ -7806,8 +9574,12 @@ def _phase2(ctx, on_cand=None):
                     _why = _rendition_original_why(_cand, res.get("rendition"))
                 if not _why:
                     _why = _crown_fp_floor(_cand, _sv)          # ROOTFIX B, flag-gated
-                    if (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS
-                            and (_cand.get("core") or 0) >= E.CORE_EDIT):
+                    if _why and _floor_sect_takes(_cand, mash):
+                        # CRATE_FLOOR_SECT: read after the loop, all at once (below)
+                        _fs_rows.append((_i, _cand, _sv))
+                    elif (_why and FP_FLOOR_ALIGN and _fa_n[0] < _FA_MAX_ROWS and not _cand.get("slot_lane")
+                            and (_cand.get("core") or 0) >= E.CORE_EDIT
+                            and not (mash and _cand.get("pair_read"))):    # CRATE_PAIR_READ read it whole
                         _fa_n[0] += 1                   # graded #41: head fp misaligned?
                         _fa = _floor_align(src.get("audio"), _cand, src.get("tmp"))
                         if _fa and _fa.get("pass"):
@@ -7818,6 +9590,107 @@ def _phase2(ctx, on_cand=None):
                     _rejects[_i] = (_why, _cand)
                     continue
                 _clean.append((_i, _cand, _sv))
+            if _fs_rows and FP_FLOOR_ALIGN:
+                # CRATE_FLOOR_SECT: the same first _FA_MAX_ROWS reads as today, together, and up to
+                # FLOOR_SECT_ROWS when no row passed. A narrow pass goes back to its place in the walk.
+                # CRATE_SONG_SLOTS: a slot row is read only in a place the hunt's own rows leave free
+                _fs_rows.sort(key=lambda r: bool(r[1].get("slot_lane")))
+                _fs_want = _fs_rows[:_FA_MAX_ROWS]
+                if not _clean:              # only SoundCloud rows can be read past today's two
+                    _fs_want = _fs_want + [r for r in _fs_rows[_FA_MAX_ROWS:]
+                                           if "soundcloud.com" in (r[1].get("url") or "")
+                                           ][:max(0, FLOOR_SECT_ROWS - _FA_MAX_ROWS)]
+                _fs_read = _floor_reads(src, _fs_want)
+                for _i, _cand, _sv in _fs_rows[:_FA_MAX_ROWS]:
+                    if (_fs_read.get(_i) or {}).get("pass"):
+                        _rejects.pop(_i, None)
+                        _fp_floor_hits = [c for c in _fp_floor_hits if c is not _cand]
+                        _clean.append((_i, _cand, _sv))
+                _clean.sort(key=lambda r: r[0])
+            if _dd_back and not _clean and top:
+                # CRATE_DEDUP_FP: no row of the shelf passed, so a real match the shelf's duplicate rule had
+                # dropped behind a row at noise level (or behind a CRATE_SONG_SLOTS row) meets the same gates.
+                # It joins the rows only if it passes.
+                for _cand in _dd_back:
+                    _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                    if not _why:
+                        _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                  tilt_readable=(_sv is None), named=base_title)
+                    if not _why:
+                        _why = _crown_other_song(_cand, base_title, _reup, res)
+                    if not _why:
+                        _why = _rendition_original_why(_cand, res.get("rendition"))
+                    if not _why:
+                        _why = _crown_fp_floor(_cand, _sv)
+                    if not _why and _is_dead(_cand.get("url")):
+                        _why = "the upload is gone"
+                    E.tlog("dedup_back", 0.0, ok=not _why, why=(_why or "")[:100], core=_cand.get("core"),
+                           fp=round(float(_cand.get("fp") or 0.0), 4), v=_cand.get("vspeed"),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if not _why:
+                        _gate_pool.append(_cand)
+                        verified.append(_cand)
+                        _clean.append((len(_gate_pool) - 1, _cand, _sv))
+            if SAME_SOUND and not _clean:
+                # CRATE_SAME_SOUND: nothing passed, and a row was refused for its title alone
+                # while its audio is this clip's at this clip's speed. Every other gate runs.
+                for _i in sorted(_rejects):
+                    _w0, _cand = _rejects[_i]
+                    if not _same_sound(_cand, _w0):
+                        continue
+                    _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                    if not _why:
+                        _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                  tilt_readable=(_sv is None), named=base_title,
+                                                  title_rules=False)
+                    if not _why:
+                        _why = _crown_other_song(_cand, base_title, _reup, res)
+                    if not _why:
+                        _why = _rendition_original_why(_cand, res.get("rendition"))
+                    if not _why:
+                        _why = _crown_fp_floor(_cand, _sv)
+                    E.tlog("same_sound", 0.0, ok=not _why, was=_gate_kind(_w0),
+                           why=(_why or "")[:100], fp=round(float(_cand.get("fp") or 0.0), 4),
+                           v=_cand.get("vspeed"), bass=_cand.get("bass_delta"),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if not _why:
+                        _clean.append((_i, _cand, _sv))
+                for _i, _cand, _sv in _clean:
+                    _rejects.pop(_i, None)
+            _kept_was = {}                 # CRATE_KEPT_SECTION: pool index -> the row as it was
+            if KEPT_SECTION and not _clean and top:
+                # CRATE_KEPT_SECTION: nothing passed, so a section dropped for fairness may speak
+                _ks = [(_kept_section(_c), _i, _c) for _i, _c in enumerate(_gate_pool or [])]
+                for _sec, _i, _cand in sorted((x for x in _ks if x[0]),
+                                              key=lambda x: (-float(x[0]["v"]["fp"]), x[1])):
+                    _was = dict(_cand)
+                    try:
+                        E._seek_apply(_cand, _sec["v"], _sec["path"])
+                        _cand.update(_sec.get("row") or {})
+                        _cand["vspeed_locked"] = None       # it was locked on the head
+                        _why, _sv = _crown_tempo_mismatch(_cand, measured, base_title, res=res)
+                        if not _why:
+                            _why = _crown_contradicts(_cand, _gate_label, mdir, measured=measured,
+                                                      tilt_readable=(_sv is None), named=base_title)
+                        if not _why:
+                            _why = _crown_other_song(_cand, base_title, _reup, res)
+                        if not _why:
+                            _why = _rendition_original_why(_cand, res.get("rendition"))
+                        if not _why:
+                            _why = _crown_fp_floor(_cand, _sv)
+                    except Exception as _ke:
+                        _why = "kept section: %s" % type(_ke).__name__
+                    E.tlog("kept_section", 0.0, ok=not _why, why=(_why or "")[:100],
+                           fp=round(float(_sec["v"].get("fp") or 0.0), 4), v=_sec["v"].get("speed"),
+                           head_fp=round(float(_was.get("fp") or 0.0), 4),
+                           title=(_cand.get("title") or "")[:60], url=(_cand.get("url") or "")[:120])
+                    if _why:
+                        _cand.clear()
+                        _cand.update(_was)
+                    else:
+                        _kept_was[_i] = _was
+                        _clean.append((_i, _cand, _sv))
+                        _rejects.pop(_i, None)
             _clean_all = list(_clean)      # the walk below consumes _clean; rows read this
 
             def _tempo_d(c):
@@ -7853,6 +9726,9 @@ def _phase2(ctx, on_cand=None):
                 if _why:
                     _rejects[_pick[0]] = (_why, _pick[1])
                     _clean.remove(_pick)
+                    if _pick[0] in _kept_was:       # CRATE_KEPT_SECTION: back on its head
+                        _pick[1].clear()
+                        _pick[1].update(_kept_was[_pick[0]])
                     continue
                 top, _source_v = _pick[1], _pick[2]
                 break
@@ -7899,6 +9775,21 @@ def _phase2(ctx, on_cand=None):
                        tried=len(_fig_info.get("tried") or []))
             except Exception as _fex:
                 E.tlog("crown_by_figure", 0.0, error=type(_fex).__name__)
+            if CLOSER_SPEED and top is not None and not mash:
+                # CRATE_CLOSER_SPEED: an upload at the clip's own speed over one 1% to 2% off. Not on
+                # a clip the audio confirmed holds two songs: the rival may be one song of the pair.
+                for _r in _closer_speed(top, _source_v, [r for r in _clean_all if r[0] not in _rejects], base_artist):
+                    _why = _time_reversed_null(src.get("audio"), _r[1].get("url"), _r[1].get("core"),
+                                               floor=0.0, seek=_seek_of(_r[1]))
+                    E.tlog("closer_speed", 0.0, ok=not _why, frm=(top.get("title") or "")[:60],
+                           frm_v=top.get("vspeed"), frm_fp=round(float(top.get("fp") or 0.0), 4),
+                           to=(_r[1].get("title") or "")[:60], to_v=_r[1].get("vspeed"),
+                           to_fp=round(float(_r[1].get("fp") or 0.0), 4), url=(_r[1].get("url") or "")[:120])
+                    if not _why:
+                        top, _source_v = _r[1], _r[2]
+                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                            _fig_label(res, measured, _reup, top, _source_v) or ""))
+                        break
             _hunt_ev(key, "k", 2)                           # PROGRESS 2026-09-29
             # CORRECTIONS 2026-09-29 (X-TO-FIX). The owners confirmed the right upload for
             # this clip. It is NEVER crowned blind: it takes the crown only if it passed the
@@ -7909,6 +9800,12 @@ def _phase2(ctx, on_cand=None):
             if _corr is not None:
                 def _cgate(c):
                     _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
+                    if not _w and _corr.get("ear"):
+                        # OWNER PICK 1223: an owner heard this upload next to the clip. The measured checks stand
+                        # (verify, the keep bar, the speed above, the null control below); the gates that read
+                        # titles do not. The case behind it: "(Slowed + Reverb)" at the clip's own speed, core 1.000,
+                        # fp 0.92, refused for the word "slowed" because the clip itself measured as posted.
+                        return None, _s
                     if not _w:
                         _w = _crown_contradicts(c, _gate_label, mdir, measured=measured,
                                                 tilt_readable=(_s is None), named=base_title)
@@ -7944,6 +9841,68 @@ def _phase2(ctx, on_cand=None):
                             _fig_label(res, measured, _reup, top, _source_v) or ""))
                     except Exception:
                         pass
+            if top is None and _fs_read:
+                # CRATE_FLOOR_SECT: nothing was crowned, so a floor-refused row whose SECTION proves
+                # the recording at the clip's speed takes it (never raises: no crown, as today).
+                try:
+                    def _fs_gates(c):
+                        return (_crown_tempo_mismatch(c, measured, base_title, res=res)[0]
+                                or _crown_contradicts(c, _gate_label, mdir, measured=measured, named=base_title)
+                                or _crown_other_song(c, base_title, _reup, res)
+                                or _rendition_original_why(c, res.get("rendition")))
+                    _fs_pick, _fs_log = _floor_sect_pick(
+                        [(_i, _c, _fs_read.get(_i)) for _i, _c, _s in _fs_rows if _i in _fs_read], _fs_gates)
+                    if _fs_pick is not None:
+                        _fi, _fc, _fr = _fs_pick
+                        _fc.update(_fr)                 # `verified` holds this dict
+                        for _k, _r in enumerate(candidates):
+                            if _r.get("url") == _fc.get("url"):
+                                candidates[_k] = _cand_row(_fc)
+                        _rejects.pop(_fi, None)
+                        _fp_floor_hits = [c for c in _fp_floor_hits if c is not _fc]
+                        top, _source_v = _fc, None
+                        for _k in ("unsure", "weak_exact", "crown_rejected"):
+                            res.pop(_k, None)
+                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                            _fig_label(res, measured, _reup, top, None) or ""))
+                    E.tlog("floor_sect", 0.0, url=key[:120], crowned=(top or {}).get("url"),
+                           title=((top or {}).get("title") or "")[:60], rows=_fs_log)
+                except Exception as _fsex:
+                    E.tlog("floor_sect", 0.0, url=key[:120], error=type(_fsex).__name__)
+            if top is None and edit.get("kept_proven"):
+                # CRATE_KEEP_PROVEN: nothing was crowned, so a row the hunt proved and then wiped meets
+                # every gate the walk has, the time-reversed null included. Never raises: no crown, as today.
+                try:
+                    def _kp_gates(c):
+                        _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
+                        _w = (_w or _crown_contradicts(c, _gate_label, mdir, measured=measured,
+                                                       tilt_readable=(_s is None), named=base_title)
+                              or _crown_other_song(c, base_title, _reup, res)
+                              or _rendition_original_why(c, res.get("rendition"))
+                              or _crown_fp_floor(c, _s)
+                              or ("the upload is gone" if _is_dead(c.get("url")) else None)
+                              or _time_reversed_null(src.get("audio"), c.get("url"), c.get("core"),
+                                                     floor=0.0, seek=_seek_of(c)))
+                        return _w, _s
+                    _kp_pick, _kp_sv, _kp_log = _kept_pick(edit["kept_proven"], _kp_gates)
+                    if _kp_pick is not None:
+                        top, _source_v = _kp_pick, _kp_sv
+                        for _k, _r in enumerate(candidates):     # its row on the page says what crowned it
+                            if _r.get("url") == top.get("url"):
+                                candidates[_k] = _cand_row(top)
+                        for _i in [i for i, (_w, _c) in _rejects.items() if _c.get("url") == top.get("url")]:
+                            _rejects.pop(_i)
+                        verified[:] = [top if c.get("url") == top.get("url") else c for c in verified]
+                        if not any(c is top for c in verified):
+                            verified.append(top)
+                        for _k in ("unsure", "weak_exact", "crown_rejected"):
+                            res.pop(_k, None)
+                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                            _fig_label(res, measured, _reup, top, _source_v) or ""))
+                    E.tlog("kept_crown", 0.0, url=key[:120], crowned=(top or {}).get("url"),
+                           title=((top or {}).get("title") or "")[:60], rows=_kp_log)
+                except Exception as _kpex:
+                    E.tlog("kept_crown", 0.0, url=key[:120], error=type(_kpex).__name__)
             if top is None:
                 # every row above the bar was refused - report the FIRST refusal, which is
                 # the one about the strongest candidate and the one worth showing.
@@ -7981,8 +9940,27 @@ def _phase2(ctx, on_cand=None):
                        rejected=[[(w or "")[:70]] + _ev(c) for w, c in list(_rejects.values())[:10]])
             except Exception:
                 pass
+            if _stl is not None:           # CRATE_SETTLE_SHADOW: the real crown (read only)
+                _stl.crown_final(top, verified, _dead_pre)
+            if getattr(E, "HEARD_LINE", False):
+                try:        # CRATE_HEARD_LINE: did a heard-line (or lone-pair) row take the crown?
+                    E.tlog("heard_crown", 0.0, crowned=bool(top is not None and top.get("heard_lane")),
+                           crown_why=(top or {}).get("recall_why"), crown=((top or {}).get("title") or "")[:60],
+                           crown_url=((top or {}).get("url") or "")[:120],
+                           heard_rows=[[(c.get("title") or "")[:50], c.get("recall_why"), c.get("core"),
+                                        c.get("fp"), c.get("vspeed")]
+                                       for c in (candidates or []) if c.get("heard_lane")][:8])
+                except Exception:
+                    pass
             _gate_rows(candidates, verified, _rejects, _clean_all, measured, base_title,
                        _gate_label, mdir, _reup, res)
+            if CLOSEST_PROVEN and top is None and not mash:
+                try:
+                    _pv = _show_proven_row(candidates, _rejects, base_title, base_artist)
+                    if _pv:
+                        E.tlog("closest_proven", 0.0, url=key[:120], shown=_pv[:120])
+                except Exception as _pex:
+                    E.tlog("closest_proven", 0.0, url=key[:120], error=type(_pex).__name__)
             # NULL CONTROL on the survivor. Runs last and only on a core >= CORE_SAME
             # claim, so it costs one download plus one verify on the single candidate we
             # are about to present as proven.
@@ -8261,6 +10239,9 @@ def _phase2(ctx, on_cand=None):
                                        "by": (_rs[2].get("title") or "")[:120]}
                 res["base_song"], res["base_artist"] = _rs[0], _rs[1]
                 res.pop("shazam_suspect", None)
+        if res.get("lone_answer") and not exact and _lone_backed(
+                list(locals().get("verified") or []) + [c for _w, c in (locals().get("_rejects") or {}).values()], base_title):
+            res.pop("shazam_suspect", None)         # an upload of that song is this recording at another speed
         if res.get("shazam_suspect") and not exact:
             res["base_uncertain"] = True
             res["base_song_guess"] = res.get("base_song")
@@ -8268,8 +10249,10 @@ def _phase2(ctx, on_cand=None):
             res["base_song"] = None
             res["base_artist"] = None
             res["speed"] = None
-            res["note"] = ("Couldn't confidently ID this one - Shazam matched a likely-wrong "
+            res["note"] = ("Couldn't confidently ID this one. Shazam matched a likely-wrong "
                            "cover, and nothing in the caption or comments named the real track.")
+            if res.get("lone_answer"):
+                res["note"] = "Couldn't confidently ID this one. Shazam heard a song only once, and no upload of it matches."
 
         # GRADED #36 (CRATE_LYRIC_NOCROWN, default "after" since 2026-09-30). The lane's own gate needs mashup
         # tier 2, which only runs when the two 12 s windows name different songs. On clip
@@ -8323,6 +10306,7 @@ def _phase2(ctx, on_cand=None):
             res["speed"] = res["speed"] + ", pitch kept"       # CRATE_TEMPO_KEPT: display
         _write_figs(res)
         _closest_pick(res)               # FIX 7: names the closest version card, display only
+        _resped_lead(res)                # CRATE_RESPED_LEAD (play-1218): off by default
         # RESULT LADDER: the version card on every found answer, from the rows the hunt found
         # (measured or not) and the reel's own audio label, display only
         _version_ladder(res, pool=(edit or {}).get("pool_unmeasured"),
@@ -8382,13 +10366,19 @@ def _phase2(ctx, on_cand=None):
             _sound_cache_put(src, res)       # answer the SOUND, not just this clip
             _vid_put(key, res, ctx.get("base_view"))     # SPEED FIX 1: and the VIDEO
         else:
-            res["vid_ok"] = False
-            E.tlog("vid_skip", 0.0, url=key, vkey=res.get("vkey"),
-                   why="hunt_budget" if res.get("hunt_budget") else "correction_transient")
+            _hunt_cut_store(key, res, ctx, _corr_res is None)
         return res
     finally:
         E.CAND_HOOK = _prev_cand_hook
+        if _stl is not None:               # CRATE_SETTLE_SHADOW: decide the probes after the answer
+            try:
+                _stl.finish_async(sys.modules[__name__], E._SETTLE.raw_tlog(E),
+                                  {"hunt_budget": bool((edit or {}).get("hunt_budget")),
+                                   "shadow_hunt": bool(ctx.get("shadow"))})
+            except Exception:
+                pass
         E.hunt_hook_set(None)                               # PROGRESS 2026-09-29
+        E.hunt_rows_set(None)                               # WAIT CARD 1223
         # COLLECT THE REFERENCE HUNT BEFORE THE TEMP DIR IT WRITES INTO IS REMOVED.
         # This is a RETENTION guard, not tidiness: it downloads audio into src["tmp"],
         # and audio that lands there after _cleanup has run is audio this server kept.
@@ -8462,10 +10452,11 @@ def _p1(url, key, forced=False):
         # RESULT LADDER on the named path (no hunt): the original release when it plays, no
         # search here so naming is never slower; a card with nothing to play has the page ask
         # /versions, with the card's loading state in its place
-        if not r.get("version_card"):
+        if not r.get("version_card") and not r.get("gate_hit"):   # (a gated replay keeps its own)
             _version_ladder(r, label=_ladder_label(((ctx or {}).get("src") or {}).get("credit_title")),
                             search=False)
         _log_done(key, t0, "sound_cache" if r.get("from_sound_cache") else
+                  "gate" if r.get("gate_hit") else
                   r.get("result") if r.get("result") in
                   ("rate_limited", "no_match", "uncertain", "error") else "named")
     return res, ctx
@@ -8479,6 +10470,8 @@ def _p2(ctx, on_cand=None):
         _log_done(ctx.get("key"), ctx.get("t0") or time.time(), "error")
         raise
     _fast_measure_log(ctx, r)
+    if EARLY_ORIGINAL != "off":
+        _early_orig_check(ctx, r)          # EARLY ORIGINAL: did the hunt agree (log only)
     _song_preview_fill(r)
     return r
 
@@ -8601,8 +10594,9 @@ def _ladder_label(credit_title):
 def _ladder_pick(res, rows, label=""):
     """-> (pick, others): the step-2 card row and the rest, from `rows` (pool + measured + search)."""
     song, artist = res.get("base_song") or "", res.get("base_artist") or ""
-    sw, aw, an = _closest_song_words(song), _closest_words(artist), _closest_artist_names(artist)
-    lw = _closest_words(label) if label else set()
+    sw = _closest_song_words(song)
+    aw, an = _closest_words(artist, sw), _closest_artist_names(artist, sw)
+    lw = _closest_words(label, sw) if label else set()
     # the label counts only when it names the identified song itself ("Thunder slowed imagine
     # dragons" for "Thunder"); a reel credited to another track (ig:DfAR-YTunyI: "TELL US WHAT YOU
     # WANT TO DO" over a Kiss It Better clip) is a different song and never promotes a row
@@ -8621,11 +10615,12 @@ def _ladder_pick(res, rows, label=""):
         if isinstance(core, (int, float)) and core < 0.15:      # the page's SHELF_FLOOR: audio said no
             continue
         hay = "%s %s" % (r.get("title") or "", r.get("uploader") or "")
-        lab = bool(lw and len(lw) >= 2 and lw <= _closest_words(hay) and sw <= _closest_words(r.get("title")))
+        lab = bool(lw and len(lw) >= 2 and lw <= _closest_words(hay, lw)
+                   and sw <= _closest_words(r.get("title"), sw))
         if not (lab or (_closest_names_song(r.get("title"), sw, aw) and _closest_artist_named(r, an))):
             continue
         seen.add(u)
-        up = _closest_words(r.get("uploader"))
+        up = _closest_words(r.get("uploader"), aw)
         own = any(n and n <= up for n in an) or bool(aw and aw <= up)
         key = (1 if lab else 0,
                1 if (fam and _ladder_row_fam(r.get("title")) == fam) else 0,
@@ -8856,9 +10851,17 @@ def identify_base(url):
     old = SESSIONS.pop(key, None)
     if old:
         _cleanup((old.get("src") or {}).get("tmp"))
-    res, ctx = _p1(url, key, forced)   # APPLYALL 2026-09-29
+    _btok = _IN_BASE.set(True)           # CACHEBUSY 1218: a gated hit answers as a /base does
+    try:
+        res, ctx = _p1(url, key, forced)   # APPLYALL 2026-09-29
+    finally:
+        _IN_BASE.reset(_btok)
     if ctx and ctx.get("worth"):
         SESSIONS[key] = ctx              # /edits will finish it and free the audio
+        # EARLY ORIGINAL (off by default): a copy of the reply carries it, the parked answer never
+        eo = _early_original(ctx, res) if EARLY_ORIGINAL != "off" else None
+        if eo is not None:
+            return dict(res, early_original=eo)
     elif ctx:
         _cache_put(key, res)             # nothing more to find - this IS the answer
         _sound_cache_put(ctx.get("src") or {}, res)
@@ -8880,6 +10883,9 @@ def identify_edits(url):
         return _c
     ctx = SESSIONS.pop(key, None)
     if not ctx:                      # no live session (expired / called cold) - do it all
+        nh = _name_hit_take(key)
+        if nh is not None:           # CACHE 1217 B: a name hit's hunt keeps its routes and its name
+            return _name_hunt(url, key, False, nh)
         return identify(url)
     try:
         return _p2(ctx)   # APPLYALL 2026-09-29
@@ -8904,6 +10910,9 @@ def _edits_job(url, on_cand):
         return _c
     ctx = SESSIONS.pop(key, None)
     if not ctx:
+        nh = None if forced else _name_hit_take(key)
+        if nh is not None:           # CACHE 1217 B: a name hit's hunt keeps its routes and its name
+            return _name_hunt(url, key, forced, nh, on_cand=on_cand)
         # No live session: either /base was never called or the server restarted under
         # the page (every .py edit does that). Do the whole job rather than answering
         # with an empty hunt - the same recovery identify_edits already performs.
@@ -9043,7 +11052,7 @@ def _cleanup(d):
         speed_from_master._DEC_CACHE.clear()
     except Exception:
         pass
-    if not d or not os.path.isdir(d):
+    if not d or not os.path.isdir(d) or E.dir_held(d):      # CRATE_READ_DIR_HOLD: its last read deletes it
         return
     for root, _, files in os.walk(d, topdown=False):
         for f in files:
@@ -9055,7 +11064,27 @@ def _cleanup(d):
 
 LISTEN_BUDGET = float(os.environ.get("CRATE_LISTEN_BUDGET", "30"))
 
-def identify_mic(blob, kind):
+def _listen_in(raw, kind, mode, owner):
+    """One line per recording: length and loudness, never the sound. An OWNER's own recording is also kept (last 6), to hear
+    what an iPhone really sends (Listen found 10 songs in 104 iPhone tries, 12 to 28 Dec 2026). Never fails a listen."""
+    try:
+        import shutil, subprocess
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-i", raw, "-af", "volumedetect", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=6).stderr
+        g = lambda p: (re.findall(p, r) or [None])[-1]
+        E.tlog("listen_in", 0.0, kb=os.path.getsize(raw) // 1000, kind=kind, m=mode, at=g(r"time=([\d:.]+)"),
+               mean=g(r"mean_volume: (-?[\d.]+|-inf)"), peak=g(r"max_volume: (-?[\d.]+|-inf)"), owner=bool(owner))
+        if owner:
+            d = os.path.join(os.environ.get("CRATE_DATA_DIR") or tempfile.gettempdir(), "listen_owner")
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            shutil.copy(raw, os.path.join(d, "%d-%s.%s" % (time.time(), re.sub(r"[^a-z]", "", mode or "")[:4], kind)))
+            for f in sorted(os.listdir(d))[:-6]:
+                os.unlink(os.path.join(d, f))
+    except Exception:
+        pass
+
+
+def identify_mic(blob, kind, mode="", owner=None):
     """/listen - name whatever the mic heard. No link, no comments, no edit hunt:
     the answer is the base song plus the measured speed, Shazam-style. The blob is
     whatever MediaRecorder produced (webm/ogg/mp4) - ffmpeg reads all of them, and
@@ -9066,6 +11095,7 @@ def identify_mic(blob, kind):
     try:
         with open(raw, "wb") as f:
             f.write(blob)
+        _listen_in(raw, kind, mode, owner)
         _scan = _FS.scan_begin() if _FS.PACE else None      # server-kit, see _phase1
         if _scan is not None:
             # FIX 4 round 3, see _phase1 (a recording has no comments to name it from)
@@ -9088,7 +11118,7 @@ def identify_mic(blob, kind):
         # 2026-11-04 sim: a quiet room sends ~19 probes, and at the measured 6.7% timeout rate one
         # stray timeout made 3 listens in 4 answer "Addify is busy" on an idle server. Busy now
         # needs real throttling, or timeouts on at least as many probes as answered.
-        _to = int(_scan.get("timeouts") or 0) if _scan is not None else 0
+        _to = _FS.open_timeouts(_scan) if _scan is not None else 0   # ZERO_BUSY: unanswered stalls
         _ok = int(_scan.get("answered") or 0) if _scan is not None else 0
         if _scan is not None and (_scan["throttled"] or (_to and not fp and _to >= _ok)):
             out = _busy_result("listen", "shazam", t0, _scan["why"] or "timeout")
@@ -9123,9 +11153,9 @@ def identify_mic(blob, kind):
 _TREND = {"ts": 0, "rows": []}
 
 def trending_sounds():
-    """/trending - REAL TikTok trending sounds: tokchart's live TikTok sound chart
-    (videos-made-with-sound counts, tiktok.com/music links) topped up from the
-    actively-maintained Apple Music "TikTok Songs 2026" playlist. TikTok killed its own
+    """/trending - REAL TikTok trending songs: tokchart's live TikTok song charts (the
+    user's country, the other English-language charts, then global; see trending_tiktok),
+    topped up from the Apple Music "TikTok Songs" playlist only when those run short. TikTok killed its own
     Creative Center music chart (endpoint answers "deprecated" even with valid signing -
     see trending_tiktok_NOTES.md), so this is the closest real feed that exists.
     Cached 6h; falls back to the last good pull on error."""
@@ -9133,14 +11163,17 @@ def trending_sounds():
         return {"rows": _TREND["rows"], "cached": True}
     import trending_tiktok
     rows = []
-    for r in trending_tiktok.fetch(limit=20):
+    for r in trending_tiktok.fetch(limit=24):     # 4 spare: resolve_rows can drop an unnamed row
         rows.append({"title": r.get("title") or "",
                      "by": r.get("by") or "",
                      "uses": r.get("plays_or_uses"),      # videos made with the sound
                      "url": r.get("url") or "",
                      "art": r.get("art") or "",
                      "kind": r.get("kind") or "",
-                     "src": r.get("src") or ""})
+                     "src": r.get("src") or "",
+                     # song-chart rows: resolve_rows swaps the TikTok search for the Apple
+                     # track page, then drops this key
+                     "need_url": bool(r.get("need_url"))})
     rows = [r for r in rows if r["title"]]
     # Name the song or drop the row (Konnor, 2026-09-23). See resolve_rows for why a
     # title-only catalogue hit is not enough. A resolver failure keeps the raw rows
@@ -9149,6 +11182,9 @@ def trending_sounds():
         rows = trending_tiktok.resolve_rows(rows)
     except Exception:
         pass
+    rows = rows[:20]
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
     if rows:
         _TREND["ts"], _TREND["rows"] = time.time(), rows
     return {"rows": rows or _TREND["rows"]}
@@ -9262,9 +11298,18 @@ def record_feedback(obj, owner=None):
     # thread (XALERT never blocks or fails this request).
     try:
         _x_drop(obj, owner)              # ONE REEL, ONE BEST ANSWER: an X'd stored crown goes,
-        _check_lock(obj, owner)          # and a check mark locks the answer that user saw
+        _check_lock(obj, owner)          # and an owner's check mark locks the answer that user saw
     except Exception:
         pass
+    try:
+        if owner and _owner_on():        # OWNER PICK 1223: an owner's pick is the answer from now on
+            _u = obj.get("url") if isinstance(obj.get("url"), str) else ""
+            _op = CX.owner_pick(obj, owner, _vkey_for(_u, network=False) if _u else None, CORR.path)
+            if _op:
+                E.tlog("owner_pick", 0.0, url=_u.split("?")[0], did=_op, owner=owner,
+                       pick=(obj.get("pick_url") or "")[:120])
+    except Exception as _oe:
+        E.tlog("owner_pick", 0.0, error=type(_oe).__name__)
     try:
         _fx = CX.fix_row(obj, row["id"], row["ts"])
         if _fx is not None:
@@ -11817,6 +13862,12 @@ class _ScanGate(object):
     def busy(self):
         return len(self.holders) + len(self.reserved)
 
+    def others(self, key):
+        """CRATE_POSTED_HOLD3: how many other clips have a scan running or a hunt parked."""
+        with self.cv:
+            self._reap()
+            return len(({h[2] for h in self.holders.values()} | set(self.reserved)) - {key})
+
     def _reap(self):
         now = time.time()
         for k, until in list(self.reserved.items()):
@@ -12199,6 +14250,8 @@ def _unstore(key, res, sid=None):
     if _ve is not None and not (PROVEN_ON and ((res or {}).get("held")
                                                or not _same_answer(_ve.get("res"), res))):
         _vid_drop(_vk, "unstore")
+    if _vk and not (res or {}).get("held"):
+        _name_drop(_vk, "unstore")               # CACHE 1217: a starved hunt keeps no name row
     if isinstance(res, dict):
         res["vid_ok"] = False
         res["uncached"] = True     # SAME PHONE, SAME ANSWER: the phone keeps no soft copy either
@@ -12213,6 +14266,7 @@ def _unstore(key, res, sid=None):
 def _sweep_tmp():
     """After a drain: the parked hunts' audio, then (ADDIFY_TMP_SWEEP) everything left in
     this engine's own TMPDIR. systemd's ExecStopPost sweeps again once the children are gone."""
+    E.READ_DIR_HOLD = False         # the process ends right after this, so no read would come back for its folder
     for k, ctx in list(SESSIONS.items()):
         SESSIONS.pop(k, None)
         _cleanup((ctx.get("src") or {}).get("tmp"))
@@ -12280,6 +14334,7 @@ class _HeadSink(object):
 
 class H(BaseHTTPRequestHandler):
     def _send(self, code, obj):
+        self._sent_obj = obj if isinstance(obj, dict) else None   # ZERO ERRORS: what the limiter settles on
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -12319,6 +14374,15 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
+
+    def parse_request(self):
+        """STATS 1217: every request, before any route. A request with a valid owner cookie writes
+        an owner_seen row (owners.seen, at most one per owner and network every 5 min) so
+        addify.app/stats can leave the owners' phones out and count every other phone."""
+        ok = super().parse_request()
+        if ok:
+            OWN.seen(self, E.tlog)
+        return ok
 
     # APPLYALL 2026-09-29: the limiter's answers (only reached with ADDIFY_RATE_LIMIT on)
     def _send_ra(self, code, obj, retry_after):
@@ -12387,7 +14451,7 @@ class H(BaseHTTPRequestHandler):
                 _scan_result_put(link.split("?")[0], _sid, _r)   # before done: a fallback racing it finds it
                 q.put(("done", _r))
             except Exception as e:
-                _r = {"result": "error", "error": str(e)[:200]}
+                _r = _err_res(e)
                 q.put(("fail", _r))
             finally:
                 if _pn:
@@ -12680,6 +14744,19 @@ class H(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         if name in STATIC_PAGES:
             return self._send_static_page(name)
+        if u.path.startswith("/s/"):
+            # SEND TO A FRIEND (Konnor 2026-12-15): the page a shared link opens
+            _sh = SL.get(u.path[3:].strip("/"))
+            if not _sh:
+                return self._send(404, {"error": "not found"})
+            b = SL.page(_sh).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "public, max-age=300")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         if u.path == "/progress":
             # What the engine is doing on THIS clip, right now. Polled by the page while
             # it waits on /base, which is one long awaited call with no events of its own.
@@ -12693,6 +14770,15 @@ class H(BaseHTTPRequestHandler):
                 out["named"] = p["named"]
             if p.get("hunt"):
                 out["hunt"] = _hunt_view(p["hunt"])     # PROGRESS 2026-09-29
+            if p.get("looks") and "lk=" in u.query:         # WAIT CARD 1223: only a page that shows them asks
+                try:
+                    _ln = max(0, int((parse_qs(u.query).get("lk") or ["0"])[0]))
+                except ValueError:
+                    _ln = 0
+                _lk = list(p["looks"])
+                out["ln"] = len(_lk)
+                if _ln < len(_lk):
+                    out["looks"] = _lk[_ln:]
             if p.get("cands"):
                 # server-kit only (nothing else writes it): the hunt's verified rows, for a
                 # page behind a tunnel that holds the event stream back (SERVER-VERIFY-1 S4)
@@ -12744,6 +14830,12 @@ class H(BaseHTTPRequestHandler):
                     _hb["yt_cookies"] = E.yt_cookie_health()
                 except Exception as _e:
                     _hb["yt_cookies"] = {"state": "error", "err": type(_e).__name__}
+            # CRATE_YTDLP_WORKER (ytworker-1218): the download worker pools, only with the flag on
+            if getattr(E, "YTDLP_WORKER", False):
+                try:
+                    _hb["ytw"] = E.ytw_health()
+                except Exception as _e:
+                    _hb["ytw"] = {"state": "error", "err": type(_e).__name__}
             # APPLYALL 2026-09-29: THIS caller's tier and scans left, only with the limiter on.
             # Installed builds decode only {ok, service, build}, so an extra key is safe.
             if RL.MODE != "off":
@@ -12844,6 +14936,29 @@ class H(BaseHTTPRequestHandler):
             # read off the access log's path. No install, device or person identifier is sent.
             _e = ((parse_qs(u.query).get("e") or [""])[0])[:24]
             return self._send(200, {"ok": bool(re.fullmatch(r"[a-z0-9_]+", _e))})
+        if u.path == "/onb/flags":
+            # ONBOARDING 1214: which onboarding this phone gets (onbflags.py). Off by default; CRATE_ONB_TRYIT=owners
+            # gives the new flow only to a phone holding an owner cookie. Read-only, nothing kept.
+            _oq = parse_qs(u.query)     # PAYWALL D 1226: ?pwd= is the paywall example this phone already holds
+            return self._send(200, ONBF.flags(OWN.who(self), ex="1" in _oq.get("ex", []), have=(_oq.get("pwd") or [""])[0]))
+        if u.path.startswith("/onb/ex/"):
+            # ONBOARDING EXAMPLES 1222: the short clips behind slide 1's three reels (onbflags.clip). Byte ranges, because
+            # an iPhone's player asks for bytes=0-1 first and won't play a video that answers without them.
+            _cc, _ch, _cb = ONBF.clip(u.path, self.headers.get("Range"))
+            try:
+                self.send_response(_cc)
+                for _k, _v in _ch:
+                    self.send_header(_k, _v)
+                self.send_header("Content-Length", str(len(_cb)))
+                self.end_headers()
+                self.wfile.write(_cb)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                    # the player closes early between ranges
+            return
+        if u.path == "/cfg/meta":
+            # META KEYS 1214: the Meta App ID + Client Token the 1.1 apps start the Meta SDK with (metacfg.py). {} until
+            # CRATE_META_APP_ID and CRATE_META_CLIENT_TOKEN are set, and with {} the apps never start the SDK. Read-only.
+            return self._send(200, METACFG.answer())
         if u.path == "/fixes":
             # X-TO-FIX 2026-09-29: which of these clips now have a correction. The page asks
             # on open with the links the user X'd, to say "we found the exact version".
@@ -12878,8 +14993,10 @@ class H(BaseHTTPRequestHandler):
         # PHONE FETCH: ?pf= is the page's id for this scan's phone read of an Instagram reel.
         # Set on every scan request (None unless a /base or /find carried one and the flag is
         # on), so a kept-alive connection never carries an old one.
+        # ZERO TT: a TikTok link too when CRATE_TT_PHONE is on (the page's tikwm read from the phone).
         PF.CUR.set(PF.bind((q.get("pf") or [""])[0])
-                   if u.path in ("/base", "/find") and "instagram.com" in link else None)
+                   if u.path in ("/base", "/find") and ("instagram.com" in link or
+                                                         (PF.TT_ON and "tiktok.com" in link)) else None)
         # PUSH: ?pn= is the page's id for this hunt's one notification. Bound only for a stream
         # (the worker in _sse reports the end of the hunt to it); None when CRATE_PUSH is off.
         self._push_id = (PUSH.bind((q.get("pn") or [""])[0], link.split("?")[0])
@@ -12902,7 +15019,7 @@ class H(BaseHTTPRequestHandler):
                 return self._send(403, {"error": "origin not allowed"})
             if forced and not RL.forced_ok(self):
                 forced = False               # nocache evicts everyone's answer: testers only
-            if not forced and _answer_peek(_key, link):    # SPEED FIX 1: the video store too
+            if not forced and _answer_peek(_key, link, u.path):    # SPEED FIX 1: the video store too
                 _paid = "cache"
             elif u.path in ("/edits", "/edits/stream") and _key in SESSIONS:
                 _paid = "session"
@@ -12921,13 +15038,16 @@ class H(BaseHTTPRequestHandler):
             _ph = (P.bind((q.get("kit") or [""])[0]) if (u.path in ("/base", "/find") or (
                 P.HUNT and u.path in ("/edits", "/edits/stream"))) else None)
             _tok = FS.PHONE.set(_ph) if _ph is not None else None
+            self._sent_obj = None           # ZERO ERRORS: a kept-alive connection's last answer is not this one
             try:
                 return self._scan_gated(u.path, link, q, _ph)
             finally:
                 if _ph is not None:
                     FS.PHONE.reset(_tok)
                     P.release(_ph)          # waiting polls get 410 and the page stops asking
-                RL.settle(_tk, None)        # APPLYALL 2026-09-29: no-op unless the limiter admitted it
+                # APPLYALL 2026-09-29: no-op unless the limiter admitted it. ZERO ERRORS 2026-12-16: settled on the
+                # answer this request sent (it was None, so the gated path never refunded a join, a busy or an error)
+                RL.settle(_tk, getattr(self, "_sent_obj", None))
         # /edits/stream is /edits with the answers pushed out as they verify. /edits
         # itself is untouched and stays the fallback for any client that can't stream.
         if u.path == "/edits/stream":
@@ -12967,7 +15087,7 @@ class H(BaseHTTPRequestHandler):
                 res = dict(res, phone=_ph.report())
             self._send(200, res)
         except Exception as e:
-            self._send(200, {"result": "error", "error": str(e)[:200]})
+            self._send(200, _err_res(e))
         finally:
             RL.settle(_tk, res)          # APPLYALL 2026-09-29: no-op unless admitted
             if _ph is not None:
@@ -12976,6 +15096,7 @@ class H(BaseHTTPRequestHandler):
 
     def _send_busy(self, path, key, why, body=None):
         body = body if body is not None else _busy_result(key, why)   # one busy row per answer
+        self._sent_obj = body if isinstance(body, dict) else None       # ZERO ERRORS: the limiter refunds a busy
         if path == "/edits/stream":
             # the page resolves a stream on its `done` event and renders what it carries
             try:
@@ -13059,7 +15180,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 res = identify(link)
             except Exception as e:
-                res = {"result": "error", "error": str(e)[:200]}
+                res = _err_res(e)
             _clip_ledger(link, res)               # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
         finally:
             E.SCAN_TALLY.reset(ttok)
@@ -13091,7 +15212,7 @@ class H(BaseHTTPRequestHandler):
                 try:
                     res = identify_base(link)
                 except Exception as e:
-                    res = {"result": "error", "error": str(e)[:200]}
+                    res = _err_res(e)
                 out = _phone_mark(res, ph, key)   # before parking: joiners see the mark
             finally:
                 E.SCAN_TALLY.reset(ttok)
@@ -13117,6 +15238,14 @@ class H(BaseHTTPRequestHandler):
             tok, why = GATE.acquire(hunt=(key in SESSIONS), path=path, key=key,
                                     batch=getattr(self, "_batch", False))
         if tok is None:
+            _nh = None if forced else _name_hit_take(key)
+            if _nh is not None:
+                # CACHE 1217 B: no slot for a name hit's hunt: the user keeps the name, no busy card
+                _nr = _name_rescue(_nh, key, "busy: %s" % (why or ""))
+                _flight_close(f, _nr)
+                if path == "/edits/stream":
+                    return self._sse(link, job=lambda oc, _r=_nr: _r)
+                return self._send(200, _nr)
             _bz = _busy_result(key, why)
             _flight_close(f, _bz)
             return self._send_busy(path, key, why, _bz)
@@ -13141,8 +15270,9 @@ class H(BaseHTTPRequestHandler):
                         on_cand(row)
                 res = _edits_job(link, oc) if path == "/edits/stream" else identify_edits(link)
                 starved, why, facts = _hunt_starved(tally, base_tally)
-                if (res or {}).get("held"):
+                if (res or {}).get("held") or (res or {}).get("name_rescue"):
                     starved = False      # ONE REEL, ONE BEST ANSWER: the stored answer, not this hunt's
+                                         # (CACHE 1217 B: nor a kept name, which is no hunt's answer)
                 found = (res or {}).get("result") == "found"
                 crown = ((res or {}).get("exact") or {}).get("title") or ""
                 if starved and found and crown:
@@ -13159,19 +15289,29 @@ class H(BaseHTTPRequestHandler):
                     E.tlog("hunt_starved_uncached", time.time() - t_h0, url=key, why=why, **facts)
                     _unstore(key, res, sid)
                 elif (STARVE_HUNT_S > 0 and time.time() - t_h0 > STARVE_HUNT_S
-                      and found and not res.get("exact") and not res.get("held")):
+                      and found and not res.get("exact") and not res.get("held")
+                      and not res.get("name_rescue")):
                     # A hunt this slow was short of CPU or memory (kyks on the 1 GB test box:
                     # find_edit 167 s, no crown; alone it crowned in 23 s). Its "no crown" is
                     # not a finding, so it is not kept: the next scan of the clip hunts again.
                     E.tlog("hunt_slow_uncached", time.time() - t_h0, url=key,
                            downloads=facts["downloads"], killed=facts["killed"])
                     _unstore(key, res, sid)
+                _nh = _NAME_HUNTS.get(key)
+                if _nh is not None and _name_hunt_failed(res):
+                    # CACHE 1217 B: a name hit's hunt the starve guard refused keeps the name
+                    res = _name_rescue(_nh, key, "starved")
                 _clip_ledger(link, res)           # CRATE_CLIP_LEDGER (skills' ledger), no-op unset
                 return res
             except Exception as e:
-                res = {"result": "error", "error": str(e)[:200]}
+                res = _err_res(e)
+                _nh = _NAME_HUNTS.get(key)
+                if _nh is not None:
+                    res = _name_rescue(_nh, key, "error: %s" % type(e).__name__)
+                    return res
                 raise
             finally:
+                _NAME_HUNTS.pop(key, None)
                 E.SCAN_TALLY.reset(ttok)
                 _budget_log(key, "hunt", tally)
                 (_PROG.get(key) or {}).pop("cands", None)
@@ -13184,7 +15324,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 res = job(None)
             except Exception as e:
-                res = {"result": "error", "error": str(e)[:200]}
+                res = _err_res(e)
         finally:
             slot()
         self._send(200, res)
@@ -13212,6 +15352,21 @@ class H(BaseHTTPRequestHandler):
         if n <= 0 or n > 32 * 1024 * 1024:
             return self._send(400, {"error": "bad body size"})
         body = self.rfile.read(n)
+        if u.path == "/sharelink":
+            # SEND TO A FRIEND (Konnor 2026-12-15): one short link per shared find
+            if RL.MODE != "off":
+                _ra = RL.take(self, "write")
+                if _ra:
+                    return self._send_ra(200, {"ok": False, "error":
+                                               "Too many at once. Try again in a minute."}, _ra)
+            try:
+                _sb = json.loads(body.decode() or "{}") if n < 16384 else {}
+            except Exception:
+                _sb = {}
+            try:
+                return self._send(200, SL.create(_sb))
+            except Exception:
+                return self._send(200, {"ok": False, "error": "try again"})
         if u.path in ("/review/note", "/feedback", "/feedback/erase") and RL.MODE != "off":
             # APPLYALL 2026-09-29: stored writes get a small bucket, capped strings and
             # capped files (erase is never refused for a full file)
@@ -13241,7 +15396,7 @@ class H(BaseHTTPRequestHandler):
                             _res = {"busy": _why}
                             return self._send_busy("/listen", "listen", _why)
                     _FS.SCAN.set(None)          # FIX 4: a kept-alive thread's last scan is not this one
-                    _res = identify_mic(body, kind)
+                    _res = identify_mic(body, kind, (parse_qs(u.query).get("m") or [""])[0][:4], OWN.who(self))
                     return self._send(200, _res)
                 finally:
                     if _gtok is not None:
@@ -13264,10 +15419,18 @@ class H(BaseHTTPRequestHandler):
                     (RL.cap_body(json.loads(body.decode())) or {}).get("id")))
             return self._send(404, {"error": "not found"})
         except Exception as e:
-            return self._send(200, {"result": "error", "error": str(e)[:200]})
+            return self._send(200, _err_res(e))
 
     def log_message(self, *a):
         pass
+
+
+# CRATE_SETTLE_SHADOW: the expensive checks the crown chain makes are recorded (never changed) so the
+# shadow's probes can look them up instead of repeating a download (settle.py). Off: untouched.
+if getattr(E, "SETTLE_SHADOW", False):
+    _time_reversed_null = E._SETTLE.wrap_null(_time_reversed_null)
+    _url_is_dead = E._SETTLE.wrap_dead(_url_is_dead)
+    _floor_align = E._SETTLE.wrap_align(_floor_align)
 
 
 if __name__ == "__main__":

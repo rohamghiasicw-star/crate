@@ -1,0 +1,37 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"6.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "Yeah!",
+"artist": "USHER Feat. Ludacris & Lil Jon",
+"shazam_id": "878799789",
+"frequency_skew": 0.013950586,
+"web_url": "https://www.shazam.com/track/878799789?timeSkew=0.0074316263",
+"t_total": 0.5
+},
+"12.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"12.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

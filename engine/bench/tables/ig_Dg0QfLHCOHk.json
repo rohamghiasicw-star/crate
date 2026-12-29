@@ -1,0 +1,113 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Love Sosa",
+"artist": "Chief Keef",
+"shazam_id": "877656111",
+"frequency_skew": 0.031039714813232422,
+"web_url": "https://www.shazam.com/track/877656111?timeSkew=0.03144121",
+"t_total": 0.5,
+"offset_seconds": 185.83421875
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.800": {
+"matched": true,
+"reason": "match",
+"title": "Love Sosa",
+"artist": "Chief Keef",
+"shazam_id": "877656111",
+"frequency_skew": -0.029597342014312744,
+"web_url": "https://www.shazam.com/track/877656111?timeSkew=-0.029111743",
+"t_total": 0.5,
+"offset_seconds": 185.8321875
+},
+"0.00|1.080": {
+"matched": true,
+"reason": "match",
+"title": "Love Sosa",
+"artist": "Chief Keef",
+"shazam_id": "75237145",
+"frequency_skew": -0.017762184143066406,
+"web_url": "https://www.shazam.com/track/75237145?timeSkew=-0.018188477",
+"t_total": 0.5,
+"offset_seconds": 139.098765625
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": true,
+"reason": "match",
+"title": "Love Sosa",
+"artist": "Chief Keef",
+"shazam_id": "75237145",
+"frequency_skew": 0.018261075019836426,
+"web_url": "https://www.shazam.com/track/75237145?timeSkew=0.018115282",
+"t_total": 0.5,
+"offset_seconds": 139.100359375
+},
+"0.00|1.150": {
+"matched": true,
+"reason": "match",
+"title": "Love Sosa",
+"artist": "Chief Keef",
+"shazam_id": "75237145",
+"frequency_skew": 0.04585850238800049,
+"web_url": "https://www.shazam.com/track/75237145?timeSkew=0.045360446",
+"t_total": 0.5,
+"offset_seconds": 139.09946875
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": true,
+"reason": "match",
+"title": "Sosa",
+"artist": "Nikson",
+"shazam_id": "697980388",
+"frequency_skew": -0.0437963604927063,
+"web_url": "https://www.shazam.com/track/697980388?timeSkew=-0.04841137",
+"t_total": 0.5,
+"offset_seconds": -3.624446777
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

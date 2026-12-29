@@ -1,0 +1,89 @@
+{
+"0.00|1.000": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.900": {
+"matched": true,
+"reason": "match",
+"title": "Glad You Came",
+"artist": "The Wanted",
+"shazam_id": "53543970",
+"frequency_skew": -0.009858429431915283,
+"web_url": "https://www.shazam.com/track/53543970?timeSkew=-0.009898543",
+"t_total": 0.5,
+"offset_seconds": 59.436785156
+},
+"0.00|0.850": {
+"matched": true,
+"reason": "match",
+"title": "Glad You Came",
+"artist": "The Wanted",
+"shazam_id": "53543970",
+"frequency_skew": -0.06508290767669678,
+"web_url": "https://www.shazam.com/track/53543970?timeSkew=-0.06538987",
+"t_total": 0.5,
+"offset_seconds": 59.438632812
+},
+"0.00|0.800": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.770": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.700": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.080": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.150": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.180": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.250": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.300": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.500": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.400": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}

@@ -1,0 +1,28 @@
+{
+"0.00|1.000": {
+"matched": true,
+"reason": "match",
+"title": "All Y'All",
+"artist": "TOP Kentrell",
+"shazam_id": "700448708",
+"frequency_skew": -0.00020134449005126953,
+"web_url": "https://www.shazam.com/track/700448708?timeSkew=-0.00014394522",
+"t_total": 0.5,
+"offset_seconds": 12.108955078000001
+},
+"0.00|1.120": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|1.200": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+},
+"0.00|0.850": {
+"matched": false,
+"reason": "no_match",
+"t_total": 0.5
+}
+}
