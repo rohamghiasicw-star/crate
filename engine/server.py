@@ -14955,7 +14955,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/onb/ny":
             # NEW YEAR OFFER 1229: the page asks right before it shows the offer; this server's clock and price list decide.
             _nq = parse_qs(u.query)
-            return self._send(200, ONBF.ny(OWN.who(self), (_nq.get("p") or [""])[0], (_nq.get("a") or [""])[0]))
+            return self._send(200, ONBF.ny(OWN.who(self), (_nq.get("p") or [""])[0], (_nq.get("a") or [""])[0], ua=self.headers.get("User-Agent")))
         if u.path.startswith("/onb/ex/"):
             # ONBOARDING EXAMPLES 1222: the short clips behind slide 1's three reels (onbflags.clip). Byte ranges, because
             # an iPhone's player asks for bytes=0-1 first and won't play a video that answers without them.

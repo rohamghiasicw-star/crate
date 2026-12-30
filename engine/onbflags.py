@@ -87,6 +87,10 @@ inside the window, and the page asks GET /onb/ny?p=<the store's yearly price>&a=
 year's price and the link, or {"ok": false} when the switch is off, the clock is outside the window, no row fits that price, two countries write the
 price the same way with different offers, or it is under 70% off. Anything missing or not whole = off.
 
+NEW YEAR SALE 1230 (Konnor's confirmed pictures, Wed 30 Dec 2026). CRATE_NY_PW_END (an ISO time with its zone): until then /onb/flags also carries `ny_pw`, and
+every paywall is the 70% off one, with a card for it on Home; /onb/ny then adds `ends` (that time's last day, "January 2" and "Jan 2") and `left`, the seconds
+to go. Unset or not a time with a zone = off. CRATE_NY_BELOW ("1.2"): the whole offer is only for apps older than that version, owners' phones aside.
+
 KONNOR 1230 (his texts of Tue 29 Dec 2026). CRATE_PAYWALL_K: unset / "off" = nobody, "one", "days", "phones", "cards", "mix" or "split" (half the phones days, half phones), with "-white" for the
 white ground, and "owners:" in front ("owners:days") for an owner's phone only. Sent as `paywall_k`; it rides on CRATE_PAYWALL_D, whose example it shows.
 CRATE_SCAN_ROW: unset / "off", "wave", "bar", "sound" or "count", with "owners:" in front the same way. Sent as `scan_row`: the row under the song while
@@ -119,6 +123,8 @@ TF_BTN = TF_WORDS
 NYM = "0"
 NY = None
 NYPW = None
+NYPW_ENDS = None
+NY_BELOW = None
 PWK = ("", False)
 ROW = ("", False)
 EX = None
@@ -128,7 +134,7 @@ _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY, NYPW, PWK, ROW
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY, NYPW, NYPW_ENDS, NY_BELOW, PWK, ROW
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -161,6 +167,9 @@ def reload(env=None):
     NYM = n if n in ("owners", "1", "all") else "0"
     NY = ny_from(env.get("CRATE_NY_START"), env.get("CRATE_NY_END")) if NYM != "0" else None
     NYPW = _when(env.get("CRATE_NY_PW_END")) if NY else None      # NEW YEAR PAYWALL 1230: until then the offer is the paywall itself
+    NYPW_ENDS = _day(env.get("CRATE_NY_PW_END")) if NYPW else None
+    v = (env.get("CRATE_NY_BELOW") or "").strip()
+    NY_BELOW = _ver(v) if re.fullmatch(r"\d{1,4}(\.\d{1,4}){0,3}", v) else None
     PWK = _pick(env.get("CRATE_PAYWALL_K"), r"(one|days|phones|cards|mix|split)(-white)?")
     ROW = _pick(env.get("CRATE_SCAN_ROW"), r"wave|bar|sound|count")
     return MODE
@@ -214,6 +223,12 @@ def _when(raw):
     return t.timestamp() if t.tzinfo else None      # no zone, no guess
 
 
+def _day(raw):
+    """The last whole day of a time written with its zone, in that zone, long and short: ("January 2", "Jan 2")."""
+    t = datetime.datetime.fromisoformat(re.sub(r"[zZ]$", "+00:00", str(raw).strip())) - datetime.timedelta(seconds=1)
+    return [t.strftime("%B ") + str(t.day), t.strftime("%b ") + str(t.day)]
+
+
 def ny_from(start, end):
     """The New Year offer (NEW YEAR OFFER 1229), or None when a time, the code or the price list is missing or not whole."""
     a, b = _when(start), _when(end)
@@ -231,27 +246,34 @@ def ny_from(start, end):
     return {"from": a, "to": b, "link": link, "trial": d["trial"], "rows": rows} if ok else None
 
 
-def ny_on(owner, now=None):
-    """The offer runs for this phone right now, by this server's clock: "owner", True or False."""
+def ny_on(owner, now=None, ua=None):
+    """The offer runs for this phone right now, by this server's clock: "owner", True or False. CRATE_NY_BELOW ("1.2"): only for apps older than that, so
+    App Review sees the paywall its description talks about; an owner's phone has it either way."""
+    if NY_BELOW and not owner and (app_version(ua) or (0,)) >= NY_BELOW:
+        return False
     if not NY or not NY["from"] <= (time.time() if now is None else now) < NY["to"]:
         return False
     return True if NYM in ("1", "all") else "owner" if owner else False
 
 
-def ny(owner, price, amount, now=None):
+def ny(owner, price, amount, now=None, ua=None):
     """GET /onb/ny: what the first year costs somebody whose App Store sells the yearly plan at `price` (its own words) = `amount`."""
     no = {"ok": False}
     try:
         amount = float(amount)
     except (TypeError, ValueError):
         return no
-    if not ny_on(owner, now) or not 0 < amount < 1e9:
+    if not ny_on(owner, now, ua) or not 0 < amount < 1e9:
         return no
     sign = "".join(c for c in str(price or "")[:40] if not c.isdigit() and unicodedata.category(c)[0] not in "ZC" and c not in ".,'\u2019\u066b\u066c")
     fit = {x for c, y, x in NY["rows"] if abs(y - amount) < 0.005 and (sign in SIGNS.get(c, ()) or sign.upper() == c)}
     if len(fit) != 1 or min(fit) > 0.3 * amount + 1e-9:
         return no
-    return {"ok": True, "first": min(fit), "trial": NY["trial"], "link": NY["link"]}
+    out = {"ok": True, "first": min(fit), "trial": NY["trial"], "link": NY["link"]}
+    left = NYPW - (time.time() if now is None else now) if NYPW else 0
+    if left > 0:
+        out["ends"], out["left"] = NYPW_ENDS, int(left)
+    return out
 
 
 def examples_from(path=None):
@@ -359,8 +381,8 @@ def flags(owner, ex=True, have="", ua=None):
     if trial_first(owner, ua):
         out["trial_first"] = trial_first(owner, ua)
         out["trial_btn"] = TF_BTN
-    if ny_on(owner):
-        out["ny_offer"] = ny_on(owner)
+    if ny_on(owner, ua=ua):
+        out["ny_offer"] = ny_on(owner, ua=ua)
         if NYPW and "paywall_k" in out and time.time() < NYPW:
             out["ny_pw"] = out["ny_offer"]
     return out
