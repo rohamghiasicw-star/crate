@@ -132,7 +132,7 @@ final class ShareViewController: UIViewController {
     private func showCard(title: String, body: String, primary: String?) {
         card?.removeFromSuperview()
         let ground = UIColor(red: 0.090, green: 0.078, blue: 0.122, alpha: 1)   // #17141F, the app ground
-        let purple = UIColor(red: 0.36, green: 0.29, blue: 0.91, alpha: 1)      // the app's accent
+        let purple = UIColor(red: 0.33, green: 0.16, blue: 0.95, alpha: 1)      // the app's accent
 
         let box = UIView()
         box.backgroundColor = ground

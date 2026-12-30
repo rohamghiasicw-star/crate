@@ -115,7 +115,7 @@ struct BootView: View {
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
             Image(systemName: "waveform")
                 .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(Color(red: 0.36, green: 0.29, blue: 0.91))
+                .foregroundStyle(Color(red: 0.33, green: 0.16, blue: 0.95))
                 .accessibilityHidden(true)
             Text("Addify")
                 .font(.title2.weight(.semibold))
@@ -131,7 +131,7 @@ struct BootView: View {
                     if slow {
                         Button("Try again") { tryAgain() }
                         .buttonStyle(.borderedProminent)
-                        .tint(Color(red: 0.36, green: 0.29, blue: 0.91))
+                        .tint(Color(red: 0.33, green: 0.16, blue: 0.95))
                         .fixedSize()
                         .padding(.top, 2)
                     }
@@ -171,7 +171,7 @@ struct UnreachableView: View {
             Spacer()
             Image(systemName: "waveform.slash")
                 .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(Color(red: 0.36, green: 0.29, blue: 0.91))
+                .foregroundStyle(Color(red: 0.33, green: 0.16, blue: 0.95))
                 .accessibilityHidden(true)
             /* CALL-RETRY: "check your internet" only when the phone said it has none. An engine
                that did not answer while the Wi-Fi is fine is not the user's connection
@@ -196,7 +196,7 @@ struct UnreachableView: View {
                    away, so it fails every time until the app is force quit. */
                 Button("Try again") { bridge.retryResolvingFirst() }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.36, green: 0.29, blue: 0.91))
+                    .tint(Color(red: 0.33, green: 0.16, blue: 0.95))
                 #if DEBUG
                 Button("Settings") { bridge.showSettings = true }
                     .buttonStyle(.bordered)
