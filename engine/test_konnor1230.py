@@ -80,7 +80,7 @@ async def main():
                 want = k if k in ("wave", "bar", "sound", "count") else ""
                 check("row %s: its own 85 px, the shown number, the old words for a screen reader" % k, r[0] == k and r[1] == 85 and r[2] == "42" and r[4] and r[5] == "Song identified. Matching the edit." and r[6] == 85 and not q.errs, [r, q.errs]); await q.done()
         await asyncio.gather(*[row(k) for k in ("wave", "bar", "sound", "count")])
-        await b.close()
+        print("DONE", n, "checks,", bad, "bad", flush=True); os._exit(1 if bad else 0)      # Chrome can hang on closing, and everything is said by now
     print("DONE", n, "checks,", bad, "bad", flush=True); os._exit(1 if bad else 0)
 
 if __name__ == "__main__":
