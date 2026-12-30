@@ -15,7 +15,12 @@ of that upload for that clip (last_check ok, RF2 2026-09-30). A new entry is sil
 scan verifies it: the next real scan of the clip on the engine, or `verify` in a lab now.
 
   corrections.py add <url> <right_url> [--title T] [--song S] [--artist A] [--sound-id ID]
-                     [--by NAME] [--evidence TEXT] [--ear]
+                     [--by NAME] [--evidence TEXT] [--ear] [--at SECONDS] [--speed X]
+                     [--uploader NAME]
+        right_url: a SoundCloud track, a YouTube or Dailymotion video, or a TikTok video or
+        sound (tiktok.com/@name/video/<id>, tiktok.com/music/...-<id>, or a share link of one).
+        --speed: the clip plays that upload at this speed (1.19 = 19% faster), proven by ear or
+        by a slide. The engine crowns it only when its own reading says the same.
   corrections.py list                 every correction, with its last verify result
   corrections.py remove <url>         drop the correction for that clip
   corrections.py queue [--all]        X'd clips with no correction yet, oldest first
@@ -105,6 +110,32 @@ def clip_keys(url):
     return keys
 
 
+# TIKTOK (tt-1229, 29 Dec 2026, CRATE_CORR_TIKTOK, the engine's flag of the same name). Some sounds exist only as a
+# TikTok post: "heart attack club" by @neverbadagain is TikTok 7708197403874118919 and three reels play it at 1.19x.
+# A TikTok video or a TikTok sound page is a right_url too. Search never returns TikTok, so with no entry naming one
+# this changes nothing; with the flag off (the default) the store neither accepts nor loads one. `add` on the server
+# needs the flag in its own environment as well.
+TT_ON = (os.environ.get("CRATE_CORR_TIKTOK") or "0").strip().lower() in ("1", "on", "true", "yes")
+_TT_RVID = re.compile(r"^https://(?:www\.|m\.)?tiktok\.com/(@[\w.\-]{0,64})/video/(\d{15,25})(?=[/?#]|$)", re.I | re.A)
+_TT_RSND = re.compile(r"^https://(?:www\.|m\.)?tiktok\.com/music/(?:[^/?#\s]*-)?(\d{15,25})(?=[/?#]|$)", re.I)
+
+
+def tiktok_right(u):
+    """("video"|"music", id, "@name" or "") of a TikTok right_url, or None for any other link."""
+    m = _TT_RVID.match((u or "").strip())
+    if m:
+        return "video", m.group(2), m.group(1) if len(m.group(1)) > 1 else ""
+    m = _TT_RSND.match((u or "").strip())
+    return ("music", m.group(1), "") if m else None
+
+
+def tt_title(s):
+    """A TikTok caption as a title: its words, without the hashtags, the @mentions and the links. Same rules as
+    crate_engine._tt_title (a unit test holds them equal)."""
+    s = re.sub(r"https?://\S+|[#\uff03]\S+|(?<!\S)@[\w.\-]+", " ", str(s or ""))
+    return re.sub(r"\s+", " ", s).strip(" \t|-\u2013\u2014\u00b7,")[:200]
+
+
 def norm_audio_url(u):
     """One spelling per upload. Same rules as crate_engine._norm_audio_url (a unit test
     holds them equal), plus YouTube /shorts/<id>, which search never returns but a person
@@ -117,6 +148,12 @@ def norm_audio_url(u):
          or re.search(r"youtube\.com/shorts/([\w\-]{11})", u, re.I))
     if m:
         return "https://www.youtube.com/watch?v=%s" % m.group(1)
+    m = _TT_RVID.match(u)
+    if m:                                    # TikTok (tt-1229): one spelling per video ...
+        return "https://www.tiktok.com/%s/video/%s" % (m.group(1), m.group(2))
+    m = _TT_RSND.match(u)
+    if m:                                    # ... and per sound, whatever its slug says
+        return "https://www.tiktok.com/music/original-sound-%s" % m.group(1)
     u = u.split("?")[0].split("#")[0].rstrip("/")
     u = u.replace("//m.soundcloud.com/", "//soundcloud.com/")
     u = u.replace("//www.soundcloud.com/", "//soundcloud.com/")
@@ -138,9 +175,24 @@ _DM_OK = re.compile(r"^https://(?:www\.)?dailymotion\.com/video/[A-Za-z0-9]+$")
 def audio_url_ok(u):
     """A right_url the engine can fetch: a SoundCloud track or a YouTube video, the two
     sources every candidate comes from (the same shapes the comment lane accepts), or a
-    Dailymotion video when DM_ON."""
+    Dailymotion video when DM_ON, or a TikTok video or sound when TT_ON."""
     n = norm_audio_url(u)
-    return bool(_AUDIO_OK.match(n) or (DM_ON and _DM_OK.match(n)))
+    return bool(_AUDIO_OK.match(n) or (DM_ON and _DM_OK.match(n)) or (TT_ON and tiktok_right(n)))
+
+
+def same_clip(right_url, e):
+    """True when the right upload IS the clip of this entry (a TikTok corrected to itself proves nothing)."""
+    t = tiktok_right(norm_audio_url(right_url))
+    return bool(t and t[0] == "video" and ("tt:" + t[1]) in entry_keys(e))
+
+
+def stated_speed(e):
+    """The speed the clip plays this entry's upload at (add --speed), or None. A number out of range is no number."""
+    try:
+        v = float((e or {}).get("speed"))
+    except (TypeError, ValueError):
+        return None
+    return v if 0.4 <= v <= 2.5 else None
 
 
 def entry_keys(e):
@@ -157,7 +209,7 @@ def _clean_entry(e):
     if not isinstance(e, dict):
         return None
     url, ru = (e.get("url") or "").strip(), (e.get("right_url") or "").strip()
-    if not url or not ru or not audio_url_ok(ru):
+    if not url or not ru or not audio_url_ok(ru) or same_clip(ru, e):
         return None
     out = dict(e)
     out["url"], out["right_url"] = url, norm_audio_url(ru)
@@ -397,7 +449,7 @@ class Store(object):
 
 
 # ------------------------------------------------------------------ the verify rule
-def verify_pick(right_url, verified, ranked, traced, core_keep, gate, null, dead):
+def verify_pick(right_url, verified, ranked, traced, core_keep, gate, null, dead, gone=None):
     """THE CORRECTION IS NEVER CROWNED BLIND. -> (row, sv, why, transient).
 
     `verified` are the rows the engine's own editmatch predicate passed (verify() against
@@ -409,7 +461,10 @@ def verify_pick(right_url, verified, ranked, traced, core_keep, gate, null, dead
     The row is crowned only when every one of them passes, and then `sv` is the gate's
     source speed exactly as for any crown. Otherwise `why` says which check refused it.
     `transient` is True only when the upload was never scored at all (download failed or
-    it never reached the pool), so the caller can skip caching and try again next scan."""
+    it never reached the pool), so the caller can skip caching and try again next scan.
+    A row the engine marked `unread` is one of those, whatever core stands on it (a failed
+    download writes 0.0): unless gone(url) says its page is a 404/410, when no later scan
+    can do better."""
     want = norm_audio_url(right_url)
 
     def _find(rows):
@@ -419,6 +474,10 @@ def verify_pick(right_url, verified, ranked, traced, core_keep, gate, null, dead
         r = _find(ranked) or _find(traced)
         if r is None or r.get("core") is None:
             return None, None, "never scored (download failed or not in the pool)", True
+        if r.get("unread"):
+            if gone is not None and gone(r.get("url")):
+                return None, None, "the upload's page is gone (404/410)", False
+            return None, None, "never scored (its download failed)", True
         if r.get("editmatch") and r in (traced or []):
             return None, None, ("verified (core %.3f) but missing from the ranked pool"
                                 % float(r.get("core") or 0)), False
@@ -697,9 +756,8 @@ class XAlert(object):
 
 
 # ------------------------------------------------------------------ CLI
-def _resolve_tiktok_short(url, timeout=6):
-    """vt/vm.tiktok.com/<code> -> the canonical video URL, by reading the first redirect
-    (0.2 s measured for the engine's _fast_full). None when it cannot be read."""
+def _first_hop(url, timeout=6):
+    """The first redirect's Location of a link, or None."""
     class _NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **k):
             return None
@@ -708,12 +766,48 @@ def _resolve_tiktok_short(url, timeout=6):
     try:
         op.open(req, timeout=timeout)
     except urllib.error.HTTPError as e:
-        loc = e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
-        if loc and _TT_ID.search(urllib.parse.urlsplit(loc).path or ""):
-            return loc.split("?")[0]
+        return e.headers.get("Location") if e.code in (301, 302, 303, 307, 308) else None
     except Exception:
         pass
     return None
+
+
+def _resolve_tiktok_short(url, timeout=6):
+    """vt/vm.tiktok.com/<code> -> the canonical video URL, by reading the first redirect
+    (0.2 s measured for the engine's _fast_full). None when it cannot be read."""
+    loc = _first_hop(url, timeout)
+    if loc and _TT_ID.search(urllib.parse.urlsplit(loc).path or ""):
+        return loc.split("?")[0]
+    return None
+
+
+def _tiktok_facts(t, timeout=12):
+    """What TikTok's own page says about a TikTok right_url (tiktok_right's answer), for `add` only: {"by", "title"},
+    {"gone": reason} when TikTok itself says nobody can open it, or {} when it can't be read now. The engine reads the
+    page again on every check, so nothing here is proof."""
+    ua = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+          "Chrome/122.0 Safari/537.36")
+    kind, iid = t[0], t[1]
+    page = "/embed/music/x-%s" % iid if kind == "music" else "/@/video/%s" % iid
+    try:
+        req = urllib.request.Request("https://www.tiktok.com" + page, headers={"User-Agent": ua})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            txt = r.read(4000000).decode("utf-8", "replace")
+        if kind == "music":
+            m = re.search(r'<script id="__FRONTITY_CONNECT_STATE__"[^>]*>(.*?)</script>', txt, re.S)
+            n = (((json.loads(m.group(1)).get("source") or {}).get("data") or {}).get(page) or {}) if m else {}
+            return {"by": str((n.get("embedInfo") or {}).get("artist") or "").strip()[:80], "title": ""}
+        m = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', txt, re.S)
+        vd = json.loads(m.group(1)).get("__DEFAULT_SCOPE__", {}).get("webapp.video-detail") if m else None
+        if not isinstance(vd, dict):
+            return {}
+        if int(vd.get("statusCode") or 0):
+            return {"gone": str(vd.get("statusMsg") or "status %s" % vd.get("statusCode"))[:80]}
+        it = (vd.get("itemInfo") or {}).get("itemStruct") or {}
+        return {"by": str((it.get("author") or {}).get("uniqueId") or "").strip()[:80],
+                "title": tt_title(it.get("desc"))}
+    except Exception:
+        return {}
 
 
 def _slug_title(u):
@@ -795,7 +889,7 @@ def owner_pick(obj, owner, vkey=None, path=None):
     if o.get("kind") != "correction" or o.get("verdict") != "pick":
         return None
     right = norm_audio_url(g("pick_url"))
-    if not audio_url_ok(right) or (crown and norm_audio_url(crown) == right):
+    if not audio_url_ok(right) or (crown and norm_audio_url(crown) == right) or same_clip(right, {"url": url}):
         return None
     e = {"url": url, "right_url": right, "right_title": g("pick_title")[:_STR_MAX], "right_title_from": "user pick",
          "added_by": str(owner), "added_at": int(time.time()), "ear": True, "evidence": "picked in the app by " + str(owner)}
@@ -823,16 +917,32 @@ def cmd_add(argv):
         except ValueError:
             print("--at takes seconds into the upload, e.g. --at 90")
             return 64
+    # SPEED (tt-1229): the clip plays the upload at this speed. Three reels play @neverbadagain's "heart attack club" at
+    # 1.19x; the crown's tempo check reads that as another edit. With --speed the engine crowns the upload as the
+    # recording the clip was cut from, and only when its own measurement of the pair says the same speed.
+    speed = _opt(argv, "--speed")
+    if speed is not None:
+        speed = stated_speed({"speed": str(speed).rstrip("xX")})
+        if speed is None:
+            print("--speed takes how fast the clip plays the upload, e.g. --speed 1.19")
+            return 64
+    uploader = (_opt(argv, "--uploader") or "").strip().lstrip("@")[:80]
     if len(argv) != 2:
         print("usage: corrections.py add <clip url> <right upload url> [--title ...]")
         return 64
     url, right = argv[0].strip(), norm_audio_url(argv[1])
+    if TT_ON and re.match(r"^https://(?:v[tm]\.tiktok\.com/|(?:www\.)?tiktok\.com/t/)", right, re.I):
+        full = _first_hop(right)            # a share link of the TikTok: the video or sound it opens
+        right = norm_audio_url(urllib.parse.urljoin(right, full)) if full else right
     if not clip_keys(url):
         print("not a clip link: %s" % url)
         return 65
     if not audio_url_ok(right):
-        print("right_url must be a SoundCloud track or a YouTube video%s: %s"
-              % (" or a Dailymotion video" if DM_ON else "", argv[1]))
+        print("right_url must be a SoundCloud track or a YouTube video%s%s: %s"
+              % (" or a Dailymotion video" if DM_ON else "",
+                 " or a TikTok video or sound" if TT_ON else "", argv[1]))
+        if not TT_ON and "tiktok.com/" in right.lower():
+            print("a TikTok can be saved once CRATE_CORR_TIKTOK=1 is set, for this command and for the engine")
         return 65
     aliases = []
     if any(k.startswith("tts:") for k in clip_keys(url)):
@@ -841,7 +951,23 @@ def cmd_add(argv):
             aliases.append(full)
         else:
             print("note: could not resolve the short link now; it matches this exact link only")
+    if same_clip(right, {"url": url, "aliases": aliases}):
+        print("the right upload is the clip itself: %s" % right)
+        return 65
     title_from = "given" if title else None
+    tt = tiktok_right(right)
+    if tt:                        # TikTok: whose post it is, and its caption's words when no title was given
+        facts = _tiktok_facts(tt)
+        if facts.get("gone"):
+            print("TikTok says that link can't be opened (%s): %s" % (facts["gone"], right))
+            return 65
+        if not facts:
+            print("note: TikTok could not be read now; the engine reads it again on the next scan")
+        uploader = uploader or facts.get("by") or tt[2].lstrip("@")
+        if tt[0] == "video" and uploader and re.match(r"^[\w.\-]{2,64}$", facts.get("by") or "", re.A):
+            right = "https://www.tiktok.com/@%s/video/%s" % (facts["by"], tt[1])     # the real name in the link
+        if not title and facts.get("title"):
+            title, title_from = facts["title"], "caption"
     if not title:                 # the user's own pick, when they named this very upload
         for r in fixq_rows():
             if (clip_keys(r["url"]) & clip_keys(url) and r.get("pick_url")
@@ -862,6 +988,10 @@ def cmd_add(argv):
         e["artist"] = artist
     if at is not None:
         e["at"] = at
+    if speed is not None:
+        e["speed"] = speed
+    if uploader:
+        e["right_by"] = uploader
     if aliases:
         e["aliases"] = aliases
     if ear:

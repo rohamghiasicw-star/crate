@@ -2091,7 +2091,7 @@ a.clippill{text-decoration:none;color:var(--muted);cursor:pointer;transition:fil
 /* a chip with no platform mark used to be a translucent red or orange pill - the
    "red chip that clashed with the buttons above it" Konnor caught. Neutral now, like
    every chip that carries a logo. */
-.src.soundcloud:not(.hasmark),.src.youtube:not(.hasmark){background:var(--raise2);color:var(--muted)}
+.src.soundcloud:not(.hasmark),.src.youtube:not(.hasmark),.src.tiktok{background:var(--raise2);color:var(--muted)}
 .itick{display:inline-grid;vertical-align:-2px;margin-left:4px}
 .itick svg{width:12px;height:12px}
 .obtag .itick{margin:0 5px 0 0}
@@ -5494,7 +5494,12 @@ function claimNote(list){
    Spotify follow suit automatically, and any source with no mark falls back to its name
    rather than disappearing. */
 var SRC_NAME={youtube:'YouTube', soundcloud:'SoundCloud', apple:'Apple Music', deezer:'Deezer',
-              spotify:'Spotify', bandcamp:'Bandcamp', audiomack:'Audiomack'};
+              spotify:'Spotify', bandcamp:'Bandcamp', audiomack:'Audiomack', tiktok:'TikTok'};
+/* TIKTOK AS THE ANSWER (tt-1229, 29 Dec 2026). Some sounds exist only as a TikTok post, and a correction can name one
+   (corrections.py). There is no player for it here, so nothing on the page pretends to play it: its row, the cover's
+   play button and its Open in tile are plain links that open the post in TikTok. */
+var TT_POST=/^https:\/\/www\.tiktok\.com\/(@[\w.\-]{0,64}\/video\/|music\/[\w.\-]*-)\d{15,25}$/;
+function isTT(u){return TT_POST.test(String(u||''));}
 function srcChip(src){
   src=(src||'').toLowerCase();
   var label=SRC_NAME[src]||(src.charAt(0).toUpperCase()+src.slice(1));
@@ -5656,7 +5661,8 @@ function simEdits(d){
    no room and draws its focus ring on the triangle. The triangle stays inside the <a> because the 76b6e67 deploy
    ratchet (R3, R5, R13) and the layout suites read and tap `.trk .pl` and `.list > a.trk`. */
 function trackRow(c,top,tag,fresh,opt){var src=(c.source||'').toLowerCase(); opt=opt||{};
-  var pdata=(opt.ipid||opt.ipsc)
+  var tt=isTT(c.url);            // tt-1229: no player for a TikTok post, so its triangle is part of the row's link
+  var pdata=tt?'':(opt.ipid||opt.ipsc)
       ? ' data-ipopen="1" data-ipid="'+esc(opt.ipid||'')+'" data-ipurl="'+esc(opt.ipurl||c.url)+'"'
       : ' data-play="'+esc(c.url)+'" data-src="'+esc(src)+'" data-title="'+esc(c.title||'')+'"';
   return '<a class="trk'+(top?' top':'')+(fresh?' fresh':'')+(opt.held?' held':'')+
@@ -5677,7 +5683,7 @@ function trackRow(c,top,tag,fresh,opt){var src=(c.source||'').toLowerCase(); opt
     '<span class="pl" aria-hidden="true"'+pdata+'>'+IC.play+'</span>'+
     '<span class="tt"><div class="nm">'+esc(c.title||'Untitled')+'</div>'+
     '<div class="mt">'+confChip(c,!!top)+(opt.word?'<span class="cfw">'+esc(opt.word)+'</span>':'')+
-      (src?srcChip(src):'')+
+      (tt?'<span class="src tiktok"><span>'+esc((c.uploader?c.uploader+' on ':'')+'TikTok')+'</span></span>':src?srcChip(src):'')+
       (c.plays?'<span class="mono">'+plays(c.plays)+' plays</span>':'')+
       (tag?'<span class="lvtag">'+esc(tag)+'</span>':'')+'</div>'+
       // Konnor, job 402: the amber per-row caveat box and the HELD BACK / "unverified claim"
@@ -5686,7 +5692,7 @@ function trackRow(c,top,tag,fresh,opt){var src=(c.source||'').toLowerCase(); opt
       // still carry the honest ranking; opt.flag/opt.flagtag are ignored now, not rendered.
     '</span>'+
     '<span class="op">Open'+IC.open+'</span>'+confRule(c.core)+'</a>'+
-    '<button type="button" class="plb" aria-label="'+esc('Play '+(c.title||'this version'))+'"'+pdata+'></button>';}
+    (tt?'':'<button type="button" class="plb" aria-label="'+esc('Play '+(c.title||'this version'))+'"'+pdata+'></button>');}
 /* ---------- live edit hunt ----------
    The hunt used to be one blocking request: a bar crawling to 100% with nothing under
    it, and if it was slow, died, or the server had restarted under the page (every .py
@@ -5735,9 +5741,10 @@ function waitCardOn(d,partial){return waitWho()&&!WC.skip&&(partial||HUNT_ON)&&!
 function waitKey(d){return (d.base_song||'')+'|'+(d.base_artist||'');}
 function waitCard(){return document.querySelector('#result .wcard');}
 // a cover at the size the stack draws it; only the two hosts the rows come from
-function waitArt(a){a=String(a||''); if(!/^https:\/\/(i\d*\.sndcdn\.com|i\.ytimg\.com)\//i.test(a)) return '';
+function waitArt(a){a=String(a||''); if(/^https:\/\/[^\/]+\/ttcover\/(video|music)-\d+\.jpg$/.test(a)) return a;   // tt-1229: a TikTok answer's own cover
+  if(!/^https:\/\/(i\d*\.sndcdn\.com|i\.ytimg\.com)\//i.test(a)) return '';
   return a.replace(/-t200x200(\.\w+)(?=$|\?)/,'-t300x300$1').replace(/\/mqdefault\.jpg$/,'/hqdefault.jpg');}
-function waitOnTxt(s){return s==='youtube'?'YouTube':s==='soundcloud'?'SoundCloud':'';}
+function waitOnTxt(s){return s==='youtube'?'YouTube':s==='soundcloud'?'SoundCloud':s==='tiktok'?'TikTok':'';}
 function waitFeed(p){
   if(p.ln<WC.n){ WC.n=0; return; }                    // the engine started this reel's hunt again: ask from the top
   (p.looks||[]).forEach(function(r){ var k=(r.t||'')+'|'+(r.b||''), a=waitArt(r.a);
@@ -5745,7 +5752,7 @@ function waitFeed(p){
   WC.n+=(p.looks||[]).length;}
 function waitRows(d){ if(!waitWho()||!d||lockCand(d)) return;   // a replay has its answer in hand: the versions it checked, the answer last (waitWin)
   var x=d.exact&&d.exact.url, L=(d.candidates||[]).filter(function(c){return c&&c.url!==x;}).map(function(c){
-    return {t:c.title,b:c.uploader||'',s:/soundcloud/.test(c.url)?'soundcloud':/youtu/.test(c.url)?'youtube':'',a:rowArt(c)};});
+    return {t:c.title,b:c.uploader||'',s:/soundcloud/.test(c.url)?'soundcloud':/youtu/.test(c.url)?'youtube':isTT(c.url)?'tiktok':'',a:rowArt(c)};});
   var n=WC.n; waitFeed({ln:n+L.length,looks:L}); WC.n=n; }
 function waitImg(r,done){var im=new Image(); im.alt=''; im.decoding='async'; im.draggable=false; r.st=1; r.im=im;
   if(/ytimg/.test(r.a)) im.className='wcyt';
@@ -5804,7 +5811,7 @@ function waitBest(){var w=waitCard(), b=w&&w.querySelector('.wbest'), c=LIVE[0],
 function waitWin(full){var S=document.getElementById('wst'), w=waitCard(), x=full&&full.exact; if(!S||!w||WC.won) return;
   WC.won=true; clearTimeout(WC.t); w.classList.add('won'); if(!x||!x.url||lockOn(full)) return;
   var a=waitArt(rowArt(x)); if(!a||!x.title) return;
-  var r={t:x.title,b:x.uploader||'',s:/soundcloud/.test(x.url)?'soundcloud':/youtu/.test(x.url)?'youtube':'',a:a,st:0};
+  var r={t:x.title,b:x.uploader||'',s:/soundcloud/.test(x.url)?'soundcloud':/youtu/.test(x.url)?'youtube':isTT(x.url)?'tiktok':'',a:a,st:0};
   waitImg(r,function(){ if(r.st!==2) return; WC.art=r.a; if(!S.isConnected) return; var c=waitStack(S), e=waitEl(r,0); if(!c.length) return;
     e.style.setProperty('--r',1); S.insertBefore(e,c[0].nextSibling); void e.offsetWidth; e.classList.remove('wcin'); c.splice(1,0,e);
     waitDrop(c.shift()); c.forEach(function(k,i){k.style.setProperty('--r',i);}); waitSay(r); });}   // the same glide as every flip
@@ -6662,7 +6669,9 @@ var CROWN_HEADS={source:'The recording this clip was cut from', exact:'The exact
 function crownHead(d){var ex=d&&d.exact; if(!ex) return 'closest'; if(d.crown_is_source) return 'source';
   var m=vmatch(ex); return (m&&m.exact)?'exact':'closest';}
 function mainVersion(d){
-  var ex=d&&d.exact; if(!ex||d.crown_is_source||!ex.url){ex=rspRow(d); if(!ex||!ex.url) return null;}
+  // tt-1229: crown_is_edit = the source is somebody's edit the reel plays at another speed (a correction with its speed),
+  // not the plain song, so that edit is the version on top
+  var ex=d&&d.exact; if(!ex||(d.crown_is_source&&!d.crown_is_edit)||!ex.url){ex=rspRow(d); if(!ex||!ex.url) return null;}
   var t=String(ex.title||'').normalize('NFKC').replace(/\s+/g,' ').trim();
   // Uploader junk that names no version: hashtags and emoji. Clip 23's crown title
   // ("...Fearless Lofi (slowed+reverb)... || Ringtone II 2024 SVM #trending#shortsfeed
@@ -6956,9 +6965,9 @@ function renderResult(d,partial){
   // the base track. Searches below use the song + artist.
   if(_mv){
     var _vs=String(_mv.row.source||'').toLowerCase()+' '+String(_mv.row.url||'');
-    var _pk=/soundcloud/.test(_vs)?'soundcloud':/youtube|youtu\.be/.test(_vs)?'youtube':'';
+    var _pk=isTT(_mv.row.url)?(_lk?'':'tiktok'):/soundcloud/.test(_vs)?'soundcloud':/youtube|youtu\.be/.test(_vs)?'youtube':'';   // tt-1229: never on a locked card
     if(_pk && _mv.row.url){
-      var _vt={name:_pk==='youtube'?'YouTube':'SoundCloud',kind:_pk,url:_mv.row.url,exact:true}, _at=-1;
+      var _vt={name:SRC_NAME[_pk],kind:_pk,url:_mv.row.url,exact:true}, _at=-1;
       lk.forEach(function(l,i){if(_at<0&&l.kind===_pk) _at=i;});
       lk=lk.filter(function(l){return l.kind!==_pk;});
       if(_at<0||_at>lk.length) lk.unshift(_vt); else lk.splice(_at,0,_vt);
@@ -6986,6 +6995,8 @@ function renderResult(d,partial){
              {name:'YouTube',kind:'youtube',url:_surl('youtube')}];
     var _have={}; lk.forEach(function(l){_have[l.kind]=true;});
     _fb.forEach(function(l){if(!_have[l.kind]){l.exact=false; lk.push(l);}});
+    // tt-1229: the TikTok tile is a fifth one; the row stays one line of four (Konnor), so the last plain search goes
+    for(var _ti=lk.length-1;_have.tiktok&&lk.length>4&&_ti>=0;_ti--) if(!lk[_ti].exact) lk.splice(_ti,1);
   }
   /* Roham 09-26 19:00: "When we click the SoundCloud link after this song is found it
      doesn't work". The SoundCloud tile was a search page on 176 of 178 saved results.
@@ -7108,6 +7119,8 @@ function renderResult(d,partial){
   } else if(pv && embedFor(pv,pvsrc)){
     corner='<span class="artplay" role="button" tabindex="0" title="'+esc(pvlbl)+'" aria-label="'+esc(pvlbl)+'"'+
       ' data-play="'+esc(pv)+'" data-src="'+esc(pvsrc)+'" data-title="'+esc(pvttl)+'">'+IC.play+'</span>';
+  } else if(isTT(pv)){           // tt-1229: it plays in TikTok, so the button is a link there
+    corner='<a class="artplay" href="'+esc(pv)+'" target="_blank" rel="noopener" title="Open in TikTok" aria-label="Open in TikTok">'+IC.play+'</a>';
   }
   // COVER PLAY EVERYWHERE (Roham 2026-09-30 19:30: "there should also be a little play button
   // where they can just play it inside the app"). A crown plays its own upload (above). With no
@@ -7268,7 +7281,7 @@ function renderResult(d,partial){
     // closest version card follows it: the best OTHER upload tied to this recording (closestRow,
     // the engine's logged pick when the payload has one), else the song itself (Fix 7). The fold
     // below never repeats either card.
-    if(xsrc){
+    if(xsrc&&!d.crown_is_edit){   // tt-1229: a re-sped edit is the version itself, nothing closer to offer under it
       var _scl=closestRow(d,byMatch(others));
       shelf+='<div class="sect">The closest version we found</div>'+
         (_scl?'<div class="list">'+trackRow(_scl,true,'',false,{rank:2})+'</div>'
@@ -8830,7 +8843,7 @@ function lockStrip(c){[c].concat([].slice.call(c.querySelectorAll('[href],[data-
   ['href','target','data-play','data-src','data-url','data-ytid'].forEach(function(k){a.removeAttribute(k);});});}
 /* E2's proof for a locked scan: this scan's edit on the card, its title and uploader blurred under the lock line */
 function lockProof(d){var x=d.exact||(d.candidates||[]).filter(function(c){return c&&c.url;})[0]||{}, nm=cardName(d);
-  var src=String(x.source||'').toLowerCase(), srcName=src==='youtube'?'YouTube':src==='soundcloud'?'SoundCloud':'';
+  var src=String(x.source||'').toLowerCase(), srcName=src==='youtube'?'YouTube':src==='soundcloud'?'SoundCloud':src==='tiktok'?'TikTok':'';
   return {edit:x.title||nm.title||d.base_song||'', by:x.uploader||'', src:srcName, lock:true};}
 if(STORE){setTimeout(storeRefresh,0); setTimeout(proCapNow,PRO_CAP); pendRestore();}   // ROUND 6 (IAP-R6-01): PRO_CAP caps the wait
 function speedLabel(x){return (x.speed&&x.speed!=='as posted')?x.speed:(x.edit||x.note||'original');}   // APPLYALL (finding 20); REVIEWER RUNS 2: a crowned remix says so
@@ -11202,6 +11215,7 @@ var ONB_SHORT=false;
 var TRY_IG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1.2" fill="currentColor" stroke="none"/></svg>',
     TRY_TT='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.6 3c.3 2.2 1.7 3.8 3.9 4v3.1c-1.4 0-2.8-.4-3.9-1.1v6.3c0 3.3-2.6 5.7-5.7 5.7S5.2 18.6 5.2 15.5s2.7-5.7 6-5.6v3.2c-1.5-.2-2.8 1-2.8 2.4 0 1.4 1.1 2.5 2.5 2.5s2.6-1.1 2.6-2.6V3h3.1z"/></svg>',
     TRY_URL={ig:'https://www.instagram.com/reels/',tt:'https://www.tiktok.com/foryou'};
+IC.tiktok=TRY_TT;   // tt-1229: the same mark on the Open in tile of a TikTok answer
 function onbShort(){return ONB_SHORT&&ONB_NEW&&!!ONB_EX;}
 /* the Home buttons: until the first real scan ends (homeTryEnd, from finish), then never again. A phone that has already scanned
    never gets them; an owner's Replay onboarding brings them back until that phone's next scan (addify-home-try). */

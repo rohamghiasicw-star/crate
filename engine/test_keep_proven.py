@@ -197,14 +197,14 @@ class Hunt(TP.Hunt):
 class Server(TS.Hunt):
     """all of _phase2 on made-up shelves, with set-aside rows and without them"""
 
-    def run_kept(self, pool, kept, label="as posted", mdir=None, title="Give Me Everything", artist="Pitbull"):
+    def run_kept(self, pool, kept, label="as posted", mdir=None, title="Give Me Everything", artist="Pitbull", mash=None):
         self.n += 1
 
         async def find(*a, **k):
             r = {"ranked": copy.deepcopy(pool), "decisive": False, "ref_paths": [], "tmp": None}
             return dict(r, kept_proven=copy.deepcopy(kept)) if kept else r
         E.find_edit, st = find, tempfile.mkdtemp(prefix="kp_")
-        ctx = {"src": {"audio": os.path.join(st, "none.wav"), "tmp": st, "handle": None}, "fp": {"songs": [], "k": 1},
+        ctx = {"src": {"audio": os.path.join(st, "none.wav"), "tmp": st, "handle": None}, "fp": dict({"songs": [], "k": 1}, **({"mashup": mash} if mash else {})),
                "res": {"result": "found", "speed": label, "base_song": title, "base_artist": artist}, "key": "k%d" % self.n,
                "t0": time.time(), "url": "https://vt.tiktok.com/x/", "base_title": title, "base_artist": artist, "edit_label": label,
                "mdir": mdir, "hint_texts": [], "shazam_reliable": True}

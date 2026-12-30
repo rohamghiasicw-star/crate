@@ -17,7 +17,7 @@ Run:  python3 server.py            # -> http://127.0.0.1:8788
 """
 import asyncio, json, math, os, queue, re, sys, tempfile, threading, time, unicodedata, uuid
 import contextvars
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as _cf_timeout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
@@ -827,7 +827,7 @@ def _source_is_dead(u):
     elif "youtube.com/" in lu or "youtu.be/" in lu:
         api = "https://www.youtube.com/oembed?format=json&url=" + quote(u, safe="")
     if api is None:
-        return _url_is_dead(u)
+        return _url_is_dead(u)             # TikTok's oEmbed answers 200 for anything: _url_is_dead reads its page
     import urllib.error
     import urllib.request
     try:
@@ -2672,7 +2672,8 @@ def _look_add(key, rows):
             if not a or not c.get("title"):
                 continue                 # no cover, nothing to flip to
             L.append({"t": str(c["title"])[:140], "b": str(c.get("uploader") or "")[:80], "a": a,
-                      "s": "youtube" if "youtu" in u else "soundcloud" if "soundcloud" in u else ""})
+                      "s": ("youtube" if "youtu" in u else "soundcloud" if "soundcloud" in u
+                            else "tiktok" if E._is_tt(u) else "")})
 
 
 def _hunt_hold(key, t0=None, until=None):
@@ -5240,6 +5241,10 @@ def _cand_art(c):
             # No id parsed -> None on purpose. Falling back to the search thumbnail here
             # would put a signed, expiring URL into a payload we save.
             return ("https://i.ytimg.com/vi/%s/mqdefault.jpg" % m.group(1)) if m else None
+        if E._is_tt(url):
+            # tt-1229: TikTok signs its cover links for about two days and this row is saved for months, so the row
+            # carries our own address and /ttcover sends the phone to the link of the day
+            return "%s/ttcover/%s-%s.jpg" % ((SL.BASE,) + E.tt_right_id(url))
         t = c.get("thumb")
         if not isinstance(t, str) or not t.startswith("http"):
             return None
@@ -5451,6 +5456,8 @@ def _url_is_dead(u):
     """
     if not u:
         return False
+    if E._is_tt(u):
+        return E.tt_right_dead(u)          # tt-1229: TikTok HEADs 200 for a post that never was; its page says so
     import urllib.error
     import urllib.request
     try:
@@ -5985,6 +5992,57 @@ def _corr_rescue(corr, src, key=None):
                    right=((corr or {}).get("right_url") or "")[:120], **out)
         except Exception:
             pass
+
+
+# CORRECTION PROOF (tt-1229). A TikTok row carries the title the correction was saved with, not one of its own, so the gates
+# that read titles say nothing about it, and a saved speed takes the tempo gate's word away. The test box then crowned
+# another post by the same maker on reel16 (core 0.686, fp 0.502, 1.21x against a saved 1.193x). So both need the
+# fingerprint: the right post reads fp 0.841 to 0.907 on the three reels, and no wrong pair of 738 on the box passed 0.690.
+CORR_PROOF_FP = 0.70
+
+
+def _corr_unproven(c):
+    """Why this correction row is not proven by its audio alone (core at CORE_SAME, raw fp at CORR_PROOF_FP), or None."""
+    core, fp = float(c.get("core") or 0.0), float(c.get("fp") or 0.0)
+    if core >= E.CORE_SAME and fp >= CORR_PROOF_FP:
+        return None
+    return "the audio does not prove it is this post (core %.3f, fingerprint %.3f)" % (core, fp)
+
+
+def _corr_said_speed(corr, c):
+    """CORRECTION SPEED (tt-1229, corrections.py --speed): the clip plays the owners' upload at a speed of its own.
+    Three reels play @neverbadagain's "heart attack club" at 1.19x: core 1.000, fp 0.841 to 0.907, and the tempo gate
+    calls it another edit. -> the saved speed when the audio proves the upload (_corr_unproven) and the engine's own
+    reading of this pair says the same speed (2%), else None, and the gate stands. A reading verify() could not make
+    (its bare 1.0) is no reading."""
+    said = CX.stated_speed(corr)
+    if said is None or _corr_unproven(c):
+        return None
+    v = c.get("vspeed_locked")
+    if v is None:
+        v = c.get("vspeed")
+        if c.get("speed_conf") is not None and float(c["speed_conf"]) < 0.10:
+            return None
+    if not v or float(v) <= 0 or abs(math.log2(said)) <= _TEMPO_EXACT:
+        return None
+    return said if abs(math.log2(float(v) / said)) <= _TEMPO_EXACT else None
+
+
+def _corr_song_links(res, was):
+    """tt-1229: the store links, the preview and the cover were looked up for the song Shazam named (`was`: song,
+    artist). When a TikTok correction names another one, they are looked up again for it, or taken off: Shazam called
+    reel16 "Heart Attack" by luvletter, the edit is of Demi Lovato's. Never raises."""
+    key = lambda s, a: (E._title_key(s or "") or "", E._title_key(a or "") or "")
+    try:
+        if key(*was) == key(res.get("base_song"), res.get("base_artist")):
+            return
+        lk = L.official_links(res.get("base_song"), res.get("base_artist")) or {}
+    except Exception:
+        lk = {}
+    res["links"], res["preview_url"] = lk.get("links") or [], lk.get("preview")
+    res["art"] = lk.get("art") or (res.get("exact") or {}).get("art")
+    for k in ("shazam", "appleMusicURL", "apple_music_url"):
+        res.pop(k, None)
 
 
 def _corr_song_keeps_proven(res, song):
@@ -6620,6 +6678,95 @@ def _kept_pick(rows, gates):
         if not why:
             return c, sv, log
     return None, None, log
+
+
+def _site_over(top, source_v, rows, own=()):
+    """CRATE_SITE_RANK: which of the hunt's `rows` may take the crown from `top`. None from an upload that settled the clip (the
+    same recording at its own speed, E.recall_settles), an owner's correction or one of `own` (the urls of the clip creator's own
+    uploads: a copy ripped from the video can print closer than the original, see _proof_pick); any when `top` is only the source
+    the clip was re-pitched from (`source_v`); else those whose print leads by E.FP_LEAD. Every crown gate still runs on them."""
+    if top.get("correction") or top.get("url") in own or (
+            source_v is None and E.recall_settles(dict(top, path=True, recall_lane=False))):
+        return []
+    lead = 0.0 if source_v is not None else float(top.get("fp") or 0.0) + E.FP_LEAD
+    return [c for c in rows if c.get("kept_why") == "site" and c.get("url") != top.get("url")
+            and float(c.get("fp") or 0.0) >= lead]
+
+
+# CRATE_PROOF_LEAD (proof-1227, Saturday 26 December 2026), default OFF. See crate_engine.PROOF_LEAD: `rows` are the hunt's
+# uploads whose own finished reading proves the clip. Asked once, after every rule that can crown today, so with no such
+# row the answer is today's. One takes the card when nothing was crowned, or when its raw fp leads the answer's by
+# PROOF_OVER, whatever its title or its tier says. Limits: it names the song on the card ("A Heart Remembering" read 0.988
+# beside Kodak's "Already" at 0.841, the same beat on sale under another name); one that misses the clip's EQ
+# (E.BASS_STRIP_GAP, 6 dB, as on the card) misses it by no more than the answer does (under 6 dB the number says nothing: the
+# right upload of reel03 reads 1.4 dB off and the weaker one 0.5, and "TWEAK IT UP" reads 1.3 or 5.1 dB off by the place
+# it is read at); one song's upload is never the answer to a clip that plays two (plain "LV Sandals" reads 0.837 on "LV Sandals
+# x Softcore", 0.133 over reversed); a section further into an upload beats an answer that was only read on its first 20 s at
+# PROOF_FAR or more, because that answer may hold the clip further in as well (reel15: a remix read 0.883 beside "Gunna -
+# Speed It Up (Bass Boosted)" at 0.636, and Gunna's own upload reads 0.916 at that second); an answer whose own upload
+# read as well stays; and so does the clip creator's own upload (the kelthraxx and bouch cards read 0.658 and 0.668, so a copy
+# ripped from the video could lead them). PROOF_TRIES rows and PROOF_SECS at most: past either, today's answer.
+PROOF_OVER = 0.08
+PROOF_TRIES, PROOF_SECS = 3, 3.0
+PROOF_FAR = 0.90            # another version at the clip's speed reads 0.81 to 0.89 at its place, the right upload mostly 0.92 and up
+PROOF_COV = 0.6             # song_cov: the share of the song's words its title has to carry (rank_key's _COV)
+
+
+class _ProofLate(Exception):
+    """CRATE_PROOF_LEAD: the time is up, today's answer stays."""
+
+
+def _proof_pick(top, rows, gates, rev, two=False, own=(), now=time.monotonic, secs=None):
+    """CRATE_PROOF_LEAD. `top`: today's answer or None. gates(row, seconds left) -> why it is refused or None. rev(row, seconds
+    left) -> the raw fp of the row's window played backwards, or None. Either may raise _ProofLate. `two`: the audio confirmed two
+    songs in the clip. `own`: the urls of the clip creator's own uploads. `secs`: what the link checks before it left of PROOF_SECS.
+    -> (row or None, log rows).
+    Rows within FP_COPY_EPS of the best print are copies of one sound: the most played of them goes first."""
+    end, tries = now() + (PROOF_SECS if secs is None else secs), 0
+    def fp(c):
+        return float(c.get("fp") or 0.0)
+    def placed(c):
+        return any(c.get(k) is not None for k in ("seek_at", "seek_clip_at", "aligned_at"))
+    log = []
+    if top is not None and top.get("url") in own:
+        return None, ["the clip creator's own upload stays"]
+    if top is not None:
+        base = max([fp(top)] + [fp(r) for r in rows if r.get("url") == top.get("url")])
+        rows = [r for r in rows if fp(r) >= E.PROOF_FP and fp(r) - base >= PROOF_OVER - 1e-9] if fp(top) > 0 else []
+    left = list(rows)
+    while left:
+        near = [r for r in left if fp(r) >= max(map(fp, left)) - E.FP_COPY_EPS]
+        c = max(near, key=lambda r: (r.get("plays") or 0, fp(r)))
+        left.remove(c)
+        why = None
+        if (c.get("song_cov") or 0.0) < PROOF_COV:
+            why = "names another song"
+        elif top is not None and abs(c.get("bass_delta") or 0.0) >= max(E.BASS_STRIP_GAP, abs(top.get("bass_delta") or 0.0)):
+            why = "its bass is further off than the answer's"
+        elif (two or top is not None and E._seek_is_mix(top)) and not E._seek_is_mix(c):
+            why = "one song of two"
+        elif E._seek_is_mix(c) and fp(c) < E.MIX_FP:
+            why = "another mashup of the song reads as close"
+        elif top is not None and fp(c) < PROOF_FAR and placed(c) and not placed(top):
+            why = "the answer was only read on its first 20 s"
+        rf = None
+        if not why:
+            tries += 1
+            if tries > PROOF_TRIES or now() >= end:
+                return None, log + ["stopped after %d rows" % (tries - 1)]
+            try:
+                why = gates(c, end - now())
+                if not why and not c.get("proof_rev"):
+                    rf = rev(c, max(0.1, end - now()))
+                    why = None if rf is not None and fp(c) - rf >= E.SEEK_REV_GAP else "its reversed copy"
+            except _ProofLate:
+                return None, log + ["no time left for %s" % (c.get("url") or "")[:120]]
+        log.append([(c.get("title") or "")[:60], (c.get("url") or "")[:120], c.get("proof"), round(fp(c), 4), c.get("core"),
+                    c.get("vspeed"), round(float(c.get("bass_delta") or 0.0), 1), None if rf is None else round(rf, 4), why,
+                    c.get("vspeed_locked")])
+        if not why:
+            return c, log
+    return None, log
 
 
 def _kept_section(c):
@@ -7366,7 +7513,7 @@ def _closest_pick(res, where="hunt"):
         an = _closest_artist_names(res.get("base_artist"), sw)
         ok = [r for r in rows if _closest_usable(r, sw, aw, an)]
         src = None
-        if ex and res.get("crown_is_source") and ex.get("url"):
+        if ex and res.get("crown_is_source") and ex.get("url") and not res.get("crown_is_edit"):
             # FIX 8 (issue #14): a source crown is the recording the clip was cut from, not a
             # version of the edit, so it gets its own card and the closest version card names
             # the best OTHER upload tied to this recording; with none, the song itself.
@@ -9100,6 +9247,28 @@ def _phase2(ctx, on_cand=None):
                     except Exception:
                         return False
                 return _url_is_dead(u)
+
+            _link_left = [PROOF_SECS]
+
+            def _dead_in(u, left=PROOF_SECS):
+                """_is_dead, waited on for `left` seconds at most: None = no answer in that time. ALL its callers share one PROOF_SECS a
+                scan (a correction nobody could read, CRATE_SITE_RANK's rows, CRATE_PROOF_LEAD): at 3 s each a SoundCloud page that hangs
+                cost two site rows 6 s and the proofs 3 s more. With none left only an answer that is in already counts."""
+                f, left, _t = _dead_pre.get(u), max(0.0, min(left, _link_left[0])), time.monotonic()
+                if f is None and left <= 0:
+                    return None
+                if f is None:
+                    x = ThreadPoolExecutor(max_workers=1)
+                    f = x.submit(_url_is_dead, u)
+                    x.shutdown(wait=False)
+                try:
+                    return f.result(timeout=left)
+                except _cf_timeout:
+                    return None
+                except Exception:
+                    return False
+                finally:
+                    _link_left[0] -= time.monotonic() - _t
             # ---- COMMENT LINKS. Phase 1 already read these off the comment pools it
             # fetched for the hints; this is where they stop being a note on the payload
             # and become candidates. They travel on their own parameter for the same
@@ -9119,12 +9288,14 @@ def _phase2(ctx, on_cand=None):
                         _l["correction"], _chit = True, True
                         _l["at"] = _corr.get("at")          # SECTION 2026-12-05
                         _l["right_title"] = _corr.get("right_title") or ""   # CRATE_CORR_TITLE
+                        _l["by"] = _corr.get("right_by")    # tt-1229 (corrections.py --uploader)
                     _cml.append(_l)
                 if not _chit:
                     _cml.append({"url": _corr["right_url"], "likes": 0,
                                  "from_creator": False, "correction": True,
                                  "at": _corr.get("at"),    # SECTION 2026-12-05 (corrections.py --at)
-                                 "right_title": _corr.get("right_title") or ""})  # CRATE_CORR_TITLE
+                                 "right_title": _corr.get("right_title") or "",  # CRATE_CORR_TITLE
+                                 "by": _corr.get("right_by")})    # tt-1229 (corrections.py --uploader)
                 _cmlinks = _cml
             # @HANDLE -> THAT PRODUCER'S SOUNDCLOUD. The comments named the maker but
             # pasted no link, so _cmlinks is empty and the search would run blind while
@@ -9800,9 +9971,19 @@ def _phase2(ctx, on_cand=None):
             # dead-link check, the same four crown gates every row above ran through, and
             # the time-reversed null control (corrections.verify_pick). If anything refuses
             # it, the reason is logged and the engine's own pick stands.
+            _csaid = False                   # tt-1229: crowned at the correction's own speed (corrections.py --speed)
             if _corr is not None:
+                _cs_hit = []
+
                 def _cgate(c):
+                    if E._is_tt(c.get("url")) and _corr_unproven(c):
+                        return _corr_unproven(c), None          # tt-1229: a TikTok's title proves nothing
                     _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
+                    if _w or _s is not None:
+                        _said = _corr_said_speed(_corr, c)
+                        if _said is not None:
+                            _w, _s = None, _said
+                            _cs_hit.append(_said)
                     if not _w and _corr.get("ear"):
                         # OWNER PICK 1223: an owner heard this upload next to the clip. The measured checks stand
                         # (verify, the keep bar, the speed above, the null control below); the gates that read
@@ -9823,7 +10004,7 @@ def _phase2(ctx, on_cand=None):
                         edit.get("corr_rows") or [], E.CORE_KEEP, _cgate,
                         lambda c: _time_reversed_null(src.get("audio"), c.get("url"),
                                                       c.get("core"), seek=_seek_of(c)),
-                        _is_dead)
+                        _is_dead, gone=_dead_in)
                 except Exception as _cex:
                     _crow, _csv, _cwhy, _ctr = None, None, "check failed: %s" % type(_cex).__name__, True
                 _corr_res = {"entry": _corr, "ok": _crow is not None, "why": _cwhy,
@@ -9833,6 +10014,9 @@ def _phase2(ctx, on_cand=None):
                        right=_corr["right_url"][:120],
                        moved=bool(_crow is not None and _crow is not top),
                        core=(_crow or {}).get("core"))
+                _csaid = _crow is not None and bool(_cs_hit)
+                if _csaid:                   # its row says "cut from", never "different edit" (_gate_rows)
+                    _clean_all.append((len(verified), _crow, _csv))
                 if _crow is not None:
                     top, _source_v = _crow, _csv
                     for _k in ("unsure", "weak_exact", "crown_rejected", "crown_by_figure"):
@@ -9840,7 +10024,7 @@ def _phase2(ctx, on_cand=None):
                     for _ri in [i for i, (_w, _c) in _rejects.items() if _c is _crow]:
                         _rejects.pop(_ri, None)
                     try:
-                        res["fig_pitched"] = bool(_FIG_PITCH.search(
+                        res["fig_pitched"] = _csaid or bool(_FIG_PITCH.search(
                             _fig_label(res, measured, _reup, top, _source_v) or ""))
                     except Exception:
                         pass
@@ -9872,7 +10056,10 @@ def _phase2(ctx, on_cand=None):
                            title=((top or {}).get("title") or "")[:60], rows=_fs_log)
                 except Exception as _fsex:
                     E.tlog("floor_sect", 0.0, url=key[:120], error=type(_fsex).__name__)
-            if top is None and edit.get("kept_proven"):
+            _kp_rows, _kp_was = edit.get("kept_proven") or [], top
+            if top is not None and _kp_rows:                            # CRATE_SITE_RANK
+                _kp_rows = [] if (_corr_res or {}).get("ok") else _site_over(top, _source_v, _kp_rows, edit.get("proof_own") or ())
+            if _kp_rows:
                 # CRATE_KEEP_PROVEN: nothing was crowned, so a row the hunt proved and then wiped meets
                 # every gate the walk has, the time-reversed null included. Never raises: no crown, as today.
                 try:
@@ -9882,12 +10069,17 @@ def _phase2(ctx, on_cand=None):
                                                        tilt_readable=(_s is None), named=base_title)
                               or _crown_other_song(c, base_title, _reup, res)
                               or _rendition_original_why(c, res.get("rendition"))
-                              or _crown_fp_floor(c, _s)
-                              or ("the upload is gone" if _is_dead(c.get("url")) else None)
-                              or _time_reversed_null(src.get("audio"), c.get("url"), c.get("core"),
-                                                     floor=0.0, seek=_seek_of(c)))
+                              or _crown_fp_floor(c, _s))
+                        if not _w and c.get("kept_why") == "site" and mash and float(c.get("fp") or 0.0) < E.MIX_FP:
+                            _w = "one song of two reads as close"
+                        if not _w and c.get("kept_why") == "site":      # its lane read these 20 s reversed, at a higher bar
+                            _d = _dead_in(c.get("url"))
+                            _w = "no answer from its link" if _d is None else "the upload is gone" if _d else None
+                        elif not _w:
+                            _w = "the upload is gone" if _is_dead(c.get("url")) else _time_reversed_null(
+                                src.get("audio"), c.get("url"), c.get("core"), floor=0.0, seek=_seek_of(c))
                         return _w, _s
-                    _kp_pick, _kp_sv, _kp_log = _kept_pick(edit["kept_proven"], _kp_gates)
+                    _kp_pick, _kp_sv, _kp_log = _kept_pick(_kp_rows, _kp_gates)
                     if _kp_pick is not None:
                         top, _source_v = _kp_pick, _kp_sv
                         for _k, _r in enumerate(candidates):     # its row on the page says what crowned it
@@ -9898,14 +10090,55 @@ def _phase2(ctx, on_cand=None):
                         verified[:] = [top if c.get("url") == top.get("url") else c for c in verified]
                         if not any(c is top for c in verified):
                             verified.append(top)
-                        for _k in ("unsure", "weak_exact", "crown_rejected"):
+                        for _k in ("unsure", "weak_exact", "crown_rejected", "crown_by_figure"):
                             res.pop(_k, None)
                         res["fig_pitched"] = bool(_FIG_PITCH.search(
                             _fig_label(res, measured, _reup, top, _source_v) or ""))
                     E.tlog("kept_crown", 0.0, url=key[:120], crowned=(top or {}).get("url"),
-                           title=((top or {}).get("title") or "")[:60], rows=_kp_log)
+                           title=((top or {}).get("title") or "")[:60], rows=_kp_log, was=(_kp_was or {}).get("url"))
                 except Exception as _kpex:
                     E.tlog("kept_crown", 0.0, url=key[:120], error=type(_kpex).__name__)
+            if getattr(E, "PROOF_LEAD", False) and edit.get("proofs") and not (_corr_res or {}).get("ok"):
+                # CRATE_PROOF_LEAD: every rule above has spoken. Never raises: any failure is today's answer.
+                try:
+                    def _pl_dead(u, left):
+                        d = _dead_in(u, left)
+                        if d is None:
+                            raise _ProofLate()
+                        return d
+
+                    def _pl_gates(c, left):
+                        _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
+                        if not _w and not E.proof_speed(c, src.get("audio")):
+                            _w = "another speed on the finer reading"
+                        return (_w or _crown_contradicts(c, _gate_label, mdir, measured=measured, tilt_readable=(_s is None),
+                                                         named=base_title, title_rules=False)
+                                or _crown_other_song(c, base_title, _reup, res)
+                                or _rendition_original_why(c, res.get("rendition"))
+                                or _crown_fp_floor(c, _s)
+                                or ("the upload is gone" if _pl_dead(c.get("url"), left) else None))
+                    _pl_t = time.time()
+                    _pl_was = [(top or {}).get("title"), (top or {}).get("url"), (top or {}).get("fp"), (top or {}).get("vspeed"),
+                               (top or {}).get("bass_delta")]
+                    _pl, _pl_log = _proof_pick(top, edit["proofs"], _pl_gates,
+                                               lambda c, left: E.proof_reversed(c, src.get("audio"), src.get("tmp"), left),
+                                               bool(mash), edit.get("proof_own") or (), secs=_link_left[0])
+                    if _pl is not None:
+                        _pl_row = _cand_row(_pl)                 # its row on the page says what crowned it
+                        _pl_fig = bool(_FIG_PITCH.search(_fig_label(res, measured, _reup, _pl, None) or ""))
+                        top, _source_v, res["fig_pitched"] = _pl, None, _pl_fig
+                        candidates[:] = [_pl_row if _r.get("url") == top.get("url") else _r for _r in candidates]
+                        verified[:] = [top if c.get("url") == top.get("url") else c for c in verified]      # in place: _gate_rows zips the two
+                        if not any(c is top for c in verified):
+                            verified.append(top)
+                        for _i in [i for i, (_w, _c) in _rejects.items() if _c.get("url") == top.get("url")]:
+                            _rejects.pop(_i)
+                        for _k in ("unsure", "weak_exact", "crown_rejected", "crown_by_figure"):
+                            res.pop(_k, None)
+                    E.tlog("proof_lead", time.time() - _pl_t, url=key[:120], moved=_pl is not None, was=_pl_was,
+                           crowned=(top or {}).get("url"), rows=_pl_log)
+                except Exception as _plex:
+                    E.tlog("proof_lead", 0.0, url=key[:120], error=type(_plex).__name__)
             if top is None:
                 # every row above the bar was refused - report the FIRST refusal, which is
                 # the one about the strongest candidate and the one worth showing.
@@ -9988,6 +10221,10 @@ def _phase2(ctx, on_cand=None):
                     # clip running off its tempo. Presentation can then stop short of the
                     # "exact version" claim on a row we have not earned it on.
                     res["crown_is_source"] = True
+                    if _csaid:
+                        res["crown_is_edit"] = True      # tt-1229: somebody's edit the reel re-sped, not the plain song
+                        # one speed on the card: the saved one, which the engine's own coarser reading agreed with
+                        exact["vspeed_read"], exact["vspeed"] = exact.get("vspeed"), round(float(_source_v), 4)
                 else:
                     # INSIDE THE GATE BUT NOT DEAD ON. _TEMPO_TOL admits a crown up to
                     # about 3.5% off the clip; speed_exact's own "exact" bucket is 2%.
@@ -10041,11 +10278,11 @@ def _phase2(ctx, on_cand=None):
                 et = (top.get("title") or "").lower()
                 t_slow = bool(re.search(r"\b(slowed|slow|daycore)\b", et))
                 t_fast = bool(re.search(r"\b(sped|speed ?up|nightcore)\b", et))
-                if measured and measured.get("label") != "as posted":
+                if measured and measured.get("label") != "as posted" and not _csaid:
                     res["speed"] = measured["label"]
                     res["speed_measured"] = measured.get("speed")
                     res["speed_refs"] = measured.get("agree")
-                elif measured and measured.get("confident"):
+                elif measured and measured.get("confident") and not _csaid:
                     # A CONFIDENT "as posted" is real evidence, not silence - the crowned
                     # upload's own title must never override it into a fabricated slow/
                     # sped claim. ("Safe and Sound (hardtekk)": the bass-robust consensus
@@ -10344,8 +10581,11 @@ def _phase2(ctx, on_cand=None):
                            entry=(_ce["song"] or "")[:60],
                            lane=(res.get("base_from_lane") or {}).get("lane"))
                 elif _ce.get("song"):
+                    _was = (res.get("base_song"), res.get("base_artist"))
                     res["base_song"] = _ce["song"]
                     res["base_artist"] = _ce.get("artist") or res.get("base_artist")
+                    if E._is_tt(_ce["right_url"]):
+                        _corr_song_links(res, _was)
             elif _corr_res["why"]:
                 res["correction"]["why"] = _corr_res["why"]
             if not _corr_res["transient"]:
@@ -14767,6 +15007,21 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
+            return
+        if u.path.startswith("/ttcover/"):
+            # tt-1229: a TikTok correction's cover. Only a post a correction names, and only TikTok's own image host
+            # (tt_right_cover), so it is no open redirect; what TikTok says is kept for hours, so no request storm.
+            _m = re.match(r"^/ttcover/(video|music)-(\d{15,25})\.jpg$", u.path)
+            _ru = next((e["right_url"] for e in CORR.entries if _m and E._is_tt(e["right_url"])
+                        and E.tt_right_id(e["right_url"]) == _m.groups()), None)
+            _cu = E.tt_right_cover(_ru) if _ru else ""
+            self.send_response(302 if _cu else 404)
+            if _cu:
+                self.send_header("Location", _cu)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Cache-Control", "public, max-age=%d" % (3600 if _cu else 60))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         if u.path == "/progress":
             # What the engine is doing on THIS clip, right now. Polled by the page while

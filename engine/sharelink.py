@@ -30,6 +30,8 @@ TAGS = {"exact": "Exact edit from the reel",
 LINK_HOSTS = ("soundcloud.com", "youtube.com", "youtu.be", "open.spotify.com",
               "music.apple.com", "deezer.com", "deezer.page.link", "audiomack.com",
               "tidal.com")
+# tt-1229: and at a TikTok video or sound, when that post is the upload the card crowned. Never a profile or a short link
+_TT_LINK = re.compile(r"^https://www\.tiktok\.com/(?:@[\w.\-]{0,64}/video/|music/[\w.\-]*-)\d{15,25}$", re.A)
 _ID = re.compile(r"^[A-Za-z0-9]{6,12}$")
 _ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 _LOCK = threading.Lock()
@@ -68,7 +70,7 @@ def _host_ok(u, hosts):
 
 def clean_link(u):
     u = _clean(u, 600)
-    return u if u and _host_ok(u, LINK_HOSTS) else ""
+    return u if u and (_host_ok(u, LINK_HOSTS) or _TT_LINK.match(u)) else ""
 
 
 def clean_art(u):
@@ -133,7 +135,8 @@ def service(link):
     for key, name in (("soundcloud.com", "SoundCloud"), ("youtube.com", "YouTube"),
                       ("youtu.be", "YouTube"), ("spotify.com", "Spotify"),
                       ("apple.com", "Apple Music"), ("deezer", "Deezer"),
-                      ("audiomack.com", "Audiomack"), ("tidal.com", "TIDAL")):
+                      ("audiomack.com", "Audiomack"), ("tidal.com", "TIDAL"),
+                      ("tiktok.com", "TikTok")):
         if key in h:
             return name
     return ""
