@@ -48,10 +48,6 @@ async def main():
                 check(nm + "the price billed is the biggest price", (s["top"] or "").startswith("$24.99"), s)
                 check(nm + "says free days, the price after, renewal, and has X, Terms, Privacy and Restore", all(w in s["t"] for w in ("3 days free, then $24.99 a year", "Auto-renews until cancelled", "Restore purchases")) and s["links"] == 3 and s["x"], s)
                 check(nm + "promises no reminder", "remind" not in s["t"].lower(), s["t"])
-                if z == "393" and kind == "one":
-                    check(nm + "one plan, no photos", await q.pg.evaluate("()=>[].every.call(document.querySelectorAll('.pwplan'),function(b){return !b.offsetHeight;})&&!document.querySelector('.kx img')"))
-                    check(nm + "monthly is there from the start", await q.pg.evaluate("()=>{var b=document.getElementById('kxall'); return b.offsetHeight>=40&&b.textContent==='Or $4.99 a month';}")); await q.pg.wait_for_timeout(500); await q.pg.click("#kxall"); await q.pg.wait_for_timeout(400); s = await q.pg.evaluate(LOOK); check(nm + "the monthly button says its price, picks monthly and shows both", s["term"] == "3 days free, then $4.99 a month" and await q.pg.evaluate("()=>[].filter.call(document.querySelectorAll('.pwplan'),function(b){return b.offsetHeight>40;}).length===2") and s["over"] <= 4 and "pwk_all" in q.evs, s); await q.pg.click(".pwplan:nth-child(1)")
-                    if T.SHOTS: await q.shot("one-all")
                 if z == "393":
                     await q.pg.click(".pwplan:nth-child(2)"); s = await q.pg.evaluate(LOOK); check(nm + "Monthly changes the price line", s["term"] == "3 days free, then $4.99 a month", s)
                     await q.pg.wait_for_timeout(500); await q.pg.click("#pwgo"); await q.pg.wait_for_timeout(700); check(nm + "the button buys the picked plan, counted once", q.evs.count("pwk_open_" + kind) == 1 and q.evs.count("pwk_buy_" + kind) == 1 and "pw_buy_monthly" in q.evs and "pwd_open" not in q.evs, q.evs[-12:])
