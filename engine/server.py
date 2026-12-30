@@ -14732,6 +14732,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(404); self.end_headers()
             return
         if u.path == "/icon.svg":
+            if ELECTRIC.MODE in ("1", "all") and ELECTRIC.ICON_SVG:      # ELECTRIC 1230: the browser tab's and the installed web app's icon
+                return self._send_raw(ELECTRIC.ICON_SVG, "image/svg+xml")
             return self._send_raw(
                 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">'
                 '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'

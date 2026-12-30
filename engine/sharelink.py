@@ -241,14 +241,14 @@ def page(s):
 <link rel="icon" href="/og-icon.png">
 <style>
 :root{--bg:#110F18;--card:#1B1726;--card2:#221D31;--line:rgba(255,255,255,.08);--ink:#F4F2FA;--sub:#A7A1BE;
---mute:#6F6A86;--pur:#7466F0;--pur2:#9A8FFF;--pur3:#C3BCFF;--mint:#5DCAA5;--ease:cubic-bezier(.2,.7,.2,1)}
+--mute:#6F6A86;--pur:#5A2DF0;--pur2:#9A78FF;--pur3:#C7B5FF;--mint:#5DCAA5;--ease:cubic-bezier(.2,.7,.2,1)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%%}
 body{margin:0;min-height:100vh;min-height:100dvh;background:var(--bg);color:var(--ink);
 font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
 display:flex;justify-content:center}
-.glow{position:fixed;inset:-20%% -20%% auto;height:70vh;background:radial-gradient(closest-side,rgba(116,102,240,.32),transparent 70%%);
+.glow{position:fixed;inset:-20%% -20%% auto;height:70vh;background:radial-gradient(closest-side,rgba(90,45,240,.32),transparent 70%%);
 pointer-events:none;z-index:0}
 main{position:relative;z-index:1;width:100%%;max-width:440px;padding:max(28px,env(safe-area-inset-top)) 22px
 max(26px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;min-height:100vh;min-height:100dvh}
@@ -256,17 +256,17 @@ max(26px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-i
 border:1px solid var(--line);font-size:14px;font-weight:600;color:var(--ink)}
 .who img{width:22px;height:22px;border-radius:7px}
 .art{display:block;width:240px;height:240px;border-radius:26px;object-fit:cover;margin:30px 0 0;
-box-shadow:0 30px 70px -20px rgba(116,102,240,.55),0 0 0 1px rgba(255,255,255,.06)}
-.ph{background:linear-gradient(140deg,#C76BF2,#7466F0 55%%,#3B2FB8)}
+box-shadow:0 30px 70px -20px rgba(90,45,240,.55),0 0 0 1px rgba(255,255,255,.06)}
+.ph{background:linear-gradient(140deg,#C76BF2,#5A2DF0 55%%,#2E12C4)}
 h1{margin:26px 0 0;font:700 30px/1.15 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;
 letter-spacing:-.02em;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
 .by{margin:6px 0 0;color:var(--sub);font-size:17px;text-align:center;overflow-wrap:anywhere}
-.tag{margin:14px 0 0;padding:5px 12px;border-radius:9px;background:rgba(116,102,240,.16);border:1px solid rgba(154,143,255,.25);
+.tag{margin:14px 0 0;padding:5px 12px;border-radius:9px;background:rgba(90,45,240,.16);border:1px solid rgba(154,120,255,.25);
 color:var(--pur3);font-size:13px;font-weight:650}
 .player{margin:26px 0 0;width:100%%;display:flex;align-items:center;gap:14px;padding:12px 16px 12px 12px;border-radius:20px;
 background:var(--card);border:1px solid var(--line);text-decoration:none;color:inherit}
 .pbtn{flex:none;width:50px;height:50px;border-radius:50%%;border:0;background:var(--pur);display:grid;place-items:center;cursor:pointer;
-box-shadow:0 8px 22px -6px rgba(116,102,240,.8);transition:transform .2s var(--ease)}
+box-shadow:0 8px 22px -6px rgba(90,45,240,.8);transition:transform .2s var(--ease)}
 .pbtn:active{transform:scale(.94)}
 .pbtn svg{width:22px;height:22px;fill:#fff;margin-left:3px}
 .wave{flex:1;height:40px;display:flex;align-items:center;gap:3px;min-width:0}
@@ -279,8 +279,8 @@ box-shadow:0 8px 22px -6px rgba(116,102,240,.8);transition:transform .2s var(--e
 .cta{margin-top:auto;padding-top:44px;width:100%%;text-align:center}
 .cta p{margin:0 0 14px;font-size:16px;font-weight:600}
 .get{display:flex;align-items:center;justify-content:center;gap:8px;height:58px;border-radius:18px;
-background:linear-gradient(180deg,#7F72F5,var(--pur));color:#fff;font-weight:700;font-size:17px;text-decoration:none;
-box-shadow:0 14px 34px -10px rgba(116,102,240,.75);transition:transform .2s var(--ease)}
+background:linear-gradient(180deg,#6A3DFF,var(--pur));color:#fff;font-weight:700;font-size:17px;text-decoration:none;
+box-shadow:0 14px 34px -10px rgba(90,45,240,.75);transition:transform .2s var(--ease)}
 .get:active{transform:scale(.98)}
 .small{margin:11px 0 0;color:var(--mute);font-size:13px}
 a:focus-visible,button:focus-visible{outline:2px solid var(--pur2);outline-offset:3px}

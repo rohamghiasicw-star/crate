@@ -1,7 +1,8 @@
 """ELECTRIC 1230 (Konnor, Wed 30 Dec 2026: "same exact sharpness of colour", "our app is gonna be sharper color looking"; Roham: "You want everything to look
 like electric"). The page in the new icon's purples: every purple the page writes is swapped for its sharper one as it's served, and the main buttons get
-Konnor's pill. CRATE_ELECTRIC: unset / "off" / "0" nobody (the page is byte for byte what it was), "owners" an owner's phone, "all" / "1" everyone.
+Konnor's pill; the icon in the share steps and Home's mark are the new one. CRATE_ELECTRIC: unset / "off" / "0" nobody (the page is byte for byte what it was), "owners" an owner's phone, "all" / "1" everyone.
 The new paywalls (.kx) carry these colours by themselves. stdlib only."""
+import base64
 import os
 import re
 
@@ -19,6 +20,14 @@ CSS = """<style id="electric">
 .obcta:not(:disabled){box-shadow:0 8px 22px -4px rgba(61,24,240,.5)}
 #s-home .form .pastebtn,#s-home .form .go{font-weight:750}
 </style>"""
+ICON = ICON_SVG = ""
+try:                                     # the new icon as a picture and as a drawing, beside the page
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pages", "icon-electric.svg"), encoding="utf-8") as _f:
+        ICON_SVG = _f.read().strip()
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "apple-touch-icon.png"), "rb") as _f:
+        ICON = "data:image/png;base64," + base64.b64encode(_f.read()).decode()
+except OSError:
+    pass
 _RE = re.compile("|".join(map(re.escape, HEX)) + r"|(?<![\d.])(?:" + "|".join(k.replace(",", r",\s?") for k in RGB) + r")(?![\d.])", re.I)
 _LAST = (None, None)
 
@@ -41,6 +50,9 @@ def dress(b):
     if k == b:
         return v
     s = b.decode("utf-8")
+    if ICON and ICON_SVG:
+        s = re.sub(r"var APP_ICON='data:image/[^']+'", lambda m: "var APP_ICON='" + ICON + "'", s, count=1)      # the share steps' Addify
+        s = re.sub(r"(function markGlyph\(\)\{return ')<svg.*?</svg>(';\})", lambda m: m[1] + ICON_SVG.replace("<svg ", '<svg width="26" height="26" ', 1).replace('id="g"', 'id="mg"').replace("url(#g)", "url(#mg)") + m[2], s, count=1)   # Home's mark
     for r, to in BTN:
         s = r.sub(to, s)
     s = _RE.sub(lambda m: HEX.get(m[0].upper()) or RGB[re.sub(r"\s", "", m[0])], s)
