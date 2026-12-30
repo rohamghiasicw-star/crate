@@ -86,6 +86,11 @@ every ask) and ny.json in CRATE_ONB_EX_DIR (never committed: the repo is public)
 inside the window, and the page asks GET /onb/ny?p=<the store's yearly price>&a=<it as a number> right before it shows: ny() answers with the first
 year's price and the link, or {"ok": false} when the switch is off, the clock is outside the window, no row fits that price, two countries write the
 price the same way with different offers, or it is under 70% off. Anything missing or not whole = off.
+
+KONNOR 1230 (his texts of Tue 29 Dec 2026). CRATE_PAYWALL_K: unset / "off" = nobody, "days", "phones", "cards", "mix" or "split" (half the phones days, half phones), with "-white" for the
+white ground, and "owners:" in front ("owners:days") for an owner's phone only. Sent as `paywall_k`; it rides on CRATE_PAYWALL_D, whose example it shows.
+CRATE_SCAN_ROW: unset / "off", "wave", "bar", "sound" or "count", with "owners:" in front the same way. Sent as `scan_row`: the row under the song while
+the edit is looked for. Anything else, or off: the answer is what it was.
 """
 import datetime
 import hashlib
@@ -113,6 +118,8 @@ TF_WORDS = "Start free trial"
 TF_BTN = TF_WORDS
 NYM = "0"
 NY = None
+PWK = ("", False)
+ROW = ("", False)
 EX = None
 PWD = None
 EX_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "onb_ex")
@@ -120,7 +127,7 @@ _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY, PWK, ROW
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -152,7 +159,15 @@ def reload(env=None):
     n = (env.get("CRATE_NY_OFFER") or "0").strip().lower()
     NYM = n if n in ("owners", "1", "all") else "0"
     NY = ny_from(env.get("CRATE_NY_START"), env.get("CRATE_NY_END")) if NYM != "0" else None
+    PWK = _pick(env.get("CRATE_PAYWALL_K"), r"(days|phones|cards|mix|split)(-white)?")
+    ROW = _pick(env.get("CRATE_SCAN_ROW"), r"wave|bar|sound|count")
     return MODE
+
+
+def _pick(raw, names):
+    """(value, owners only) of a switch written "x" or "owners:x"; ("", False) for anything it doesn't know."""
+    m = re.fullmatch(r"(owners:)?(%s)" % names, (raw or "").strip().lower())
+    return (m.group(2), bool(m.group(1))) if m else ("", False)
 
 
 def _ver(s):
@@ -265,7 +280,7 @@ def clip(path, rng=None):
     """GET /onb/ex/<reel code>.mp4: (status, headers, body). 404 while the switch is off or the clip isn't one of ours;
     `rng` is the Range header (206 with that part, 416 when it is past the end). And the files pwd.json names, while its switch is on."""
     m = re.fullmatch(r"/onb/ex/([A-Za-z0-9_-]{5,20}\.(mp4|jpg))", path or "")
-    if not (m and (any(r.get("clip") == path for r in EX or []) or (PWD and path in PWD["files"]))):
+    if not (m and (any(r.get("clip") == path for r in EX or []) or (PWD and (path in PWD["files"] or (PWK[0] and re.fullmatch(r"/onb/ex/kx-(scan|find|home)\.jpg", path)))))):
         return 404, [], b""
     try:
         with open(os.path.join(EX_DIR, m.group(1)), "rb") as f:
@@ -335,6 +350,10 @@ def flags(owner, ex=True, have="", ua=None):
             out["pwd_ex"]["reels"] = PWD["reels"]
         if "examples" in out:   # each reel's small picture is in there twice (img, res.thumb): once is enough, the page puts it back (exSet)
             out["examples"] = [dict(r, res={k: v for k, v in r["res"].items() if k != "thumb" or v != r["img"]}) for r in EX]
+    if PWK[0] and "paywall_d" in out and (owner or not PWK[1]):
+        out["paywall_k"] = PWK[0]
+    if ROW[0] and (owner or not ROW[1]):
+        out["scan_row"] = ROW[0]
     if trial_first(owner, ua):
         out["trial_first"] = trial_first(owner, ua)
         out["trial_btn"] = TF_BTN
