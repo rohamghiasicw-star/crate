@@ -198,7 +198,7 @@ def page(s):
     name = title + (" \u00b7 " + by if by else "")   # no dash as punctuation (Roham's rule)
     src, hgt = embed(link)
     svc = service(link)
-    og_img = art or BASE + "/og.png?v=2"
+    og_img = art or BASE + "/og.png?v=3"
     bars = "".join('<i style="height:%d%%"></i>' % b for b in _bars(s["id"]))
     cover = ('<img class="art" src="%s" alt="" width="240" height="240" '
              'onerror="this.replaceWith(document.getElementById(\'ph\').content.cloneNode(true))">'
