@@ -118,6 +118,7 @@ TF_WORDS = "Start free trial"
 TF_BTN = TF_WORDS
 NYM = "0"
 NY = None
+NYPW = None
 PWK = ("", False)
 ROW = ("", False)
 EX = None
@@ -127,7 +128,7 @@ _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY, PWK, ROW
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY, NYPW, PWK, ROW
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -159,6 +160,7 @@ def reload(env=None):
     n = (env.get("CRATE_NY_OFFER") or "0").strip().lower()
     NYM = n if n in ("owners", "1", "all") else "0"
     NY = ny_from(env.get("CRATE_NY_START"), env.get("CRATE_NY_END")) if NYM != "0" else None
+    NYPW = _when(env.get("CRATE_NY_PW_END")) if NY else None      # NEW YEAR PAYWALL 1230: until then the offer is the paywall itself
     PWK = _pick(env.get("CRATE_PAYWALL_K"), r"(one|days|phones|cards|mix|split)(-white)?")
     ROW = _pick(env.get("CRATE_SCAN_ROW"), r"wave|bar|sound|count")
     return MODE
@@ -359,6 +361,8 @@ def flags(owner, ex=True, have="", ua=None):
         out["trial_btn"] = TF_BTN
     if ny_on(owner):
         out["ny_offer"] = ny_on(owner)
+        if NYPW and "paywall_k" in out and time.time() < NYPW:
+            out["ny_pw"] = out["ny_offer"]
     return out
 
 
