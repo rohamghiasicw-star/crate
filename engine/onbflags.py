@@ -87,7 +87,7 @@ inside the window, and the page asks GET /onb/ny?p=<the store's yearly price>&a=
 year's price and the link, or {"ok": false} when the switch is off, the clock is outside the window, no row fits that price, two countries write the
 price the same way with different offers, or it is under 70% off. Anything missing or not whole = off.
 
-KONNOR 1230 (his texts of Tue 29 Dec 2026). CRATE_PAYWALL_K: unset / "off" = nobody, "days", "phones", "cards", "mix" or "split" (half the phones days, half phones), with "-white" for the
+KONNOR 1230 (his texts of Tue 29 Dec 2026). CRATE_PAYWALL_K: unset / "off" = nobody, "one", "days", "phones", "cards", "mix" or "split" (half the phones days, half phones), with "-white" for the
 white ground, and "owners:" in front ("owners:days") for an owner's phone only. Sent as `paywall_k`; it rides on CRATE_PAYWALL_D, whose example it shows.
 CRATE_SCAN_ROW: unset / "off", "wave", "bar", "sound" or "count", with "owners:" in front the same way. Sent as `scan_row`: the row under the song while
 the edit is looked for. Anything else, or off: the answer is what it was.
@@ -159,7 +159,7 @@ def reload(env=None):
     n = (env.get("CRATE_NY_OFFER") or "0").strip().lower()
     NYM = n if n in ("owners", "1", "all") else "0"
     NY = ny_from(env.get("CRATE_NY_START"), env.get("CRATE_NY_END")) if NYM != "0" else None
-    PWK = _pick(env.get("CRATE_PAYWALL_K"), r"(days|phones|cards|mix|split)(-white)?")
+    PWK = _pick(env.get("CRATE_PAYWALL_K"), r"(one|days|phones|cards|mix|split)(-white)?")
     ROW = _pick(env.get("CRATE_SCAN_ROW"), r"wave|bar|sound|count")
     return MODE
 

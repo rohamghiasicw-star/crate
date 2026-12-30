@@ -22,7 +22,7 @@ def switch():
     base = dict(T.LIVE); F.reload(base); off = [json.dumps(F.flags(w, ex=e)) for w in (None, "roham") for e in (True, False)]
     for v in ("", "off", "0", "yes", "cards;", "owners", "Mix white"):
         F.reload(dict(base, CRATE_PAYWALL_K=v, CRATE_SCAN_ROW=v)); check("switches %r: the answer is what it was" % v, off == [json.dumps(F.flags(w, ex=e)) for w in (None, "roham") for e in (True, False)])
-    for v in ("days", "phones-white", "mix", "cards", "split"):
+    for v in ("one", "days", "phones-white", "mix", "cards", "split"):
         F.reload(dict(base, CRATE_PAYWALL_K=v)); check("paywall %s: everyone" % v, F.flags(None)["paywall_k"] == F.flags("roham")["paywall_k"] == v and "scan_row" not in F.flags(None))
     F.reload(dict(base, CRATE_PAYWALL_K="owners:mix-white", CRATE_SCAN_ROW="owners:wave")); a, b = F.flags(None), F.flags("roham")
     check("owners only", "paywall_k" not in a and "scan_row" not in a and b["paywall_k"] == "mix-white" and b["scan_row"] == "wave")
@@ -48,6 +48,10 @@ async def main():
                 check(nm + "the price billed is the biggest price", (s["top"] or "").startswith("$24.99"), s)
                 check(nm + "says free days, the price after, renewal, and has X, Terms, Privacy and Restore", all(w in s["t"] for w in ("3 days free, then $24.99 a year", "Auto-renews until cancelled", "Restore purchases")) and s["links"] == 3 and s["x"], s)
                 check(nm + "promises no reminder", "remind" not in s["t"].lower(), s["t"])
+                if z == "393" and kind == "one":
+                    check(nm + "one plan, no photos", await q.pg.evaluate("()=>[].every.call(document.querySelectorAll('.pwplan'),function(b){return !b.offsetHeight;})&&!document.querySelector('.kx img')"))
+                    check(nm + "monthly is there from the start", await q.pg.evaluate("()=>{var b=document.getElementById('kxall'); return b.offsetHeight>=40&&b.textContent==='Or $4.99 a month';}")); await q.pg.wait_for_timeout(500); await q.pg.click("#kxall"); await q.pg.wait_for_timeout(400); s = await q.pg.evaluate(LOOK); check(nm + "the monthly button says its price, picks monthly and shows both", s["term"] == "3 days free, then $4.99 a month" and await q.pg.evaluate("()=>[].filter.call(document.querySelectorAll('.pwplan'),function(b){return b.offsetHeight>40;}).length===2") and s["over"] <= 4 and "pwk_all" in q.evs, s); await q.pg.click(".pwplan:nth-child(1)")
+                    if T.SHOTS: await q.shot("one-all")
                 if z == "393":
                     await q.pg.click(".pwplan:nth-child(2)"); s = await q.pg.evaluate(LOOK); check(nm + "Monthly changes the price line", s["term"] == "3 days free, then $4.99 a month", s)
                     await q.pg.wait_for_timeout(500); await q.pg.click("#pwgo"); await q.pg.wait_for_timeout(700); check(nm + "the button buys the picked plan, counted once", q.evs.count("pwk_open_" + kind) == 1 and q.evs.count("pwk_buy_" + kind) == 1 and "pw_buy_monthly" in q.evs and "pwd_open" not in q.evs, q.evs[-12:])
@@ -58,7 +62,7 @@ async def main():
             async with gate:
                 q = await T.Phone().go(b, o, SZ["393"], fl=fl(k), **kw); await q.skip(); await q.pg.wait_for_timeout(900); r = await q.pg.evaluate(js); check(name, r is True and not q.errs, [r, q.errs]); await q.done()
         R = "TF_ROWS=null; KX_ROWS=null; "
-        await asyncio.gather(*[pay(k, z) for k in ("days", "phones-white", "cards", "mix", "mix-white") for z in (SZ if k in ("mix", "phones-white") else ("393", "375"))],
+        await asyncio.gather(*[pay(k, z) for k in ("one-white", "days", "phones-white", "cards", "mix", "mix-white") for z in (SZ if k in ("one-white", "mix", "phones-white") else ("393", "375"))],
             noK("no free trial in the store's list: D as before", "mix", "()=>{%sreturn kxPick({},PWD.x)==='';}" % R), noK("a locked answer keeps its own screen", "mix", "()=>kxPick({lock:{}},PWD.x)===''&&kxPick({},PWD.x)==='mix'"),
             noK("three phones wait for their pictures", "phones", "()=>{KX_PIC=[new Image(),new Image(),new Image()]; return kxPick({},PWD.x)==='';}"),
             noK("split: one of the two, kept on the phone", "split", "()=>/^(days|phones)$/.test(KX)&&localStorage.getItem('addify-pwk')===KX"))
