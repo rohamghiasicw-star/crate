@@ -31,6 +31,7 @@ import phone_probes as P     # on-device ShazamKit, off unless CRATE_PHONE_PROBE
 import phone_fetch as PF     # the phone reads the Instagram reel, off unless CRATE_PHONE_FETCH=1
 import push as PUSH          # one notification when a hunt the user left ends, off unless CRATE_PUSH=1
 import onbflags as ONBF       # ONBOARDING 1214: the Try-it onboarding, off unless CRATE_ONB_TRYIT=owners|1
+import electric as ELECTRIC          # ELECTRIC 1230: the new icon's purples through the whole page (CRATE_ELECTRIC)
 import metacfg as METACFG     # META KEYS: /cfg/meta, {} unless CRATE_META_APP_ID + CRATE_META_CLIENT_TOKEN are set
 # APPLYALL 2026-09-29: per-client limits, strict link check, internal pages closed. All off
 # unless ADDIFY_RATE_LIMIT / ADDIFY_STRICT_LINKS / ADDIFY_CLOSE_INTERNAL are set.
@@ -14587,12 +14588,16 @@ class H(BaseHTTPRequestHandler):
         # was a fixed bug still running on his phone. The page compares this stamp to
         # /health's `build` before every scan and reloads itself when they differ, so a
         # stale shell can never run a scan on old code.
+        if ELECTRIC.on(OWN.who(self) if ELECTRIC.MODE == "owners" else None):   # ELECTRIC 1230: the page in the new icon's purples, off byte for byte
+            b = ELECTRIC.dress(b)
         # TRIAL FIRST 1229: a phone the switch is on for knows it from its first line, so a brand new one can wait for /onb/flags
         # before its first scan. Off: nothing is added.
         b = b.replace(b"<script>", ('<script>window.ADDIFY_BUILD="%s";%s</script><script>'
                                     % (_page_build(), "window.ADDIFY_TF=1;" if ONBF.trial_first(OWN.who(self), self.headers.get("User-Agent")) else "")).encode(), 1)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        if ELECTRIC.MODE == "owners":
+            self.send_header("Vary", "Cookie")
         self.send_header("Access-Control-Allow-Origin", "*")
         # NEVER let a browser cache the app. The whole UI is this one file, it changes
         # constantly during development, and a stale copy is indistinguishable from a

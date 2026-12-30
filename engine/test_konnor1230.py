@@ -30,6 +30,17 @@ def switch():
     F.reload(dict(base)); check("off: no picture is served", F.clip("/onb/ex/kx-scan.jpg")[0] == 404); F.reload({})
 
 
+def electric():
+    import electric as E, re
+    b = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "crate.html"), "rb").read()
+    for v in ("", "0", "off", "yes"): check("electric %r: nobody" % v, E.reload({"CRATE_ELECTRIC": v}) == "0" and not E.on("roham"))
+    E.reload({"CRATE_ELECTRIC": "owners"}); check("electric owners", E.on("roham") and not E.on(None)); E.reload({"CRATE_ELECTRIC": "all"}); check("electric all", E.on(None)); E.reload({})
+    v = E.dress(b); s = v.decode(); i = s.index('<style id="electric">')
+    check("electric: no old purple left, the block sits at the real end of the head, once", not E._RE.search(s.replace("--ob-a:#4D32F8", "")) and s.count('<style id="electric">') == 1 and re.match(r"\s*</head>\s*<body", s[s.index("</style>", i) + 8:]) is not None)
+    check("electric: only colours and that block changed", len(s.splitlines()) == len(b.decode().splitlines()) + E.CSS.count("\n") and re.sub(r"<style id=.electric.>.*?</style>", "", s, flags=re.S).count("<") == b.decode().count("<"))
+    check("electric: the same page twice is made once", E.dress(b) is v)
+
+
 def fl(k, **e): return T.flags(CRATE_PAYWALL_K=k, CRATE_PW_FIRST="year", **e)
 
 
@@ -73,4 +84,4 @@ async def main():
     print("DONE", n, "checks,", bad, "bad", flush=True); os._exit(1 if bad else 0)
 
 if __name__ == "__main__":
-    switch(); asyncio.run(main())
+    switch(); electric(); asyncio.run(main())
