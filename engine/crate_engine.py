@@ -135,6 +135,9 @@ def _is_tt(u):
 CORR_UNREAD = (os.environ.get("CRATE_CORR_UNREAD") or "0").strip().lower() in ("1", "on", "true", "yes")
 
 
+CORR_TT_FP = 0.70               # the print a TikTok answer needs: server.py's own bar (CORR_PROOF_FP)
+
+
 def _corr_unread(c):
     """Mark correction row `c`: its upload could not be read, so it has no score (CORR_UNREAD). Any other row: nothing."""
     if c.get("correction") and (CORR_UNREAD or _is_tt(c.get("url"))):
@@ -11563,6 +11566,107 @@ def heard_rows(found, pool, skip, clip_secs, plan, base_title, pair_title=None, 
         len(found or []), len(best), n["heard"], n["pair"], n["speaker"], n_yt)
 
 
+# CRATE_HEARD_CLAUSE (acc-1230, Wednesday 30 December 2026), default OFF. AN EDIT WITH A SPEECH OVER IT IS OFTEN TITLED BY ANOTHER LINE OF
+# IT THAN THE ONE WE SEARCH. The heard line is one window, the one with the most content words, mostly the first. "I rather enjoy settling
+# things by force. Don't interfere. ... No matter what it takes, I will have what I want" (Griffith over ISC06, reel28) is up as
+# "I will have what i want (Griffith) x ISC06 (super slowed)": its last clause, which has no content word at all, so it could never be
+# picked. With the flag on up to HEARD_CLAUSES more spoken clauses are searched, the last first, each with the song's name: a sentence of
+# HEARD_CLAUSE_MAX words or fewer whole, a longer one cut at its commas. A row counts only when its title says the clause (3 words of it
+# in a row that are not all the song's own title, with every song word; or all but one of its words, 4 at least, and little else). Measured
+# on 374 reels with the live transcriber: rows on 22, the sound proved 4 (0.771 to 0.948 against 0.567 to 0.617 reversed) and every
+# other row read 0.628 at most, so what counts is still the audio. Splitting voice from music first was tried and dropped: on the reels
+# voted wrong the voice sits 12 dB or more under the music, and the transcriber reads it as well without the split.
+HEARD_CLAUSE = _speed_flag("CRATE_HEARD_CLAUSE", False)
+HEARD_CLAUSES = 2
+HEARD_CLAUSE_MAX = 9
+HEARD_CLAUSE_P = 0.6          # whisper's mean p on it
+HEARD_CLAUSE_DL = 3           # rows it may add to wave 1 when their titles name the song too (one YouTube); 1 when they don't
+
+
+def _clause_song(base_title):
+    """The song's name as people type it: no brackets, apostrophes kept (_tgt_core gives "I m Not Alone")."""
+    return re.sub(r"\s+", " ", re.sub(r"[\(\[].*?[\)\]]", " ", base_title or "")).strip() or (base_title or "").strip()
+
+
+def heard_clauses(segs, base_title, lyrics=None, line=None):
+    """-> [(query text, folded words)], the last spoken first (see HEARD_CLAUSE). Sung lines (whisper's note signs), the song's own
+    lyrics and title, and the line already searched are left out. Zero network."""
+    ps = {}
+    for w in heard_words(segs or []):
+        if not w.get("sung"):
+            ps[_heard_qtext([w])] = max(w["p"], ps.get(_heard_qtext([w]), 0.0))
+    text = " ".join(re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", x.get("text") or "") for x in segs or [])
+    text = re.sub(u"[\u266a\u266b][^\u266a\u266b]*(?:[\u266a\u266b]|$)", " . ", text)
+    own, lyr = set(_heard_toks(_clause_song(base_title))), " %s " % " ".join(_heard_toks(lyrics or ""))
+    out = []
+    for sen in re.split(r"[.!?]+(?=\s|$)", text):
+        for c in ([sen] if len(sen.split()) <= HEARD_CLAUSE_MAX else re.split(r"[,;:]+(?=\s|$)", sen)):
+            q = _heard_qtext([{"raw": x} for x in c.split()])
+            n, t = len(q.split()), _heard_toks(q)
+            if not (3 <= n <= HEARD_CLAUSE_MAX and len(set(t)) >= 3 and set(t) - own) or q == line:
+                continue
+            if sum(ps.get(x, 0.0) for x in q.split()) / n < HEARD_CLAUSE_P or " %s " % " ".join(t) in lyr:
+                continue
+            out.append((q, t))
+    seen, keep = set(), []
+    for q, t in reversed(out):
+        if q not in seen:
+            seen.add(q)
+            keep.append((q, t))
+    return keep[:HEARD_CLAUSES]
+
+
+def _clause_said(t, title_toks, song):
+    """Does a title say the clause `t`? See HEARD_CLAUSE. `song`: the base song's own title words."""
+    best = []
+    for i in range(len(title_toks)):
+        for j in range(len(t)):
+            k = 0
+            while i + k < len(title_toks) and j + k < len(t) and title_toks[i + k] == t[j + k]:
+                k += 1
+            if k > len(best):
+                best = t[j:j + k]
+    if len(best) < 3 or not set(best) - set(song):
+        return False
+    words = [w for w in song if len(w) >= 3] or list(song)
+    if words and all(_heard_has(w, set(title_toks)) for w in words):
+        return True
+    return len(best) >= max(4, len(t) - 1) and sum(1 for w in title_toks if w not in t and w not in song) <= 6
+
+
+def clause_rows(found, clauses, pool, skip, taken, base_title, cap, cap_yt):
+    """The rows of HEARD_CLAUSE's searches whose title says the clause: search order, the last clause first. A row the hunt scored
+    already or is about to is left alone. Zero network."""
+    have = {_heard_url(c.get("url")): c for c in (pool or [])}
+    song = [w for w in _heard_toks(_clause_song(base_title)) if w not in ORIGINAL_WORDS]
+    said, best = dict(clauses or []), {}
+    order = [q for q, _t in clauses or []]
+    for c, tier, tag, rank in found or []:
+        u, d, q = _heard_url(c.get("url")), _dur_s(c), c.get("clause")
+        if tier != "clause" or not u or u in taken or q not in said or not 12.0 <= d <= HEARD_MAX_SECS or _is_compilation(c):
+            continue
+        p = have.get(u)
+        if p is not None and (id(p) in skip or p.get("_done") or p.get("fast_carry") or p.get("path")):
+            continue
+        tt = _heard_toks(c.get("title") or "")
+        if not _clause_said(said[q], tt, song):
+            continue
+        key = (0 if all(_heard_has(w, set(tt)) for w in song) else 1, order.index(q), rank, tag)
+        if u not in best or key < best[u][0]:
+            best[u] = (key, c, p)
+    out, ny, same = [], 0, set()
+    for k, c, p in sorted(best.values(), key=lambda x: x[0]):
+        yt, name = _is_yt_row(c), (tuple(_heard_toks(c.get("title") or "")), round(_dur_s(c) / 3.0))
+        if len(out) >= (cap if k[0] == 0 else min(cap, 1)) or (yt and ny >= cap_yt) or name in same:     # one upload on both sites: once
+            continue
+        ny += int(yt)
+        same.add(name)
+        row = p if p is not None else dict(c, mashup_new=True)
+        row["recall_why"], row["heard_lane"] = "heard:clause", True
+        out.append(row)
+    return out
+
+
 class _HeardSearch(object):
     """The heard line's searches (and the lone pair's), started at the hunt's start on their own
     threads: the pair queries at once, the line's after whisper (memoised, HEARD_WHISPER_S at most)
@@ -11585,6 +11689,7 @@ class _HeardSearch(object):
         self.searched_at = None
         self.taken = set()
         self.n = {"heard": 0, "pair": 0, "speaker": 0, "yt": 0, "yt_pair": 0, "yt_speaker": 0}
+        self.clauses, self.clause_q, self.n_clause = [], {}, [0, 0]     # CRATE_HEARD_CLAUSE
         self.done = threading.Event()   # the line is known and its searches are out
         self.spk_done = threading.Event()   # the speaker read is over (named or not)
         self.speaker = None
@@ -11632,6 +11737,12 @@ class _HeardSearch(object):
             self.plan = heard_plan(segs or [], base_title, lyr)
             for q, tier in heard_queries(self.plan, base_title):
                 self._submit(q, tier)
+            if HEARD_CLAUSE and _clause_song(base_title):
+                self.clauses = heard_clauses(segs, base_title, lyr, (self.plan or {}).get("line"))
+                for q, _t in self.clauses:
+                    self.clause_q["%s %s" % (q, _clause_song(base_title).lower())] = q
+                for q in self.clause_q:
+                    self._submit(q, "clause")
             # rule 5: a spoken quote's opening, searched alone on YouTube (the one extra search), when
             # it is not the line itself (the line's own YouTube search is read either way)
             quote = bool(self.plan and self.plan.get("spoken") and (self.plan.get("p") or 0) >= HEARD_SPK_P)
@@ -11703,11 +11814,13 @@ class _HeardSearch(object):
                 per.append([q, tier, tag, type(e).__name__])
                 continue
             per.append([q, tier, tag, len(r)])
-            found += [(dict(x, query=q), tier, tag, i + 1) for i, x in enumerate(r)]
+            found += [(dict(x, query=q, **({"clause": self.clause_q.get(q)} if tier == "clause" else {})), tier, tag, i + 1)
+                      for i, x in enumerate(r)]
         return found, per
 
     def pick(self, pool, skip, clip_secs):
         found, per = self.collect()
+        said, found = [x for x in found if x[1] == "clause"], [x for x in found if x[1] != "clause"]
         rows, why = heard_rows(found, pool, skip, clip_secs, self.plan, self.base_title,
                                self.pair_title, self.taken, cap_h=HEARD_DL - self.n["heard"],
                                cap_p=HEARD_PAIR_DL - self.n["pair"], cap_yt=HEARD_DL_YT - self.n["yt"],
@@ -11719,6 +11832,15 @@ class _HeardSearch(object):
             self.n[g] += 1
             if c.get("source") == "youtube" or "youtube.com" in (c.get("url") or ""):
                 self.n["yt" if g == "heard" else "yt_" + g] += 1
+        if said:                            # CRATE_HEARD_CLAUSE: its rows go first, on places of their own
+            mine = {id(c) for c in rows}
+            more = clause_rows(said, self.clauses, pool, set(skip) | mine, self.taken, self.base_title,
+                               HEARD_CLAUSE_DL - self.n_clause[0], 1 - self.n_clause[1])
+            for c in more:
+                self.taken.add(_heard_url(c.get("url")))
+                self.n_clause[0] += 1
+                self.n_clause[1] += int(_is_yt_row(c))
+            rows, why = more + rows, "%s;clause:%d" % (why, len(more))
         return rows, why, per
 
     def info(self):
@@ -11729,7 +11851,7 @@ class _HeardSearch(object):
                     speaker_why=self.speaker_why, err=self.err, searched_at=self.searched_at,
                     planned=self.done.is_set(), speaker_read=self.spk_done.is_set(),
                     song=(self.base_title or "")[:40], clip=self.clip_id,
-                    **({"stt_src": self.stt_src} if HEARD_STT else {}))
+                    **({"stt_src": self.stt_src} if HEARD_STT else {}), **({"clauses": [q for q, _t in self.clauses]} if HEARD_CLAUSE else {}))
 
     def launch_late(self, lane, pool, skip, clip_secs, deadline):
         """The late path: wait (at most until `deadline`) for the search, pick from a snapshot of the
@@ -11893,6 +12015,19 @@ def tempo_rows(found, pool, want, dir_word, cap=TEMPO_LANE_DL, tied_title=None):
     return out
 
 
+def _ll_near(c):
+    """CRATE_LAST_LOOK: a scored tempo row that is the answer as it is."""
+    v = _tempo_v(c)
+    return bool(v and (c.get("core") or 0) >= CORE_EDIT and float(c.get("fp") or 0) >= LAST_LOOK_FP
+                and abs(float(np.log2(v))) <= TEMPO_LANE_TOL)
+
+
+def _ll_weak(c):
+    """CRATE_LAST_LOOK: its first 20 s neither match nor tie the recording at another speed, so the clip may sit further in."""
+    return c.get("source") == "soundcloud" and _dur_s(c) > 24.0 and not (
+        (c.get("core") or 0) >= CORE_EDIT and float(c.get("fp") or 0) >= LAST_LOOK_FP)
+
+
 def tempo_search(queries, wait=TEMPO_SEARCH_WAIT):
     """SoundCloud (short filter, then plain) for every query -> (found, per). No YouTube: a lane
     row downloads through dl_clip without the scan's cookie route, and the droplet's plain YouTube
@@ -12010,7 +12145,7 @@ class _RecallLane(object):
         self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd", "so", "pk", "dp"))
                      else None)
         self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000, "so": 780000, "pk": 800000,
-                     "mp": 820000, "dp": 860000, "sr": 880000}.get(prefix, 740000)
+                     "mp": 820000, "dp": 860000, "sr": 880000, "ll": 900000}.get(prefix, 740000)
         self.settle = _SETTLE.current() if SETTLE_SHADOW else None   # CRATE_SETTLE_SHADOW (read only)
 
     @property
@@ -12095,7 +12230,7 @@ class _RecallLane(object):
         # (BUDGET_CAPS, no ceiling on these kinds: the lanes have three rows each at most), nor a warm
         # yt-dlp worker
         _LANE_TL.dl_kind = {"so": "slot_download", "dp": "slot_download", "pk": "pick_download",
-                             "mp": "pick_download", "sr": "pick_download"}.get(self.prefix)
+                             "mp": "pick_download", "sr": "pick_download", "ll": "pick_download"}.get(self.prefix)
         if self.prefix not in ("hd", "so"):     # CRATE_HEARD_LINE's late rows and CRATE_SONG_SLOTS keep full priority
             self._yield_cpu(inf, idle=self.prefix in ("pk", "dp"))
         _row = None
@@ -12750,9 +12885,13 @@ class _SiteLane(_SlotLane):
             if (self.info.get(c.get("url")) or {}).get("hls_err") not in ("locked", "preview"):
                 return                      # read, or not reachable: this place is spent
 
+    @staticmethod
+    def _speed_ok(v, lock):
+        return _fine_ok(v, v.get("speed"), lock)
+
     def _one(self, snap, i, inf, t0):
         u, n, keep, held = snap["url"], _dur_s(snap), None, False
-        dst, w = os.path.join(self.tmp, "sr%d.wav" % i), os.path.join(self.tmp, "sr%d_w.wav" % i)
+        dst, w = (os.path.join(self.tmp, self.prefix + x % i) for x in ("%d.wav", "%d_w.wav"))
         try:
             if snap.get("source") == "youtube":
                 self.ck.whole[u] = t = {"why": "site", "dur": n, "raw": None, "partial": False}
@@ -12778,7 +12917,7 @@ class _SiteLane(_SlotLane):
                     and abs(float(v.get("bass_delta") or 0.0)) <= SITE_BASS) or self.dead:
                 return None
             inf["lock"] = lock = _speed_master.candidate_speed_lock(self.clip_audio, w)
-            if not _fine_ok(v, v.get("speed"), lock):
+            if not self._speed_ok(v, lock):
                 return None
             inf["rev"] = rv = _SeekRun._reversed_fp(None, w, self.clip_audio, self.clip_ctx, self.tmp, self.idx0 + i)
             if rv is None or v["fp"] - rv < SEEK_REV_GAP or self.dead:
@@ -12805,6 +12944,149 @@ class _SiteLane(_SlotLane):
              shared=[(u or "")[:120] for u in self.shared],
              rows=[[(u or "")[:120], i] for u, i in list(self.info.items())])
         return out
+
+
+# CRATE_LAST_LOOK (acc-1230, Wednesday 30 December 2026), default OFF. THE RIGHT UPLOAD WAS THERE AND NOTHING READ IT. When the pool
+# would end "closest upload, not crowned (tempo)" two kinds of row go unread:
+#   - LENGTH FITS. An upload tied to the recording at another speed says how long the clip's own copy is: its length / that speed
+#     (One Kiss sped up, 178 s at 0.83x: 214 s, the plain One Kiss). A row of the hunt within LAST_LOOK_TOL of that length was in the
+#     list and never downloaded on 11 reels proven 28 to 30 December, most of them YouTube rows after the scan's 6 downloads were spent.
+#   - THE TEMPO LANE'S OWN ROWS. It lands up to 4 and scores their first 20 s; reel24's right upload has the clip at 17 s and
+#     reel25's at 12 s.
+# With the flag on both are read whole beside the tempo lane by _SiteLane's reader, at its bars (fp PROOF_FP, core CORE_SAME, the clip's
+# own speed, SITE_BASS, SEEK_REV_GAP over the reversed copy), and what proves goes over beside the shelf like CRATE_SITE_RANK's rows, so
+# every crown gate still runs. Its YouTube logins are its own LAST_LOOK_YT, on top of the scan's, inside the hour's limit.
+LAST_LOOK = _speed_flag("CRATE_LAST_LOOK", False)
+LAST_LOOK_FIT = 3               # unread rows it opens
+LAST_LOOK_YT = 2                # of them YouTube
+LAST_LOOK_TOL = 0.02            # how far off that length, as a share: a video's intro, a trimmed end
+LAST_LOOK_FP = 0.70             # a row's print over its first 20 s: at this it is no longer "weak"
+LAST_LOOK_TIED = 0.55           # the tied upload's print: the same recording 10% off the clip's speed reads about that
+LAST_LOOK_SURE = 0.90           # at this print a clip too short for the finer speed reading may be verify()'s one step (1%) off: the print
+                                # itself falls to 0.71 at 2% off (measured on a 35 s reel: 0.939 at 1.00x, 0.707 at 1.02x, 0.596 at 0.98x)
+LAST_LOOK_WAIT = float(os.environ.get("CRATE_LAST_LOOK_WAIT") or 9.0)      # past the tempo lane's own end, at most
+
+
+def _ll_open(c):
+    """A row still worth opening: its download failed (no login left, most often), or _ll_head_only."""
+    return (c.get("core") is None and not c.get("path") and not c.get("fast_carry")) or _ll_head_only(c)
+
+
+def _ll_head_only(c):
+    """A row scored on its first 20 s, weakly, and never read further in: the clip may sit there (L.A. LOVE slowed: 0.535 on its head,
+    0.874 at 50 s)."""
+    return c.get("core") is not None and _ll_weak(c) and not c.get("seek_at") and not (c.get("_seek") or {}).get("sec")
+
+
+def last_look_rows(scored, pool, want, artist=None, base_title=None):
+    """The rows of `pool` nobody read, or read on their head alone, that are worth opening, the song's words (`want`, less the speed words
+    Shazam's title may carry) in the title. Two kinds, taken in turn:
+      - as long as the clip's own copy would be, by the uploads of `scored` that tie the recording at another speed (tempo_lane_plan's
+        rule): lengths several of them agree on first, then the artist named, then nearest, then the searches' own order;
+      - the very version Shazam named ("MONTAGEM ZETORIA XST (Super Slowed)" on reel26: in the list and never opened), when the
+        name carries a speed word.
+    A mashup goes last unless the song is one. Zero network."""
+    want = set(want) - _TEMPO_DROP or set(want)
+    art = {t for t in re.findall(r"[a-z0-9]+", fold_name(artist or "").lower()) if len(t) >= 3}
+    has = lambda c, w: _tgt_has((c.get("title") or "") + " " + (c.get("uploader") or ""), w)
+    lens = []
+    for c in scored or []:
+        v, n, core = _tempo_v(c), _dur_s(c), c.get("core") or 0
+        if (v and n >= 30.0 and (core >= CORE_SAME or core >= CORE_EDIT and art and has(c, art)) and float(c.get("fp") or 0) >= LAST_LOOK_TIED
+                and abs(float(np.log2(v))) > TEMPO_LANE_TOL and _tgt_has(c.get("title"), want) == want):
+            lens.append(n / v)
+    toks = lambda t: set(re.findall(r"[a-z0-9]+", fold_name(t or "").lower()))
+    name = toks(base_title) if _TEMPO_SLOW.search(base_title or "") or _TEMPO_FAST.search(base_title or "") else set()
+    mix = bool(_TEMPO_MASH.search(base_title or ""))
+    fit, named = [], []
+    for i, c in enumerate(pool or []):
+        n, t = _dur_s(c), c.get("title") or ""
+        if (c.get("source") not in ("soundcloud", "youtube") or not 30.5 <= n <= YT_WHOLE_MAX_S or _is_compilation(c)
+                or OTHER_RENDITION.search(fold_name(t)) or _tgt_has(t, want) != want):
+            continue
+        if (c.get("_done") or c.get("path") or c.get("fast_carry")) and not _ll_open(c):
+            continue
+        other, rank = bool(_TEMPO_MASH.search(t)) and not mix, -(c.get("site_rank") or 0.0)
+        near = [abs(n / x - 1.0) for x in lens if abs(n / x - 1.0) <= LAST_LOOK_TOL]
+        if near:
+            fit.append((other, not (art and has(c, art)), -len(near), round(min(near), 3), rank, i, c))
+        elif name and name <= toks(t):
+            named.append((other, len(toks(t) - name), rank, i, c))
+    fit, named = ([x[-1] for x in sorted(l, key=lambda x: x[:-1])] for l in (fit, named))
+    return [c for k in range(max(len(fit), len(named))) for c in fit[k:k + 1] + named[k:k + 1]]
+
+
+class _LastLook(_SiteLane):
+    """CRATE_LAST_LOOK's reads. Another scan on the box does not stop it: it runs at the end of one hunt in six, when nothing else can
+    be the answer. A tempo row is read once its lane has it in hand, so the two never ask for one upload at the same moment."""
+    dead = _RecallLane.dead
+    _yield_cpu = staticmethod(_RecallLane._yield_cpu)
+
+    def __init__(self, clip_audio, clip_ctx, tmp, hb):
+        _SlotLane.__init__(self, clip_audio, clip_ctx, tmp, hb, prefix="ll")
+        self.settle, self.crowded, self.ck = None, False, None
+        self.queue, self.futs, self.n, self.got = {}, [], 0, []
+        self.whole, self.shared, self.t0 = {}, [], time.time()
+
+    @staticmethod
+    def _speed_ok(v, lock):
+        """_fine_ok, and reel24's right upload: 0.910 at verify()'s 1.0096 on a clip of 12 s, 1.005x on the slide."""
+        return _fine_ok(v, v.get("speed"), lock) or (lock is None and float(v.get("fp") or 0) >= LAST_LOOK_SURE
+                                                     and _proof_ok(v, (v.get("speed"), None), False))
+
+    def begin(self, rows, site):
+        """`rows`, each on a thread of its own."""
+        with self.lock:
+            if self.closed or not rows:
+                return
+            if self.ex is None:
+                self.ex = ThreadPoolExecutor(max_workers=LAST_LOOK_FIT + TEMPO_LANE_DL, thread_name_prefix="lastlook")
+            for c in rows:
+                i, self.n = self.n, self.n + 1
+                self.queue[(site, i)] = [c]
+                self.futs.append(self.ex.submit(self._read, c, i))
+
+    def fits(self, rows):
+        """The rows of the right length: two that open. A locked one gives its place to the next."""
+        yt = [c for c in rows if _is_yt_row(c)][:LAST_LOOK_YT] if YT_WHOLE == "on" and _ytckf_arm() is not None else []
+        self.ck = _YtCkfScan(len(yt))
+        self.ck.reserve(yt)
+        ok = {c.get("url") for c in yt}
+        left = [c for c in rows if not _is_yt_row(c) or c.get("url") in ok]
+        with self.lock:
+            if self.closed or not left:
+                return []
+            self.queue = {"fit": list(left)}
+            if self.ex is None:
+                self.ex = ThreadPoolExecutor(max_workers=LAST_LOOK_FIT + TEMPO_LANE_DL, thread_name_prefix="lastlook")
+            self.futs += [self.ex.submit(self._work, "fit") for _ in range(min(LAST_LOOK_FIT, len(left)))]
+        return left
+
+    def _work(self, site):
+        try:
+            super()._work(site)
+        except Exception as e:
+            self.info.setdefault("crashed", {"err": type(e).__name__ + " " + str(e)[:80]})
+
+    def _read(self, c, i):
+        try:
+            self._read_one(c, i)
+        except Exception as e:
+            self.info.setdefault("crashed", {"err": type(e).__name__ + " " + str(e)[:80]})
+
+    def _read_one(self, c, i):
+        r = None if self.dead else self.one({k: c.get(k) for k in ("url", "title", "source", "duration")}, i)
+        if r:
+            self.got.append(dict(c, **r))
+
+    def take(self, wait):
+        """The proven rows, best first, two at most; the wait ends with the first."""
+        t0 = time.time()
+        while time.time() - t0 < wait and not self.got and not self.dead and not all(f.done() for f in self.futs):
+            time.sleep(0.05)
+        self.waited = round(time.time() - t0, 2)
+        self.close()
+        return site_first(list(self.got))[:2]
 
 
 def _num(s):
@@ -17406,6 +17688,22 @@ def proof_reversed(c, clip_audio, tmp, most=15.0):
     return _SeekRun._reversed_fp(None, c["path"], clip_audio, None, tmp, 820000, most=most)
 
 
+# CRATE_SETTLE_SPEED (acc-1230), default OFF. A HEAD AT THE WRONG SPEED THREW OUT A SECTION AT THE RIGHT ONE. In a slide group a whole-upload
+# reading is used only when it beats every head-matched row; that rule never looked at speed. reel27: the right upload read 0.768 at
+# 1.000x, a copy's head read 0.768 at 1.087x, so the reading was put back to its head and the hunt crowned nothing (reel04 the same,
+# against a head at 0.942x). The tempo gate refuses such a head anyway. With the flag on it has no say.
+SETTLE_SPEED = _speed_flag("CRATE_SETTLE_SPEED", False)
+
+
+def _off_tempo(v):
+    """verify()'s reading says another speed than the clip's, past what the crown's tempo gate lets through."""
+    try:
+        s = float(v.get("speed") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return s > 0 and abs(float(np.log2(s))) > TEMPO_LANE_TOL
+
+
 def seek_settle(rows, where=""):
     """v2: decide, per placed song, which rows are scored on their section and which on their
     head. Idempotent: it recomputes from what each row carries (_seek), so running it again on
@@ -17450,12 +17748,13 @@ def seek_settle(rows, where=""):
         # so in a slide group it is used only when it beats every head-matched row by more
         # than SEEK_PLAIN_NOISE
         _hok = [float(c["_seek"]["head"]["v"].get("fp") or 0.0) for c in grp
-                if c["_seek"].get("slide") and c["_seek"].get("meas") == "head"]
+                if c["_seek"].get("slide") and c["_seek"].get("meas") == "head"
+                and not (SETTLE_SPEED and _off_tempo(c["_seek"]["head"]["v"]))]
         if _hok:
             for c in grp:
                 sk = c["_seek"]
                 if (sk.get("slide") and want.get(id(c)) and sk.get("sec")
-                        and sk["sec"]["fp"] <= max(_hok) + SEEK_PLAIN_NOISE):
+                        and sk["sec"]["fp"] <= max(_hok) + SEEK_PLAIN_NOISE):      # (_hok: never a head at another speed, SETTLE_SPEED)
                     want[id(c)] = False
         for c in grp:
             sk = c["_seek"]
@@ -18776,8 +19075,12 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
         # 2026-12-25: the bar is the one the correction is judged by afterwards (CORE_EDIT). At CORE_KEEP a head
         # between 0.50 and 0.62 was never read at its position and then refused (ZSGjvcKuv: head core 0.553,
         # core 1.000 fp 0.824 at 124 s).
-        _cbar = CORE_EDIT if CORR_TAG else CORE_KEEP
-        if c.get("correction") and c.get("corr_at") is not None and float(v.get("core") or 0) < _cbar:
+        # 2026-12-30: a TikTok is judged by its print as well (server._corr_unproven), so a head at core 1.000 whose print
+        # says nothing is read at its place too (reel23: head core 1.000 fp 0.550, at 3.5 s fp 0.954).
+        _cbar, _fbar = (CORE_SAME, CORR_TT_FP) if _is_tt(c.get("url")) else (CORE_EDIT if CORR_TAG else CORE_KEEP, 0.0)
+        _held = lambda x: float(x.get("core") or 0) >= _cbar and float(x.get("fp") or 0) >= _fbar
+        _rank = lambda x: (_held(x), float(x.get("core") or 0), float(x.get("fp") or 0) if _fbar else 0.0)
+        if c.get("correction") and c.get("corr_at") is not None and not _held(v):
             _best, _long = None, None
             # CORR_YT_HEAD: the head already holds the section, so it is cut from there (and the
             # head file is left for the tmp sweep, never removed below: rows still read it)
@@ -18812,9 +19115,9 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                         except Exception:
                             _sp = None
                 _sv = _verify.verify(clip_audio, _sp, clip_ctx=clip_ctx) if _sp else None
-                if _sv is not None and (_best is None or float(_sv.get("core") or 0) > float(_best[1].get("core") or 0)):
+                if _sv is not None and (_best is None or _rank(_sv) > _rank(_best[1])):
                     _best = (_at, _sv, _sp)
-                if _best is not None and float(_best[1].get("core") or 0) >= _cbar:
+                if _best is not None and _held(_best[1]):
                     break
             if _long and _long is not _headlong:
                 try:
@@ -18825,7 +19128,7 @@ def _download_and_score(cands, clip_audio, tmp, start, max_dl, clip_ctx=None,
                  from_head=bool(_headlong),
                  used=(_best or (None,))[0], core_head=v.get("core"),
                  core_at=(_best[1].get("core") if _best else None), fp_at=(_best[1].get("fp") if _best else None))
-            if _best is not None and float(_best[1].get("core") or 0) > float(v.get("core") or 0):
+            if _best is not None and _rank(_best[1]) > _rank(v):
                 c["seek_at"], c["core_head"], c["fp_head"] = float(_best[0]), v.get("core"), v.get("fp")
                 v, got = _best[1], _best[2]
             elif _best is None and not _long:
@@ -21853,15 +22156,21 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     # CRATE_SONG_SLOTS, CRATE_PAIR_PICKS, CRATE_PAIR_READ: whether these two lanes run is asked of the hunt's
     # own rows, on their own readings, as without the switches
     _hunt_rows = [pair_own(c) for c in cands if not c.get("slot_lane")]
+    _ll_got, _ll_fit = [], []               # CRATE_LAST_LOOK
     # ---- CRATE_TEMPO_LANE (wave 3): the pool would end "closest upload, not crowned (tempo)" ----
     if TEMPO_LANE and base_title:
         _tp_t0 = time.time()
-        _tp_lane = None
+        _tp_lane = _ll_lane = None
         try:                            # NEVER FATAL: no lane = the ranking exactly as without it
             _tp = tempo_lane_plan(_hunt_rows, base_title, base_artist, known_dir)
             _tp_wait = TEMPO_LANE_WAIT
             if _hb is not None and getattr(_hb, "deadline", None):
                 _tp_wait = min(_tp_wait, _hb.deadline - time.time())
+            if LAST_LOOK and _tp is not None and (_hb is None or not _hb.dead) and _tp_wait >= 6.0:
+                _ll_lane = _LastLook(clip_audio, clip_ctx, tmp, _hb)
+                if _closers is not None:
+                    _closers.append(_ll_lane)
+                _ll_fit = _ll_lane.fits(last_look_rows(_hunt_rows, cands, _tp["want"], base_artist, base_title))
             if _tp is not None and (_hb is None or not _hb.dead) and _tp_wait >= 6.0:
                 _tp_found, _tp_per = tempo_search(_tp["queries"],
                                                   wait=min(TEMPO_SEARCH_WAIT, _tp_wait / 2.0))
@@ -21887,6 +22196,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                             cands.append(c)
                         _tp_took.append(c)
                     _tp_lane.close()
+                if _ll_lane is not None:        # CRATE_LAST_LOOK: a tempo row whose first 20 s say nothing is read whole
+                    if any(_ll_near(c) for c in _tp_took):
+                        _ll_lane.close()        # one of them is at the clip's own speed: nothing left to look for
+                    else:
+                        _ll_lane.begin([c for c in _tp_took if _ll_weak(c)], "tempo")
+                        _ll_left = LAST_LOOK_WAIT
+                        if _hb is not None and getattr(_hb, "deadline", None):
+                            _ll_left = min(_ll_left, _hb.deadline - time.time() - 2.0)
+                        _ll_got = _ll_lane.take(max(0.0, _ll_left))
+                    tlog("last_look", time.time() - _tp_t0, waited=getattr(_ll_lane, "waited", None),
+                         fit=[[(c.get("title") or "")[:60], (c.get("url") or "")[:120], _dur_s(c)] for c in _ll_fit][:6],
+                         took=[(c.get("url") or "")[:120] for c in _ll_got],
+                         rows=[[(u or "")[:120], i] for u, i in list(_ll_lane.info.items())])
                 tlog("tempo_lane", time.time() - _tp_t0, v=_tp["v"], dir=_tp["dir"],
                      words=_tp["words"], queries=_tp["queries"], per=_tp_per,
                      tied=[(_tp["tied"].get("title") or "")[:60], _tp["tied"].get("fp"),
@@ -21905,6 +22227,8 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             tlog("tempo_lane", time.time() - _tp_t0, error=type(e).__name__)
             if _tp_lane is not None:
                 _tp_lane.close()
+            if _ll_lane is not None:
+                _ll_lane.close()
     # ---- CRATE_IG_PAID_HINTS (play-1218): no crown near after wave 1 -> one paid comments read ----
     if paid_hints is not None and base_title:
         _pd_t0 = time.time()
@@ -22556,7 +22880,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
                  and not EDIT_WORDS.search(c["title"])
                  and not OTHER_RENDITION.search(c["title"])
                  and c.get("core", 0) >= CORE_KEEP][:5]
-    if _kp or _sr_lane is not None:
+    if _kp or _sr_lane is not None or _ll_got:
         try:                            # NEVER FATAL: without it the result is what it is with the flag off
             _kp_t, _kp_n, _kp_run = time.time(), len(_kp), _seek_run()
             if _sr_lane is not None:
@@ -22570,7 +22894,9 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
             _kp_m = _lane_most()
             _kp = kept_proven(_kp, cands, _kp_run, clip_audio, clip_ctx, tmp, _hb,
                               _kp_w if _kp_m is None else min(_kp_w, _kp_m)) if _kp else []
-            if _sr_lane is not None:
+            if _ll_got:                 # CRATE_LAST_LOOK's go the same way as CRATE_SITE_RANK's
+                _sr_x = ([] if _sr_lane is None else _sr_x) + _ll_got
+            if _sr_lane is not None or _ll_got:
                 for c in _sr_x:
                     _term_hits([c])
                     c["_ah"] = _artist_hit(c)
@@ -22604,7 +22930,7 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         except Exception as e:
             result.pop("proofs", None)
             tlog("proof_rows", 0.0, error=type(e).__name__)
-    if PROOF_LEAD or result.get("kept_proven") and _sr_lane is not None:
+    if PROOF_LEAD or result.get("kept_proven") and (_sr_lane is not None or _ll_got):
         # the clip creator's own uploads: neither rule takes the card from one (server._site_over, _proof_pick)
         result["proof_own"] = [c.get("url") for c in cands + (result.get("kept_proven") or []) if _creator_source(c)]
     result.update(ranked=ranked, decisive=decisive, clip_ok=clip_spec is not None,

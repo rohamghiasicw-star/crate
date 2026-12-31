@@ -481,6 +481,12 @@ def _corr_sync(store):
 
 
 CORR = CX.Store(on_change=_corr_sync)
+# CRATE_KNOWN_LIB: the prints of every upload proven right, asked about every clip (knownlib.py). A path, or 1 for the data folder's own file.
+KNOWN = None
+if (os.environ.get("CRATE_KNOWN_LIB") or "0").strip().lower() not in ("", "0", "off", "false", "no"):
+    import knownlib as _KL
+    _kl = os.environ["CRATE_KNOWN_LIB"].strip()
+    KNOWN = _KL.Lib(_kl if "/" in _kl else os.path.join(os.environ.get("CRATE_DATA_DIR") or HERE, "known_prints.npz"))
 XALERT = CX.XAlert(port=PORT)
 
 
@@ -4281,6 +4287,22 @@ def _phase1(url, key, t0):
     # settled, no swap, no sound-cache hit: a decided (or held early) name may go out now
     _decided_ready()
 
+    # CRATE_KNOWN_LIB: beside the fingerprint, which takes far longer; joined when that is back
+    _lib_f = None
+    if KNOWN is not None and _corr is None and src.get("audio"):
+        _lib_ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="knownlib")
+        _lib_f = _lib_ex.submit(KNOWN.find, src["audio"], url, E.tlog)
+        _lib_ex.shutdown(wait=False)
+
+    def _lib_join():
+        nonlocal _corr, _lib_f
+        f, _lib_f = _lib_f, None
+        if f is not None:
+            try:
+                _corr = _corr or f.result(timeout=2.0)
+            except Exception:
+                pass
+
     _corr_named = None                 # CRATE_CORR_RESCUE: set only on a Shazam refusal
     loop = asyncio.new_event_loop()
     try:
@@ -4355,6 +4377,7 @@ def _phase1(url, key, t0):
                 # a scan that found nothing after a probe timed out (SERVER-VERIFY-1 S5).
                 # ADDIFY_NAME_FALLBACK (NAMING.md): unless what the scan already holds names
                 # the song. "No match" is still never said here: no name = busy, as before.
+                _lib_join()
                 _nfb = (_name_fallback(fp, _scan, src, hint_texts) if NAME_FALLBACK
                         else None)
                 if _nfb is None and _corr is not None:
@@ -4557,6 +4580,11 @@ def _phase1(url, key, t0):
                                "speed_vs_credit": speed_label}
             if REUPLOAD_LABEL != "credit":
                 res["speed"] = reup["expect"]
+        _lib_join()
+        if _corr_named is None and not fp and not base_title and (_corr or {}).get("lib"):
+            # CRATE_KNOWN_LIB: Shazam knows nothing here and the clip's own print is an upload we know
+            _ls, _la = _corr_song(_corr)
+            _corr_named = {"song": _ls, "artist": _la} if _ls else None
         if _corr_named is not None and not fp and not base_title:
             # CRATE_CORR_RESCUE: Shazam refused, the owners' correction verified on the clip
             base_title, base_artist = _corr_named["song"], _corr_named["artist"]
@@ -9997,6 +10025,8 @@ def _phase2(ctx, on_cand=None):
                         _w = _crown_other_song(c, _corr.get("song") or base_title, _reup, res)
                     if not _w:
                         _w = _rendition_original_why(c, res.get("rendition"))
+                    if not _w and _corr.get("lib") and abs(float(c.get("bass_delta") or 0.0)) > E.BASS_STRIP_GAP:
+                        _w = "%.0f dB off the clip's bass" % abs(float(c.get("bass_delta") or 0.0))      # CRATE_KNOWN_LIB
                     return _w, _s
                 try:
                     _crow, _csv, _cwhy, _ctr = CX.verify_pick(
@@ -10567,10 +10597,12 @@ def _phase2(ctx, on_cand=None):
             # it, /fixes stops announcing a fix that fails), and the TikTok sound is learned
             # when this clip's sound is its audio, so every video on that sound gets the fix.
             _ce = _corr_res["entry"]
-            res["correction"] = {"url": _ce["right_url"],
-                                 "title": ((_corr_res["title"] if _corr_res["ok"] else None)
-                                           or _ce.get("right_title") or ""),
-                                 "ok": _corr_res["ok"]}
+            _islib = bool(_ce.get("lib"))         # CRATE_KNOWN_LIB: nobody corrected this reel; a refusal says nothing
+            if not _islib:
+                res["correction"] = {"url": _ce["right_url"],
+                                     "title": ((_corr_res["title"] if _corr_res["ok"] else None)
+                                               or _ce.get("right_title") or ""),
+                                     "ok": _corr_res["ok"]}
             if _corr_res["ok"]:
                 res["from_correction"] = True
                 if _ce.get("song") and _corr_song_keeps_proven(res, _ce["song"]):
@@ -10586,9 +10618,12 @@ def _phase2(ctx, on_cand=None):
                     res["base_artist"] = _ce.get("artist") or res.get("base_artist")
                     if E._is_tt(_ce["right_url"]):
                         _corr_song_links(res, _was)
-            elif _corr_res["why"]:
+            elif _corr_res["why"] and not _islib:
                 res["correction"]["why"] = _corr_res["why"]
-            if not _corr_res["transient"]:
+            if _islib:
+                E.tlog("known_lib_end", 0.0, url=key[:120], ok=_corr_res["ok"], why=(_corr_res["why"] or "")[:160], right=_ce["right_url"][:120], fp=_ce.get("lib_fp"))
+                _corr_res = None
+            elif not _corr_res["transient"]:
                 _csid = (src.get("sound_id") if (_corr_res["ok"] and _corr_sound_ok(src)
                                                   and not _phone_unconfirmed(res)) else None)
                 try:

@@ -41,7 +41,7 @@ VID, SND = "7708197403874118919", "7708197482054404884"
 TT = "https://www.tiktok.com/@neverbadagain/video/" + VID
 TTS = "https://www.tiktok.com/music/original-sound-" + SND
 SC = "https://soundcloud.com/a/heart-attack-hoodtrap"
-IG = "https://www.instagram.com/reel/DAAAAAAAAA1/"
+IG = "https://www.instagram.com/reel/reel16/"
 CAPTION = "heart attack club #demilovato #trendingvideo #producertok #neverbadagain "
 LINKS = [TT, TT + "?is_from_webapp=1&sender_device=pc", TT.replace("www.", "m."), TT.replace("https", "http"), TT + "/",
          "https://www.tiktok.com/@/video/" + VID, TTS, "https://www.tiktok.com/music/x-%s?lang=en" % SND,
@@ -381,6 +381,33 @@ class Read(unittest.TestCase):
         self.assertEqual(seen[0], 12.0)
         self.assertIsInstance(c[0].get("core"), float)
         self.assertLess(c[0]["core"], E.CORE_EDIT)                           # a tone is not that noise: not a match
+
+    def test_a_head_that_proves_nothing_is_read_at_its_place(self):
+        """core 1.000 with a print of 0.55 is refused by the server (_corr_unproven): the place the owner named is read then."""
+        clip, took = os.path.join(self.d, "clip.wav"), []
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=20:c=pink:a=0.4:s=1", clip], check=True)
+        head = dict(E._verify.verify(clip, clip), core=1.0, fp=0.55)
+        def go(at_place, h=head, u=TT):
+            del took[:]
+            def dl(url, dst, start, *a, **k):
+                took.append(start); shutil.copy(clip, dst); return dst
+            def ver(a, b, **k): return dict(at_place(took[-1]) if "_at" in os.path.basename(b) else h)
+            c = rows(u=u, at=12.0)
+            with swap(E, dl_section=dl, dl_clip=lambda url, dst, *a, **k: shutil.copy(clip, dst)), swap(E._verify, verify=ver):
+                E._download_and_score(c, clip, self.d, 0, 1, clip_ctx=None)
+            return c[0]
+        c = go(lambda t: dict(head, fp=0.94))
+        self.assertEqual((took, c["fp"], c["core"], c["seek_at"]), ([12.0], 0.94, 1.0, 12.0))
+        self.assertIsNone(S._corr_unproven(c))
+        c = go(lambda t: dict(head, fp=0.94 if t == 15.0 else 0.5))          # a few seconds off is still found
+        self.assertEqual((took, c["fp"], c["seek_at"]), ([12.0, 9.0, 15.0], 0.94, 15.0))
+        c = go(lambda t: dict(head, fp=0.5))                                 # nothing better there: the head stands, refused as before
+        self.assertEqual((len(took), c["fp"], c.get("seek_at")), (5, 0.55, None))
+        self.assertTrue(S._corr_unproven(c))
+        go(lambda t: dict(head, fp=0.94), h=dict(head, fp=0.9))              # a head that proves it is all it takes
+        self.assertEqual(took, [])
+        go(lambda t: dict(head, fp=0.94), u=SC)                              # any other upload goes by its core alone
+        self.assertEqual(took, [])
 
     def test_the_cover_is_the_link_of_the_day(self):
         self.assertEqual(E.tt_right_cover(TT), self.PAGE["cover"])
