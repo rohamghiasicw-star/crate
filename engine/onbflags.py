@@ -91,7 +91,12 @@ NEW YEAR SALE 1230 (Konnor's confirmed pictures, Wed 30 Dec 2026). CRATE_NY_PW_E
 every paywall is the 70% off one, with a card for it on Home; /onb/ny then adds `ends` (that time's last day, "January 2" and "Jan 2") and `left`, the seconds
 to go. Unset or not a time with a zone = off. CRATE_NY_BELOW ("1.2"): the whole offer is only for apps older than that version, owners' phones aside.
 
-KONNOR 1230 (his texts of Tue 29 Dec 2026). CRATE_PAYWALL_K: unset / "off" = nobody, "one", "days", "phones", "cards", "mix" or "split" (half the phones days, half phones), with "-white" for the
+SALE IN THE APP 1231 (Konnor, Wed 30 Dec 2026: "See how Linemate's just pops up at bottom of screen"). CRATE_NY_DIRECT: unset / "off" nobody, "owners" an owner's phone,
+"all" / "1" everyone: /onb/ny then adds `direct`, and Claim opens Apple's own payment sheet over the app instead of the redeem page. It needs the first year's price to be
+the yearly plan's INTRODUCTORY OFFER in the App Store (pay up front, in place of the free trial), and the page checks that on each phone (crate.html, nyDirect): a phone
+where it isn't so keeps the redeem page.
+
+KONNOR 1230 (his texts of Tue 29 Dec 2026). CRATE_PAYWALL_K: unset / "off" = nobody, "reg" (his screen for after the sale), "one", "days", "phones", "cards", "mix" or "split" (half the phones days, half phones), with "-white" for the
 white ground, and "owners:" in front ("owners:days") for an owner's phone only. Sent as `paywall_k`; it rides on CRATE_PAYWALL_D, whose example it shows.
 CRATE_SCAN_ROW: unset / "off", "wave", "bar", "sound" or "count", with "owners:" in front the same way. Sent as `scan_row`: the row under the song while
 the edit is looked for. Anything else, or off: the answer is what it was.
@@ -125,6 +130,7 @@ NY = None
 NYPW = None
 NYPW_ENDS = None
 NY_BELOW = None
+NYD = "0"
 PWK = ("", False)
 ROW = ("", False)
 EX = None
@@ -134,7 +140,7 @@ _EX_HERE = EX_DIR
 
 
 def reload(env=None):
-    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY, NYPW, NYPW_ENDS, NY_BELOW, PWK, ROW
+    global MODE, FREE, ONB_PW, EX_MODE, EX, EX_DIR, SHORT, TRIAL, WAIT, ONBT, PWDM, PWD, FIRST, BANNER, TF, TF_MIN, TF_BTN, NYM, NY, NYPW, NYPW_ENDS, NY_BELOW, NYD, PWK, ROW
     env = os.environ if env is None else env
     m = (env.get("CRATE_ONB_TRYIT") or "0").strip().lower()
     MODE = m if m in ("0", "owners", "1", "all") else "0"
@@ -170,7 +176,9 @@ def reload(env=None):
     NYPW_ENDS = _day(env.get("CRATE_NY_PW_END")) if NYPW else None
     v = (env.get("CRATE_NY_BELOW") or "").strip()
     NY_BELOW = _ver(v) if re.fullmatch(r"\d{1,4}(\.\d{1,4}){0,3}", v) else None
-    PWK = _pick(env.get("CRATE_PAYWALL_K"), r"(one|days|phones|cards|mix|split)(-white)?")
+    x = (env.get("CRATE_NY_DIRECT") or "0").strip().lower()
+    NYD = x if x in ("owners", "1", "all") else "0"
+    PWK = _pick(env.get("CRATE_PAYWALL_K"), r"(reg|one|days|phones|cards|mix|split)(-white)?")
     ROW = _pick(env.get("CRATE_SCAN_ROW"), r"wave|bar|sound|count")
     return MODE
 
@@ -266,10 +274,12 @@ def ny(owner, price, amount, now=None, ua=None):
     if not ny_on(owner, now, ua) or not 0 < amount < 1e9:
         return no
     sign = "".join(c for c in str(price or "")[:40] if not c.isdigit() and unicodedata.category(c)[0] not in "ZC" and c not in ".,'\u2019\u066b\u066c")
-    fit = {x for c, y, x in NY["rows"] if abs(y - amount) < 0.005 and (sign in SIGNS.get(c, ()) or sign.upper() == c)}
+    fit = {x for c, y, x in NY["rows"] if abs(y - amount) < 0.005 and (sign in SIGNS.get(c, ()) or sign.upper() == c or ("$" in SIGNS.get(c, ()) and sign == "$" + c[:2]))}   # "24,99 $US", "34,99 $ CA": a phone in French
     if len(fit) != 1 or min(fit) > 0.3 * amount + 1e-9:
         return no
     out = {"ok": True, "first": min(fit), "trial": NY["trial"], "link": NY["link"]}
+    if NYD in ("1", "all") or (NYD == "owners" and owner):
+        out["direct"] = True
     left = NYPW - (time.time() if now is None else now) if NYPW else 0
     if left > 0:
         out["ends"], out["left"] = NYPW_ENDS, int(left)

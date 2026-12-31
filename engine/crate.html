@@ -2361,6 +2361,11 @@ a.clippill{text-decoration:none;color:var(--muted);cursor:pointer;transition:fil
 .pwes.kx-ny .pwelegal{flex:none;height:auto;min-height:0;margin-top:14px}.pwes.kx-ny .pwelinks{flex:none}.pwes.kx-ny .pwelinks a{padding:14px 0;min-height:44px}
 @media (max-height:740px){.pwes.kx-ny .pwelegal{margin-top:10px}}
 @media (max-height:600px){.kx-ny .kxd li{padding-bottom:5px}.pwes.kx-ny .pwelegal{margin-top:8px}}
+/* KONNOR'S PAYWALL FOR AFTER THE SALE 1231 (his picture, Wed 30 Dec 2026): the sale's screen with the three days on it, the trial on the big button and Monthly in the outline */
+.kx-reg .kxd{margin-top:8px}.kx-reg .kxd li{padding-bottom:18px}.kx-reg .kxd li:not(:last-child)::after{bottom:-5px}.kx-reg .kxok{margin-top:18px;font-size:16px;line-height:22px}
+.pwes.kx-reg .obcta{margin-top:12px}.pwes.kx-reg .pwd-term{margin-top:13px;font-size:16px;line-height:26px}.pwes.kx-reg .pwd-term b{margin-left:2px;font-size:20px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+@media (min-height:880px){.kx-reg .kxd{margin-top:14px}.kx-reg .kxd li{padding-bottom:26px}}
+@media (max-height:740px){.kx-reg .kxd{margin-top:2px}.kx-reg .kxd li{padding-bottom:7px}.kx-reg .kxok{margin-top:8px;font-size:15px;line-height:20px}.pwes.kx-reg .obcta{margin-top:8px}.pwes.kx-reg .pwd-term{margin-top:7px;font-size:14px;line-height:22px}.pwes.kx-reg .pwd-term b{font-size:18px}}
 /* ELECTRIC 1230 (Konnor, Wed 30 Dec 2026: "same shape as the example", "same exact sharpness of colour", "since our app is gonna be sharper color looking"): the new icon's own purples */
 .pwes.kx{--accent:#3F1DEE;--accent-press:#2F10C8;--accent2:#7C4DFF}.pwes.kx.kxw{--accent2:#3A18E0}
 .pwes.kx .obcta,.pwes.kx .obcta:disabled{background:linear-gradient(#4D32F8,#2004DA);border-radius:999px;font-weight:800;letter-spacing:-.01em;box-shadow:0 10px 26px -4px rgba(45,20,235,.55)}.pwes.kx .obcta:active{background:linear-gradient(#3F25E0,#1A02BC)}
@@ -8249,7 +8254,7 @@ function pwCore(o){
     // ROUND 6D (FU-2): the purchase ended (cancelled, failed) and its button is on again: the focus goes back to it
     else if(!PW_BUYING&&S._back){var bk=S._back; S._back=null;
       if(document.activeElement===S&&document.body.contains(bk)&&!bk.disabled) try{bk.focus({preventScroll:true});}catch(e){}}};
-  var buy=function(){var q=plans[sel]; if(PW_BUYING||!q) return;
+  var buy=function(e,w){var q=w||plans[sel]; if(PW_BUYING||!q) return;   // w: the plan of the other button (SALE IN THE APP 1231, "reg")
     // the onboarding card's button sits where "Try it on a reel" was: the second tap of a quick double tap is not a buy
     if(o.onb&&Date.now()-onbTapOK<450) return;
     if(o.d&&performance.now()-landed<400) return;   // PAYWALL D 1226: the same for Try again, whose place it takes the moment the prices are in
@@ -8273,9 +8278,11 @@ function pwCore(o){
       if(e==='unverified'){storeRefresh().then(function(p){if(!p) hold(PW_GOT_WAIT,PW_GOT); else done();}); return;}
       // ROUND 5C (IAP-R5-2): pending holds the sheet (and a reload) until Plus turns on or the poll ends
       if(e==='pending'){pendKeep(q.id,Date.now()+PW_PEND_WAIT); hold(PW_PEND_WAIT,PW_PEND); return;}
+      if(w&&NYP&&w.id===NYP.q.id) onbSet(NY_TAP,null);   // SALE IN THE APP 1231: Claim ended without a purchase, so a later one isn't the sale's
       done(); onbEv(e==='cancelled'?'pw_cancel_'+pk:'pw_fail_'+pk);
       if(e!=='cancelled') pwMsg('The purchase did not go through. Try again.');
     },function(){done(); onbEv('pw_err_'+pk); pwMsg('The purchase did not go through. Try again.');});};
+  o.buy=function(w){buy(null,w);};
   PW_REPAINT=function(){if(live()&&plans.length&&sel>=0) paint();};
   // No products, a refusal or a plan without a price: say so, and the button asks StoreKit again.
   // While it asks, the tiles' place reads "Loading prices..." and the button can't be pressed.
@@ -8295,7 +8302,7 @@ function pwCore(o){
       if(o.one) plans.forEach(function(q,i){if(q.id===o.one) sel=i;});
       if(o.k&&o.k.indexOf('ny')===0) plans.forEach(function(q,i){if(q.period==='month') sel=i;});   // NEW YEAR PAYWALL 1230: the store's button there is the monthly one
       // ROUND 3 (IAP-RV2-1): a paywall opened while a purchase runs shows the plan being bought
-      if(PW_BUYING) for(var k=0;k<plans.length;k++) if(plans[k].id===PW_BUYING){sel=k; break;}
+      if(PW_BUYING&&!/^(ny|reg)/.test(o.k||'')) for(var k=0;k<plans.length;k++) if(plans[k].id===PW_BUYING){sel=k; break;}
       // TRIAL SEEN 1226: which plans the App Store gave this Apple ID a free trial on (pw_tr_m1_y1 = both), counted once an opening
       onbEv('pw_tr'+plans.map(function(q){return '_'+(q.period==='month'?'m':q.period==='year'?'y':'o')+(pwTrial(q)?1:0);}).join('').slice(0,18));
       landed=performance.now(); paint(); if(PW_NOTE) pwMsg(PW_NOTE);
@@ -8473,34 +8480,35 @@ document.addEventListener('mousedown',pwdEarly,true); document.addEventListener(
    KONNOR 1230: his two payment screens (texts of Tue 29 Dec 2026, "Exactly what NeatEat uses but our version", "this one is solid"; Roham: "we'll just test
    yours"). Which one is the server's word (/onb/flags paywall_k, CRATE_PAYWALL_K in onbflags.py): "days" = the day by day one, "phones" = the three phones,
    "cards" = Duolingo's, "mix" = Duolingo's top over the days, "one" = that with
-   Home's pulsing button on top, each with "-white" for the white ground, "split" = half the phones each, kept per phone. Never on Android, never over a locked answer (that one
+   Home's pulsing button on top, "reg" = his screen for after the sale (KONNOR'S PAYWALL 1231: one big button and Monthly under it), each with "-white" for the white ground, "split" = half the phones each, kept per phone. Never on Android, never over a locked answer (that one
    shows the person's own edit) and never without a free trial in the store's own list: then it's D as before.
    Changed from his pictures: the price billed is the biggest price (Apple), there is no "we'll remind you" (nothing of ours sends one), and only plans the
    store really sells are listed. Stats: pwk_open_ / close_ / buy_ / paid_ + days or phones, beside the paywall's own. */
 var KX='', KX_PIC=null, KX_ROWS=null, KX_KEY='addify-pwk', KX_WAVE='<path transform="translate(256 262.144) scale(14.47203) translate(-14.95 -10)" d="M1.462 9.504C1.724 8.481 2.028 7.459 2.402 6.47C2.706 5.666 3.065 4.86 3.513 4.124C3.906 3.477 4.385 2.857 4.982 2.385C5.636 1.867 6.408 1.55 7.25 1.55C8.092 1.55 8.864 1.867 9.518 2.385C10.115 2.857 10.594 3.477 10.987 4.124C11.435 4.86 11.794 5.666 12.098 6.47C12.472 7.459 12.776 8.481 13.038 9.504C13.305 10.549 13.624 11.618 14.042 12.614C14.267 13.15 14.578 13.805 14.95 14.258C15.322 13.805 15.633 13.15 15.858 12.614C16.276 11.618 16.595 10.549 16.862 9.504C17.124 8.481 17.428 7.459 17.802 6.47C18.106 5.666 18.465 4.86 18.913 4.124C19.306 3.477 19.785 2.857 20.382 2.385C21.036 1.867 21.808 1.55 22.65 1.55C23.492 1.55 24.264 1.867 24.918 2.385C25.515 2.857 25.994 3.477 26.387 4.124C26.835 4.86 27.194 5.666 27.498 6.47C27.872 7.459 28.176 8.481 28.438 9.504C28.711 10.574 28.066 11.664 26.996 11.938C25.926 12.211 24.836 11.566 24.562 10.496C24.295 9.451 23.976 8.382 23.558 7.386C23.333 6.85 23.022 6.195 22.65 5.742C22.278 6.195 21.967 6.85 21.742 7.386C21.324 8.382 21.005 9.451 20.738 10.496C20.476 11.519 20.172 12.541 19.798 13.53C19.494 14.334 19.135 15.14 18.687 15.876C18.294 16.523 17.815 17.143 17.218 17.615C16.564 18.133 15.792 18.45 14.95 18.45C14.108 18.45 13.336 18.133 12.682 17.615C12.085 17.143 11.606 16.523 11.213 15.876C10.765 15.14 10.406 14.334 10.102 13.53C9.728 12.541 9.424 11.519 9.162 10.496C8.895 9.451 8.576 8.382 8.158 7.386C7.933 6.85 7.622 6.195 7.25 5.742C6.878 6.195 6.567 6.85 6.342 7.386C5.924 8.382 5.605 9.451 5.338 10.496C5.064 11.566 3.974 12.211 2.904 11.938C1.834 11.664 1.189 10.574 1.462 9.504Z" fill="#fff"/>';
 function kxSet(f){var v=f&&typeof f.paywall_k==='string'?f.paywall_k:'', c; KX='';
-  if(!STORE||PLAY||!/^(one|days|phones|cards|mix|split)(-white)?$/.test(v)) return;
+  if(!STORE||PLAY||!/^(reg|one|days|phones|cards|mix|split)(-white)?$/.test(v)) return;
   if(v.indexOf('split')===0){c=lsRaw(KX_KEY); if(c!=='days'&&c!=='phones'){c=Math.random()<.5?'days':'phones'; onbSet(KX_KEY,c);} v=c+v.slice(5);}
   KX=v; if(v.indexOf('phones')===0&&!KX_PIC) KX_PIC=['kx-scan','kx-find','kx-home'].map(function(n){return pwdPic(ENGINE+'/onb/ex/'+n+'.jpg',n);});
   if(!KX_ROWS) storeCall('products').then(function(ps){ps=(Array.isArray(ps)?ps:[]).filter(function(q){return q&&q.id&&q.price&&q.period;}); KX_ROWS=ps.some(function(q){return !!pwTrial(q);})?ps:null;},function(){});}
 function kxTrial(){var a=(TF_ROWS||KX_ROWS||[]).filter(function(q){return !!pwTrial(q);}); return a.length?pwTrial(a.filter(function(q){return q.period==='year';})[0]||a[0]):null;}
-function kxPick(c,D){if(D&&nyPwOn()) return 'ny'+(/-white$/.test(KX)?'-white':''); return KX&&!c.lock&&D&&!D.lock&&kxTrial()&&(KX.indexOf('phones')!==0||KX_PIC.every(pwdIn))?KX:'';}
+function kxReg(){return (TF_ROWS||KX_ROWS||[]).some(function(q){return q.period==='year'&&!!pwTrial(q);});}   // "reg" says free days for the yearly plan, so the yearly plan has to have them
+function kxPick(c,D){if(D&&nyPwOn()) return 'ny'+(/-white$/.test(KX)?'-white':''); return KX&&(KX.indexOf('reg')!==0||kxReg())&&!c.lock&&D&&!D.lock&&kxTrial()&&(KX.indexOf('phones')!==0||KX_PIC.every(pwdIn))?KX:'';}
 // the day the store bills: real dates beat "in 3 days" in the one published test of it
 function kxDay(t){var d=new Date(Date.now()+(t.unit==='day'?t.n:t.unit==='week'?7*t.n:30*t.n)*864e5); return d.toLocaleDateString('en-US',{month:'short',day:'numeric'});}
 function kxIcon(c){return '<svg class="'+c+'" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="kxg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8558F5"/><stop offset="1" stop-color="#481ED6"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#kxg)"/>'+KX_WAVE+'</svg>';}
 var KX_EDGE='<svg class="kxe" viewBox="0 0 393 58" preserveAspectRatio="none" aria-hidden="true" fill="currentColor"><path opacity=".28" d="M0 59L0.0 9.9L3.3 11.2L6.5 12.7L9.8 14.4L13.1 16.4L16.4 18.5L19.6 20.6L22.9 22.8L26.2 25.0L29.5 27.1L32.8 29.1L36.0 30.9L39.3 32.5L42.6 33.8L45.9 34.8L49.1 35.5L52.4 35.9L55.7 36.0L59.0 35.7L62.2 35.0L65.5 34.1L68.8 32.8L72.0 31.3L75.3 29.6L78.6 27.6L81.9 25.5L85.2 23.4L88.4 21.2L91.7 19.0L95.0 16.9L98.2 14.9L101.5 13.1L104.8 11.5L108.1 10.2L111.3 9.2L114.6 8.5L117.9 8.1L121.2 8.0L124.5 8.3L127.7 9.0L131.0 9.9L134.3 11.2L137.6 12.7L140.8 14.4L144.1 16.4L147.4 18.5L150.7 20.6L153.9 22.8L157.2 25.0L160.5 27.1L163.8 29.1L167.0 30.9L170.3 32.5L173.6 33.8L176.8 34.8L180.1 35.5L183.4 35.9L186.7 36.0L189.9 35.7L193.2 35.0L196.5 34.1L199.8 32.8L203.1 31.3L206.3 29.6L209.6 27.6L212.9 25.5L216.2 23.4L219.4 21.2L222.7 19.0L226.0 16.9L229.2 14.9L232.5 13.1L235.8 11.5L239.1 10.2L242.3 9.2L245.6 8.5L248.9 8.1L252.2 8.0L255.4 8.3L258.7 9.0L262.0 9.9L265.3 11.2L268.6 12.7L271.8 14.4L275.1 16.4L278.4 18.5L281.6 20.6L284.9 22.8L288.2 25.0L291.5 27.1L294.8 29.1L298.0 30.9L301.3 32.5L304.6 33.8L307.9 34.8L311.1 35.5L314.4 35.9L317.7 36.0L320.9 35.7L324.2 35.0L327.5 34.1L330.8 32.8L334.1 31.3L337.3 29.6L340.6 27.6L343.9 25.5L347.1 23.4L350.4 21.2L353.7 19.0L357.0 16.9L360.2 14.9L363.5 13.1L366.8 11.5L370.1 10.2L373.4 9.2L376.6 8.5L379.9 8.1L383.2 8.0L386.4 8.3L389.7 9.0L393.0 9.9L393 59Z"/><path opacity=".5" d="M0 59L0.0 16.2L3.3 15.2L6.5 14.5L9.8 14.1L13.1 14.0L16.4 14.3L19.6 15.0L22.9 15.9L26.2 17.2L29.5 18.7L32.8 20.4L36.0 22.4L39.3 24.4L42.6 26.6L45.9 28.8L49.1 31.0L52.4 33.1L55.7 35.1L59.0 36.9L62.2 38.5L65.5 39.8L68.8 40.8L72.0 41.5L75.3 41.9L78.6 42.0L81.9 41.7L85.2 41.0L88.4 40.1L91.7 38.8L95.0 37.3L98.2 35.6L101.5 33.6L104.8 31.6L108.1 29.4L111.3 27.2L114.6 25.0L117.9 22.9L121.2 20.9L124.5 19.1L127.7 17.5L131.0 16.2L134.3 15.2L137.6 14.5L140.8 14.1L144.1 14.0L147.4 14.3L150.7 15.0L153.9 15.9L157.2 17.2L160.5 18.7L163.8 20.4L167.0 22.4L170.3 24.4L173.6 26.6L176.8 28.8L180.1 31.0L183.4 33.1L186.7 35.1L189.9 36.9L193.2 38.5L196.5 39.8L199.8 40.8L203.1 41.5L206.3 41.9L209.6 42.0L212.9 41.7L216.2 41.0L219.4 40.1L222.7 38.8L226.0 37.3L229.2 35.6L232.5 33.6L235.8 31.6L239.1 29.4L242.3 27.2L245.6 25.0L248.9 22.9L252.2 20.9L255.4 19.1L258.7 17.5L262.0 16.2L265.3 15.2L268.6 14.5L271.8 14.1L275.1 14.0L278.4 14.3L281.6 15.0L284.9 15.9L288.2 17.2L291.5 18.7L294.8 20.4L298.0 22.4L301.3 24.4L304.6 26.6L307.9 28.8L311.1 31.0L314.4 33.1L317.7 35.1L320.9 36.9L324.2 38.5L327.5 39.8L330.8 40.8L334.1 41.5L337.3 41.9L340.6 42.0L343.9 41.7L347.1 41.0L350.4 40.1L353.7 38.8L357.0 37.3L360.2 35.6L363.5 33.6L366.8 31.6L370.1 29.4L373.4 27.2L376.6 25.0L379.9 22.9L383.2 20.9L386.4 19.1L389.7 17.5L393.0 16.2L393 59Z"/><path d="M0 59L0.0 36.0L3.3 33.8L6.5 31.7L9.8 29.6L13.1 27.8L16.4 26.1L19.6 24.7L22.9 23.5L26.2 22.7L29.5 22.2L32.8 22.0L36.0 22.2L39.3 22.7L42.6 23.5L45.9 24.7L49.1 26.1L52.4 27.8L55.7 29.6L59.0 31.7L62.2 33.8L65.5 36.0L68.8 38.2L72.0 40.3L75.3 42.4L78.6 44.2L81.9 45.9L85.2 47.3L88.4 48.5L91.7 49.3L95.0 49.8L98.2 50.0L101.5 49.8L104.8 49.3L108.1 48.5L111.3 47.3L114.6 45.9L117.9 44.2L121.2 42.4L124.5 40.3L127.7 38.2L131.0 36.0L134.3 33.8L137.6 31.7L140.8 29.6L144.1 27.8L147.4 26.1L150.7 24.7L153.9 23.5L157.2 22.7L160.5 22.2L163.8 22.0L167.0 22.2L170.3 22.7L173.6 23.5L176.8 24.7L180.1 26.1L183.4 27.8L186.7 29.6L189.9 31.7L193.2 33.8L196.5 36.0L199.8 38.2L203.1 40.3L206.3 42.4L209.6 44.2L212.9 45.9L216.2 47.3L219.4 48.5L222.7 49.3L226.0 49.8L229.2 50.0L232.5 49.8L235.8 49.3L239.1 48.5L242.3 47.3L245.6 45.9L248.9 44.2L252.2 42.4L255.4 40.3L258.7 38.2L262.0 36.0L265.3 33.8L268.6 31.7L271.8 29.6L275.1 27.8L278.4 26.1L281.6 24.7L284.9 23.5L288.2 22.7L291.5 22.2L294.8 22.0L298.0 22.2L301.3 22.7L304.6 23.5L307.9 24.7L311.1 26.1L314.4 27.8L317.7 29.6L320.9 31.7L324.2 33.8L327.5 36.0L330.8 38.2L334.1 40.3L337.3 42.4L340.6 44.2L343.9 45.9L347.1 47.3L350.4 48.5L353.7 49.3L357.0 49.8L360.2 50.0L363.5 49.8L366.8 49.3L370.1 48.5L373.4 47.3L376.6 45.9L379.9 44.2L383.2 42.4L386.4 40.3L389.7 38.2L393.0 36.0L393 59Z"/></svg>';
-function kxHTML(k,P,FB,must){if(k.indexOf('ny')===0) return nyPwHTML(k,FB); var t=kxTrial(), n=t.n+'-'+t.unit, un=t.n+' '+t.unit+(t.n===1?'':'s'), days=k.indexOf('days')===0, one=k.indexOf('one')===0, mix=one||k.indexOf('mix')===0, cards=mix||k.indexOf('cards')===0, w=/-white$/.test(k);
+function kxHTML(k,P,FB,must){if(k.indexOf('ny')===0) return nyPwHTML(k,FB); var t=kxTrial(), n=t.n+'-'+t.unit, un=t.n+' '+t.unit+(t.n===1?'':'s'), days=k.indexOf('days')===0, reg=k.indexOf('reg')===0, one=reg||k.indexOf('one')===0, mix=one||k.indexOf('mix')===0, cards=mix||k.indexOf('cards')===0, w=/-white$/.test(k);
   var foot='<button class="obcta" id="pwgo" type="button" disabled>Continue</button>', ok='<p class="kxok" id="kxok">'+IC.tick+'<span>No payment due now</span></p>', term='<p class="pwd-term" id="pwterm" hidden></p>',
     plans='<div class="pwplans" id="pwb" role="radiogroup" aria-label="Plans"></div>', end=FB+'<p class="pwelegal" id="pwlegal" hidden></p><p class="pwelinks"><a href="'+PW_TERMS+'" target="_blank">Terms of Use</a><a href="'+PW_PRIVACY+'" target="_blank">Privacy Policy</a><a href="#" id="pwr" role="button">Restore purchases</a></p>';
   var on=esc(kxDay(t)), list='<ol class="kxd" id="kxd"><li><b>Today</b>Everything unlocked.</li><li><b>Until '+on+'</b>Scan as many reels as you want.</li><li><b>'+on+', billing starts</b><span id="kxb">Cancel anytime.</span></li></ol>';
-  var top='<div class="pwes kx '+(days?'kx-t':mix?'kx-c kx-t kx-m'+(one?' kx-1':''):cards?'kx-c':'kx-p')+(w?' kxw':'')+'" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">';
+  var top='<div class="pwes kx '+(days?'kx-t':mix?'kx-c kx-t kx-m'+(one?' kx-1':'')+(reg?' kx-ny kx-reg':''):cards?'kx-c':'kx-p')+(w?' kxw':'')+'" role="dialog" aria-modal="true" aria-label="Addify Plus" tabindex="-1">';
   if(days) return top+'<button class="pwex kxl" id="pwx" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>'+
     '<div class="kxh"><h2 id="pwh">Start your '+esc(n)+' <em>FREE</em> '+(must?'<span class="nb">trial to continue</span>':'trial')+'</h2></div>'+
     list+
     pwMsgHTML('')+plans+'<i class="kxs"></i>'+ok+foot+term+end+'</div>';
   if(cards) return top+'<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button><span class="kxg" aria-hidden="true">PLUS</span>'+
     '<div class="kxt">'+(one?kxIcon('nyi'):'<div class="kxr" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 512 512">'+KX_WAVE+'</svg></div>')+'<h2 id="pwh">'+(one?'Find the exact edit in your reels':'Try Addify Plus')+' <em>Free for '+esc(un)+'</em></h2>'+KX_EDGE+'</div>'+(mix?list:'')+
-    pwMsgHTML('')+plans+(mix?ok:'<p class="kxn" id="kxok">Cancel anytime in the App Store</p>')+foot+term+end+'</div>';
+    pwMsgHTML('')+plans+(reg?'<i class="kxs"></i>':'')+(mix?ok:'<p class="kxn" id="kxok">Cancel anytime in the App Store</p>')+foot+term+(reg?'<button class="kxmo" id="kxmo" type="button" hidden></button>':'')+end+'</div>';
   return top+'<button class="pwex" id="pwx" type="button" aria-label="Close">'+IC.x+'</button>'+
     '<div class="kxh">'+kxIcon('kxi')+'<h2 id="pwh">We want you to try <span class="nb">Addify for free</span></h2></div>'+
     '<div class="kxp" role="img" aria-label="Three screens of the app: finding the edit, the match, and the Scan button"></div>'+
@@ -8509,7 +8517,7 @@ function kxHTML(k,P,FB,must){if(k.indexOf('ny')===0) return nyPwHTML(k,FB); var 
 function kxTry(q){var z=pwLike(q,0); return z?'Try for '+z:'Start free trial';}
 function kxFill(S){var r=S.querySelector('.kxp');if(r) KX_PIC.forEach(function(i){r.appendChild(i);});}
 /* after the shared core has drawn the plans: their prices this screen's way, and what the picked plan changes around them */
-function kxPay(o,plans,sel){if(o.k.indexOf('ny')===0){nyPwPay(o,plans[sel]); return;} var S=o.S, days=o.k.indexOf('days')===0, mix=/^(mix|one)/.test(o.k), cards=o.k.indexOf('cards')===0, q=plans&&plans[sel], t=pwTrial(q), g=function(i){return S.querySelector('#'+i);};
+function kxPay(o,plans,sel){if(o.k.indexOf('ny')===0){nyPwPay(o,plans[sel]); return;} var S=o.S, days=o.k.indexOf('days')===0, reg=o.k.indexOf('reg')===0, mix=reg||/^(mix|one)/.test(o.k), cards=o.k.indexOf('cards')===0, q=plans&&plans[sel], t=pwTrial(q), g=function(i){return S.querySelector('#'+i);};
   if(!q) return; S.classList.toggle('kxno',!t);
   [].forEach.call(S.querySelectorAll('.pwplan'),function(b,i){var p=plans[i], e=b.querySelector('.tpr'), m; if(b.kx||!p) return; b.kx=1; if(!days&&!cards&&!mix) return;
     e.innerHTML=esc(p.price)+'<small>/'+esc(pwPer(p))+'</small>'; m=p.period==='year'?pwMoney(p,pwAmount(p)/12):'';
@@ -8518,7 +8526,8 @@ function kxPay(o,plans,sel){if(o.k.indexOf('ny')===0){nyPwPay(o,plans[sel]); ret
     if(pwTrial(p)) b.insertAdjacentHTML('beforeend','<span class="kxf">'+esc(pwTrial(p).words)+'</span>');});
   g('pwgo').textContent=t?(days?'Start my '+t.n+'-'+t.unit+' free trial':kxTry(q)):'Continue';
   g('pwterm').innerHTML=(t?esc(t.words)+', then ':'')+'<b>'+esc(q.price+' a '+pwPer(q))+'</b>'; if(!cards) g('kxok').classList.toggle('kxoff',!t);
-  if(days||mix){g('kxd').classList.toggle('kxoff',!t); g('kxb').textContent=q.price+' a '+pwPer(q)+'. Cancel anytime.';}}
+  if(days||mix){g('kxd').classList.toggle('kxoff',!t); g('kxb').textContent=q.price+' a '+pwPer(q)+'. Cancel anytime.';}
+  if(reg){var mo=plans.filter(function(x){return x.period==='month';})[0], b=g('kxmo'); b.hidden=!mo; b.disabled=!!PW_BUYING; if(mo){b.innerHTML='Or <b>'+esc(mo.price+' a '+pwPer(mo))+'</b>'; b.onclick=function(){o.buy(mo);};}}}
 /* KX-PAY-END */
 var PW_PREVIEW=false;
 // EDIT LOCK 1219: ctx.lock is a locked scan's answer ("See the exact edit"): E2 shows that scan's edit, blurred, as its proof
@@ -8543,7 +8552,7 @@ function openPaywall(force,ctx){ctx=ctx||{};
     '<div class="pwecopy"><h2 id="pwh">'+CP[0]+'</h2><p class="pwesub">'+CP[1]+'</p></div>'+
     '<div class="pwebuy">'+pwBuyHTML('',FB)+'</div></div>';
   if(K) kxFill(ov); else if(D) pwdFill(ov,D);
-  if(K&&K.indexOf('ny')===0) nyPwTap();
+  if(K&&K.indexOf('ny')===0) nyPwTap(function(q){CO.buy(q);});
   ov.hidden=false; onbEv('pw_open'); if(TR) onbEv('trial_open'); if(OT&&!G) onbEv('onb_pw_open'); if(G) onbEv('tf_open_'+(OT?'run':ctx.tf||'tap')); if(D&&!K) onbEv('pwd_open'); if(K) onbEv('pwk_open_'+K.replace(/-.*/,''));   // PAYWALL STATS (Roham, 15 Dec): did they see it, tap buy, or close it
   var S=ov.querySelector('.pwes'); PWD_AT=performance.now(); if(D&&!K){S._pwd=D; pwdSafe(S,D); try{pwdClip(S,D);}catch(e){}} pwdSeen(S);
   try{S.focus({preventScroll:true});}catch(e){}
@@ -8560,7 +8569,7 @@ function openPaywall(force,ctx){ctx=ctx||{};
   // a pull that never gets its touchend (Notification Center or a call takes it over, a second finger lands) springs back too, and doesn't close
   if(D){var back=function(e){if(e.type==='touchstart'&&e.touches.length<2) return; y0=null; S.style.transition='transform .2s ease'; S.style.transform='';};
     S.addEventListener('touchcancel',back,{passive:true}); S.addEventListener('touchstart',back,{passive:true});}
-  var CO={p:'', S:S, alive:S, onb:false, d:!!D, k:K, tag:L?'lock_':TR?'trial_':G?'tf_':OT?'onb_pw_':'', one:one?one.id:'', rows:one?TF_ROWS:K&&K.indexOf('ny')===0?NYP.rows.slice():null, all:function(){
+  var CO={p:'', S:S, alive:S, onb:false, d:!!D, k:K, tag:L?'lock_':TR?'trial_':G?'tf_':OT?'onb_pw_':'', one:one?one.id:'', rows:one?TF_ROWS:K&&K.indexOf('ny')===0?NYP.rows.slice():K&&K.indexOf('reg')===0?(TF_ROWS||KX_ROWS).slice():null, all:function(){
     if(!CO.one) return; CO.one=''; S.classList.remove('pwd-one'); S.querySelector('h2').innerHTML=CP[0]; S.querySelector('.pwd-sub').innerHTML=CP[1]; pwdSafe(S,D);}};
   if(one) document.getElementById('pwall').onclick=function(){onbEv('tf_all'); PWD_AT=performance.now(); CO.all(); if(PW_REPAINT) PW_REPAINT();
     var r=S.querySelector('.pwplan[aria-checked="true"]'); if(r&&!r.disabled) try{r.focus({preventScroll:true});}catch(e){}};
@@ -8664,7 +8673,10 @@ if(TF_NEW) setTimeout(tfStore,0);                  // a share into the closed ap
 function tfPlan(){var a=(TF_ROWS||[]).filter(function(q){return !!pwTrial(q);}); return a.filter(function(q){return q.period==='year';})[0]||a[0]||null;}
 function tfCopy(q){var t=pwTrial(q); return ['Try Addify free for '+t.n+' '+t.unit+(t.n===1?'':'s'),'Unlimited scans. It searches SoundCloud and YouTube for the exact edit in your reel.'];}
 /* an amount written the way the store writes this plan's price ("24,99 €" at 7.49 -> "7,49 €"), or '' when it can't even write the price itself that way */
-function pwLike(q,v){var s=String((q&&q.price)||''), m=s.match(/\d(?:[\d.,'\u2019\s\u00a0\u202f]*\d)?/); if(!m) return '';
+function pwLike(q,v){var s=String((q&&q.price)||''), z=(s.match(/[\u0660\u06f0\u0966]|[\u0661-\u0669]|[\u06f1-\u06f9]|[\u0967-\u096f]/)||[''])[0].charCodeAt(0);
+  if(z){z=z<0x66a?0x660:z<0x6fa?0x6f0:0x966; var w=pwLike({price:s.replace(/./g,function(c){var i=c.charCodeAt(0)-z; return i>=0&&i<10?String(i):c==='\u066b'?'.':c==='\u066c'?',':c;}),amount:q.amount},v);   // the same price in the digits below, then back
+    return z===0x966?w.replace(/\d/g,function(c){return String.fromCharCode(z+ +c);}):w.replace(/\d(?:[\d.,]*\d)?/,function(t){return t.replace(/[\d.,]/g,function(c){return c==='.'?'\u066b':c===','?'\u066c':String.fromCharCode(z+ +c);});});}
+  var m=s.match(/\d(?:[\d.,'\u2019\s\u00a0\u202f]*\d)?/); if(!m) return '';
   var t=m[0], c=/[.,]\d\d$/.test(t)?t.charAt(t.length-3):'', g=((c?t.slice(0,-3):t).match(/\D/)||[''])[0],
     f=function(x){var a=(c?x.toFixed(2):String(x)).split('.'); return a[0].replace(/\B(?=(\d{3})+(?!\d))/g,g)+(a[1]?(c||'.')+a[1]:'');};
   return q.amount>0&&f(q.amount)===t&&(c||v%1===0)?s.replace(t,function(){return f(v);}):'';}
@@ -8691,11 +8703,15 @@ function nyTick(){var n=performance.now(); nyCard(); nyClock(); if(NY_DONE||!nyW
   if(!NY_AT){NY_AT=n; return;} if(n-NY_AT<NY_STILL) return; var k=NY_PW; NY_DONE=true;
   if(NYP_ON){if(nyPwOn()){if(NY_ON!=='owner') onbSet(NY_KEY,nyShown()+1); openPaywall(NY_ON==='owner'?true:undefined);} return;}   // NEW YEAR SALE 1230: the sheet is the paywall
   nyAsk(function(o){if(!o) return; if(k===NY_PW&&nyWho()&&nyClear()) nyShow(o);});}
+/* SALE IN THE APP 1231 (Konnor, Wed 30 Dec 2026: "See how Linemate's just pops up at bottom of screen"). True when buying the yearly plan here costs the first year's sale
+   price: the App Store gives this Apple ID free days on Monthly (so it may still have a first offer in our group) and none on Yearly, whose first offer is the sale's price
+   while the server says `direct`. No free days on either: it has had one, and the plan would cost its full price, so Claim opens the redeem page as before. */
+function nyDirect(ps,q){return !pwTrial(q)&&ps.some(function(x){return x&&x.period==='month'&&!!pwTrial(x);});}
 function nyAsk(then){var no=function(){then(null);};
   storeCall('products').then(function(ps){var q=(Array.isArray(ps)?ps:[]).filter(function(q){return q&&q.price&&q.amount>0&&q.period==='year';})[0]; if(!q){no(); return;}
     return fetch(ENGINE+'/onb/ny?p='+encodeURIComponent(q.price)+'&a='+encodeURIComponent(q.amount),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(j){
       var pr=j&&j.ok===true&&j.first>0&&/^https:\/\/apps\.apple\.com\/redeem\?/.test(j.link)?pwLike(q,j.first):'', off=pr?Math.floor((1-j.first/q.amount)*100+1e-9):0;
-      if(!pr||off<70){no(); return;} then({q:q,first:pr,cut:pwLike(q,Math.round((q.amount-j.first)*100)/100),off:off,link:j.link,ends:Array.isArray(j.ends)?j.ends:null,left:+j.left||0,trial:j.trial===true?pwTrial(q):null,rows:ps.filter(function(x){return x&&x.id&&x.price&&x.period;})});});}).catch(no);}
+      if(!pr||off<70){no(); return;} then({q:q,first:pr,cut:pwLike(q,Math.round((q.amount-j.first)*100)/100),off:off,link:j.link,ends:Array.isArray(j.ends)?j.ends:null,left:+j.left||0,direct:j.direct===true&&nyDirect(ps,q),trial:j.trial===true?pwTrial(q):null,rows:ps.filter(function(x){return x&&x.id&&x.price&&x.period;})});});}).catch(no);}
 function nyShow(o){NY_DONE=true; var d=document.createElement('div'), q=o.q, ttl=o.off+'% off your first year'; d.id='nyoff'; if(NY_ON!=='owner') onbSet(NY_KEY,nyShown()+1);
   d.innerHTML='<div class="nys" role="dialog" aria-modal="true" aria-label="'+ttl+'" tabindex="-1"><button class="nyx" id="nyx" type="button" aria-label="Close">'+IC.x+'</button>'+
     '<h2>'+ttl+'</h2><p class="nypr"><b>'+esc(o.first)+'</b><s><span class="vh">Was </span>'+esc(q.price)+'</s></p><p class="nywhat">Addify Plus Yearly. Unlimited scans.</p>'+
@@ -8750,8 +8766,8 @@ function nyCard(){var el=document.getElementById('nycard'), on=nyPwOn()&&(NY_ON=
   if(!NY_CS){NY_CS=true; nyEv('ny_card');}
   document.getElementById('nydeal').onclick=function(){nyEv('ny_deal'); openPaywall(NY_ON==='owner'?true:undefined);};
   document.getElementById('nycx').onclick=function(){nyEv('ny_cardx'); onbSet(NY_CX,nyDay()); nyCard();};}
-function nyPwTap(){var o=NYP, at=performance.now(); document.getElementById('nypgo').onclick=function(){if(PW_BUYING||performance.now()-at<500) return; if(!nyPwOn()){openPaywall(PW_PREVIEW||undefined); return;}   // over since it opened
-  onbEv('pwk_tap_ny'); nyEv('ny_tap'); onbSet(NY_TAP,Date.now()); NY_OUT=true; window.open(o.link,'_blank');};}
+function nyPwTap(buy){var o=NYP, at=performance.now(); document.getElementById('nypgo').onclick=function(){if(PW_BUYING||performance.now()-at<500) return; if(!nyPwOn()){openPaywall(PW_PREVIEW||undefined); return;}   // over since it opened
+  onbEv('pwk_tap_ny'); nyEv('ny_tap'); onbSet(NY_TAP,Date.now()); if(o.direct){buy(o.q); return;} NY_OUT=true; window.open(o.link,'_blank');};}
 function nyGone(){var d=document.getElementById('nyoff'); if(d) d.remove();}
 function nyPaid(){var t=+lsRaw(NY_TAP)||0; nyGone(); if(!t) return; onbSet(NY_TAP,null); if(Math.abs(Date.now()-t)<864e5) nyEv('ny_paid');}
 document.addEventListener('touchstart',function(){NY_AT=0;},{passive:true,capture:true});

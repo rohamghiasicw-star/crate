@@ -22,7 +22,7 @@ def switch():
     base = dict(T.LIVE); F.reload(base); off = [json.dumps(F.flags(w, ex=e)) for w in (None, "roham") for e in (True, False)]
     for v in ("", "off", "0", "yes", "cards;", "owners", "Mix white"):
         F.reload(dict(base, CRATE_PAYWALL_K=v, CRATE_SCAN_ROW=v)); check("switches %r: the answer is what it was" % v, off == [json.dumps(F.flags(w, ex=e)) for w in (None, "roham") for e in (True, False)])
-    for v in ("one", "days", "phones-white", "mix", "cards", "split"):
+    for v in ("reg-white", "one", "days", "phones-white", "mix", "cards", "split"):
         F.reload(dict(base, CRATE_PAYWALL_K=v)); check("paywall %s: everyone" % v, F.flags(None)["paywall_k"] == F.flags("roham")["paywall_k"] == v and "scan_row" not in F.flags(None))
     F.reload(dict(base, CRATE_PAYWALL_K="owners:mix-white", CRATE_SCAN_ROW="owners:wave")); a, b = F.flags(None), F.flags("roham")
     check("owners only", "paywall_k" not in a and "scan_row" not in a and b["paywall_k"] == "mix-white" and b["scan_row"] == "wave")
@@ -59,7 +59,17 @@ async def main():
                 check(nm + "the price billed is the biggest price", (s["top"] or "").startswith("$24.99"), s)
                 check(nm + "says free days, the price after, renewal, and has X, Terms, Privacy and Restore", all(w in s["t"] for w in ("3 days free, then $24.99 a year", "Auto-renews until cancelled", "Restore purchases")) and s["links"] == 3 and s["x"], s)
                 check(nm + "promises no reminder", "remind" not in s["t"].lower(), s["t"])
-                if z == "393":
+                if kind == "reg":
+                    w = await q.pg.evaluate("()=>[].filter.call(document.querySelectorAll('.pwes h2,.kxd li,.kxok,.pwes button,.pwd-term,.pwelegal,.pwelinks a'),function(e){var r=e.getBoundingClientRect(); return r.height>0&&getComputedStyle(e).visibility!=='hidden';}).map(function(e){return e.textContent.replace(/[\\s\\u00a0]+/g,' ').trim();}).filter(Boolean)")
+                    d = await q.pg.evaluate("()=>kxDay({n:3,unit:'day'})")
+                    check(nm + "Konnor's screen, every word in his order", w == ["Find the exact edit in your reels Free for 3 days", "TodayEverything unlocked.", "Until %sScan as many reels as you want." % d, d + ", billing starts$24.99 a year. Cancel anytime.", "No payment due now", "Try for $0.00", "3 days free, then $24.99 a year", "Or $4.99 a month",
+                          "Auto-renews until cancelled. Cancel anytime in your Apple ID settings at least 24 hours before renewal.", "Terms of Use", "Privacy Policy", "Restore purchases"], w)
+                    if os.environ.get("REG_SHOTS"): await q.pg.screenshot(path=os.path.join(os.environ["REG_SHOTS"], "%s-%s.png" % (k, z)))
+                    if z in ("393", "375"):
+                        y = z == "393"; await q.pg.wait_for_timeout(500); await q.pg.click("#pwgo" if y else "#kxmo"); await q.pg.wait_for_timeout(700)
+                        check(nm + ("the big button starts Yearly" if y else "the small one starts Monthly") + ", counted once, and both come back after a cancel", [e for e in q.evs if e in ("pw_buy_yearly", "pw_buy_monthly")] == ["pw_buy_yearly" if y else "pw_buy_monthly"] and q.evs.count("pwk_open_reg") == 1 and q.evs.count("pwk_buy_reg") == 1 and await q.pg.evaluate("()=>!document.getElementById('pwgo').disabled&&!document.getElementById('kxmo').disabled&&document.getElementById('pwgo').textContent==='Try for $0.00'"), q.evs[-12:])
+                        await q.pg.click("#pwx"); await q.pg.wait_for_timeout(300); check(nm + "the X closes it", await q.pg.evaluate("()=>document.getElementById('paywall').hidden") and "pwk_close_reg" in q.evs, q.evs[-6:])
+                elif z == "393":
                     await q.pg.click(".pwplan:nth-child(2)"); s = await q.pg.evaluate(LOOK); check(nm + "Monthly changes the price line", s["term"] == "3 days free, then $4.99 a month", s)
                     await q.pg.wait_for_timeout(500); await q.pg.click("#pwgo"); await q.pg.wait_for_timeout(700); check(nm + "the button buys the picked plan, counted once", q.evs.count("pwk_open_" + kind) == 1 and q.evs.count("pwk_buy_" + kind) == 1 and "pw_buy_monthly" in q.evs and "pwd_open" not in q.evs, q.evs[-12:])
                     await q.pg.click("#pwx"); await q.pg.wait_for_timeout(300); check(nm + "the X closes it", await q.pg.evaluate("()=>document.getElementById('paywall').hidden") and "pwk_close_" + kind in q.evs, q.evs[-6:])
@@ -69,8 +79,9 @@ async def main():
             async with gate:
                 q = await T.Phone().go(b, o, SZ["393"], fl=fl(k), **kw); await q.skip(); await q.pg.wait_for_timeout(900); r = await q.pg.evaluate(js); check(name, r is True and not q.errs, [r, q.errs]); await q.done()
         R = "TF_ROWS=null; KX_ROWS=null; "
-        await asyncio.gather(*[pay(k, z) for k in ("one-white", "days", "phones-white", "cards", "mix", "mix-white") for z in (SZ if k in ("one-white", "mix", "phones-white") else ("393", "375"))],
+        await asyncio.gather(*[pay(k, z) for k in (("reg-white", "reg") if os.environ.get("REG_ONLY") else ("reg-white", "reg", "one-white", "days", "phones-white", "cards", "mix", "mix-white")) for z in (SZ if k in ("reg-white", "one-white", "mix", "phones-white") else ("393", "375"))],
             noK("no free trial in the store's list: D as before", "mix", "()=>{%sreturn kxPick({},PWD.x)==='';}" % R), noK("a locked answer keeps its own screen", "mix", "()=>kxPick({lock:{}},PWD.x)===''&&kxPick({},PWD.x)==='mix'"),
+            noK("reg: free days on Monthly only, or on nothing: D as before", "reg-white", "()=>{var y=(TF_ROWS||KX_ROWS).map(function(q){q=Object.assign({},q); if(q.period==='year') delete q.trial; return q;}); if(kxPick({},PWD.x)!=='reg-white') return 'not on'; TF_ROWS=null; KX_ROWS=y; if(kxPick({},PWD.x)!=='') return 'monthly only'; KX_ROWS=null; return kxPick({},PWD.x)==='';}"),
             noK("three phones wait for their pictures", "phones", "()=>{KX_PIC=[new Image(),new Image(),new Image()]; return kxPick({},PWD.x)==='';}"),
             noK("split: one of the two, kept on the phone", "split", "()=>/^(days|phones)$/.test(KX)&&localStorage.getItem('addify-pwk')===KX"))
         async def row(k):

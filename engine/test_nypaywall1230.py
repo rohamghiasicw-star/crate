@@ -42,6 +42,8 @@ def switch():
     on(end="2027-01-03T00:00-05:00"); check("midnight is the day before", F.NYPW_ENDS == ["January 2", "Jan 2"], F.NYPW_ENDS)
     on(); r = ask(); check("the ask says when it ends and how long is left", r["ok"] and r["left"] == int(DAY / 2) and len(r["ends"]) == 2 and r["trial"] is False, r)
     check("after its end the ask has no word of it", "ends" not in ask(t=NOW + DAY * .6) and ask(t=NOW + DAY * .6)["ok"])
+    for v, a, b in (("", None, None), ("off", None, None), ("yes", None, None), ("owners", None, True), ("all", True, True)): on(CRATE_NY_DIRECT=v); check("direct %r" % v, [ask().get("direct"), ask("roham").get("direct")] == [a, b])
+    on(); check("a phone in French writes the store's dollars its own way, and other dollars never fit", [F.ny(None, p, "24.99", now=NOW)["ok"] for p in ("24,99\u00a0$US", "24,99 $", "24,99 $CA", "24,99 $AU")] == [True, True, False, False])
     on(CRATE_NY_BELOW="1.2"); n, f = NOW, lambda who, ua: (setattr(time, "time", lambda: n), F.flags(who, ua=ua), setattr(time, "time", real))[1]
     check("only below 1.2: 1.1 has it, 1.2 and 1.2.1 don't, an owner's 1.2 does", [("ny_pw" in f(w, T.UA(v)), ask(w, T.UA(v))["ok"]) for w, v in ((None, "1.1"), (None, "1.2"), (None, "1.2.1"), ("roham", "1.2"))] == [(True, True), (False, False), (False, False), (True, True)])
     check("and 1.2 still starts new people with the trial", (F.reload(dict(os.environ, CRATE_TRIAL_FIRST="all")), F.trial_first(None, T.UA("1.2")))[1] is True); on()
@@ -95,6 +97,21 @@ async def main():
             await q.js("()=>document.dispatchEvent(new Event('visibilitychange'))"); s = await q.js(LOOK); check("back without buying: it's still there", s["up"] and "ny_back" in q.evs, q.evs)
             await q.js("()=>{window.__pwm.pro=true;}"); await q.pg.wait_for_function("()=>document.getElementById('paywall').hidden", timeout=7000); await q.end("bought in the App Store: it closes, Plus is on, and it's counted", (await q.tf())["pill"] == "Unlimited" and "ny_paid" in q.evs, q.evs)
 
+        async def direct():
+            """SALE IN THE APP 1231: Claim buys the yearly plan right there, only where its first year is the App Store's own first offer"""
+            NOY = "var _p=storeCall; storeCall=function(op,x){return _p(op,x).then(function(r){if(op==='products'&&Array.isArray(r)) r.forEach(function(q){if(%s) {delete q.trial; delete q.trialValue; delete q.trialUnit;}}); return r;});}; NYP=null; nyPwSet({ny_pw:true});"
+            async def at(cond, **k):
+                q, s = await ph(js=None, **k); await q.js("()=>{%s}" % (NOY % cond)); await q.pg.wait_for_timeout(500); await q.js("()=>openPaywall()"); await q.pg.wait_for_timeout(700); return q, await q.js(LOOK)
+            on(CRATE_NY_DIRECT="all")
+            q, s = await at("q.period==='year'", pwm={"buy": "success"}); w = await q.js("()=>[NYP.direct,window.__open.length]"); await q.pg.click("#nypgo"); await q.pg.wait_for_timeout(800); a = await q.js(LOOK)
+            await q.end("sale in the app: Claim buys Yearly, no page opens, Plus closes it, all counted", s["up"] and s["w"][:4] == WORDS[:4] and s["w"][7] == WORDS[7] and w == [True, 0] and await q.js("()=>window.__open.length") == 0 and [e for e in q.evs if e.startswith("pw_buy_")] == ["pw_buy_yearly"] and all(q.evs.count(e) == 1 for e in ("ny_tap", "pwk_tap_ny", "pwk_buy_ny", "pw_paid_yearly", "ny_paid")) and not a["up"], [s, w, a, q.evs])
+            q, s = await at("q.period==='year'"); await q.pg.click("#nypgo"); await q.pg.wait_for_timeout(700); a = await q.js(LOOK); t = await q.js("()=>[localStorage.getItem('addify-ny-tap'),document.getElementById('nypgo').disabled,document.getElementById('pwgo').disabled]")
+            check("cancelled: the screen is as it was and the tap is forgotten", a["up"] and a["w"][8] == "Or $4.99 a month" and t == [None, False, False] and "pw_cancel_yearly" in q.evs and "ny_paid" not in q.evs, [a, t, q.evs]); await q.pg.click("#pwgo"); await q.pg.wait_for_timeout(600); await q.end("and the small button still buys Monthly", "pw_buy_monthly" in q.evs, q.evs)
+            q, s = await at("q.period==='year'", pwm={"buy": "never"}); await q.pg.click("#nypgo"); await q.pg.wait_for_timeout(400); t = await q.js("()=>{document.getElementById('pwx').click(); openPaywall(); return new Promise(function(r){setTimeout(function(){r([document.getElementById('nypgo').disabled,document.getElementById('pwgo').disabled,document.getElementById('pwgo').textContent]);},500);});}"); await q.end("Apple's sheet still up: reopened, both buttons are off and Monthly is still Monthly", t == [True, True, "Or $4.99 a month"], t)
+            for nm, c in (("the free days are still on Yearly", "false"), ("no free days on either (this Apple ID has had its first offer)", "true")):
+                q, s = await at(c); w = await q.js("()=>NYP.direct"); await q.pg.click("#nypgo"); await q.pg.wait_for_timeout(500); await q.end(nm + ": the redeem page, never a full-price sheet", w is False and await q.js("()=>window.__open.length") == 1 and "pw_buy" not in q.evs, [w, q.evs])
+            on(); q, s = await at("q.period==='year'"); await q.pg.click("#nypgo"); await q.pg.wait_for_timeout(500); await q.end("switch off: the redeem page", await q.js("()=>window.__open.length") == 1 and "pw_buy" not in q.evs, q.evs)
+
         async def month():
             q, s = await ph(pwm={"buy": "success"}); await q.pg.click("#pwgo"); await q.pg.wait_for_timeout(700); s = await q.js(LOOK); await q.end("the small button buys Monthly, never Yearly, and Plus closes it", "pw_buy_monthly" in q.evs and "pw_buy_yearly" not in q.evs and "pwk_buy_ny" in q.evs and "pwk_paid_ny" in q.evs and not s["up"] and await q.js("()=>window.__open.length") == 0, [s, q.evs])
             q, s = await ph(); await q.pg.click("#pwgo"); await q.pg.wait_for_timeout(600); s = await q.js(LOOK); await q.end("Apple's sheet cancelled: everything is back as it was", s["up"] and s["w"][8] == "Or $4.99 a month" and not await q.js("()=>document.getElementById('nypgo').disabled||document.getElementById('pwgo').disabled"), s)
@@ -125,6 +142,6 @@ async def main():
         async def trial():
             on(d=N.GOOD); q, s = await ph(); await q.end("an offer that comes on top of the trial says so", s["up"] and s["w"][7] == "3 days free, then $7.49 for year one, then $24.99 a year", s); on()
         await trial(); on(); await asyncio.gather(*[go(size(z)) for z in SZ], *[go(card(z)) for z in SZ], go(auto()), *[go(c) for c in (buy(), month(), close(), lock(), money(), off("our answer doesn't come", ask="fail"), off("a price that isn't on the list", pwm={"price": ["$4.99", 4.99, "$26.99", 26.99]}), off("after its end", now=NOW + DAY * .6), off("after the whole offer", now=NOW + 2 * DAY))])
-        await go(owner()); on(CRATE_TRIAL_FIRST="all"); await go(first()); print("DONE", P.n, "checks,", P.bad, "bad", flush=True); os._exit(1 if P.bad else 0)
+        await go(owner()); await go(direct()); on(CRATE_TRIAL_FIRST="all"); await go(first()); print("DONE", P.n, "checks,", P.bad, "bad", flush=True); os._exit(1 if P.bad else 0)
 
 if __name__ == "__main__": switch(); asyncio.run(main())
