@@ -6056,7 +6056,7 @@ def _corr_said_speed(corr, c):
     return said if abs(math.log2(float(v) / said)) <= _TEMPO_EXACT else None
 
 
-def _corr_song_links(res, was):
+def _corr_song_links(res, was, most=None):
     """tt-1229: the store links, the preview and the cover were looked up for the song Shazam named (`was`: song,
     artist). When a TikTok correction names another one, they are looked up again for it, or taken off: Shazam called
     reel16 "Heart Attack" by luvletter, the edit is of Demi Lovato's. Never raises."""
@@ -6064,7 +6064,13 @@ def _corr_song_links(res, was):
     try:
         if key(*was) == key(res.get("base_song"), res.get("base_artist")):
             return
-        lk = L.official_links(res.get("base_song"), res.get("base_artist")) or {}
+        if most is None:
+            lk = L.official_links(res.get("base_song"), res.get("base_artist")) or {}
+        else:                                   # `most` seconds at most (CRATE_PRODUCER_TRACKS)
+            x = ThreadPoolExecutor(max_workers=1)
+            f = x.submit(L.official_links, res.get("base_song"), res.get("base_artist"))
+            x.shutdown(wait=False)
+            lk = f.result(timeout=most) or {}
     except Exception:
         lk = {}
     res["links"], res["preview_url"] = lk.get("links") or [], lk.get("preview")
@@ -6795,6 +6801,43 @@ def _proof_pick(top, rows, gates, rev, two=False, own=(), now=time.monotonic, se
         if not why:
             return c, log
     return None, log
+
+
+# CRATE_PRODUCER_TRACKS (producer-0102), default OFF. See crate_engine.PRODUCER_TRACKS: `lane` reads the other tracks of the producer Shazam named.
+# Asked once, after every rule that can crown. What it hands over is proven by its own reading (reversed copy included) and still meets the
+# tempo, EQ, rendition and floor gates here. An answer on the card, a clip of two songs or no time left: the lane is stopped, nothing of it used.
+PRODUCER_LINK_S, PRODUCER_STORE_S = 1.3, 0.5        # of E.PRODUCER_WAIT: kept for the link check and the store links, and for those alone
+
+
+def _producer_take(lane, top, two, left, gates, dead, now=time.time):
+    """-> (the proven row or None, why not). gates(row) -> why it is refused or None. dead(url, seconds) -> is the page gone, None = no answer.
+    `left`: what the scan has left. Never longer than E.PRODUCER_WAIT in all; the lane is through when this returns."""
+    end = now() + min(E.PRODUCER_WAIT, left)
+    try:
+        if top is not None:
+            return None, "answered"
+        if two:
+            return None, "two songs"
+        if end - now() <= PRODUCER_LINK_S:
+            return None, "no time"
+        c = lane.take(end - now() - PRODUCER_LINK_S)
+        if c is None:
+            return None, lane.why
+        why = gates(c)
+        if not why:
+            d = dead(c.get("url"), max(0.0, end - now() - PRODUCER_STORE_S))
+            why = "no answer from its link" if d is None else "the upload is gone" if d else None
+        return (None, why) if why else (c, None)
+    finally:
+        lane.done()
+
+
+def _producer_card(c, names):
+    """(song, artist) the card shows for a crowned track of the producer's: its own title, without his name in front of it."""
+    t = (c.get("title") or "").strip()
+    by = next((n for n in names if E._producer_key(n) == E._producer_key(re.sub(r"\s+-\s+Topic$", "", c.get("uploader") or ""))), c.get("uploader"))
+    m = re.match(r"(.+?)\s+[-\u2013|]\s+(.+)$", t)
+    return (m.group(2) if m and E._producer_key(m.group(1)) == E._producer_key(by) else t), by
 
 
 def _kept_section(c):
@@ -10169,6 +10212,37 @@ def _phase2(ctx, on_cand=None):
                            crowned=(top or {}).get("url"), rows=_pl_log)
                 except Exception as _plex:
                     E.tlog("proof_lead", 0.0, url=key[:120], error=type(_plex).__name__)
+            _pt = edit.get("producer_lane")
+            if _pt is not None:
+                # CRATE_PRODUCER_TRACKS: the last rule. Never raises: any failure is today's answer.
+                _pt_t, _pt_row, _pt_why = time.time(), None, None
+                try:
+                    def _pt_gates(c):
+                        _w, _s = _crown_tempo_mismatch(c, measured, base_title, res=res)
+                        return (_w or ("another speed" if _s is not None else None)
+                                or _crown_contradicts(c, _gate_label, mdir, measured=measured, named=base_title, title_rules=False)
+                                or _crown_other_song(c, base_title, _reup, res)
+                                or _rendition_original_why(c, res.get("rendition"))
+                                or _crown_fp_floor(c, None))
+                    _pt_row, _pt_why = _producer_take(_pt, top, bool(mash), t0 + SCAN_DEADLINE_S - 10.0 - time.time(), _pt_gates, _dead_in)
+                    if _pt_row is not None:
+                        _pt_fig = bool(_FIG_PITCH.search(_fig_label(res, measured, _reup, _pt_row, None) or ""))
+                        _pt_cand = _cand_row(_pt_row)
+                        top, _source_v, res["fig_pitched"] = _pt_row, None, _pt_fig
+                        candidates[:] = [_pt_cand if _r.get("url") == top.get("url") else _r for _r in candidates]
+                        verified[:] = [top if c.get("url") == top.get("url") else c for c in verified]      # in place: _gate_rows zips the two
+                        if not any(c is top for c in verified):
+                            verified.append(top)
+                        for _i in [i for i, (_w, _c) in _rejects.items() if _c.get("url") == top.get("url")]:
+                            _rejects.pop(_i)
+                        for _k in ("unsure", "weak_exact", "crown_rejected", "crown_by_figure"):
+                            res.pop(_k, None)
+                except Exception as _ptex:
+                    _pt.done()
+                    _pt_why = "error " + type(_ptex).__name__
+                if _pt_why != "answered" or _pt.launched:
+                    E.tlog("producer_tracks", time.time() - _pt_t, url=key[:120], crowned=(_pt_row or {}).get("url"),
+                           **dict(_pt.log(), why=_pt_why))
             if top is None:
                 # every row above the bar was refused - report the FIRST refusal, which is
                 # the one about the strongest candidate and the one worth showing.
@@ -10471,6 +10545,8 @@ def _phase2(ctx, on_cand=None):
             # The card then names that song, as posted, instead of the vote's pick.
             try:
                 _named = _proven_name(fp, src, top, exact)
+                if _named is None and top is not None and top.get("producer_lane"):     # CRATE_PRODUCER_TRACKS
+                    _named = _producer_card(top, _pt.plan["names"]) + ("producer_tracks",)
                 if _named:
                     res["base_from_lane"] = {"was": res.get("base_song"),
                                              "was_artist": res.get("base_artist"),
@@ -10480,6 +10556,9 @@ def _phase2(ctx, on_cand=None):
                     E.tlog("base_from_lane", 0.0, lane=_named[2], base=(_named[0] or "")[:60],
                            artist=(_named[1] or "")[:40],
                            was=(res["base_from_lane"]["was"] or "")[:60])
+                    if _named[2] == "producer_tracks":      # the store links, the cover and the preview were the other song's
+                        _corr_song_links(res, (res["base_from_lane"]["was"], res["base_from_lane"]["was_artist"]),
+                                         most=max(0.3, _pt_t + E.PRODUCER_WAIT - time.time()))
             except Exception as _bex:
                 E.tlog("base_from_lane", 0.0, error=type(_bex).__name__)
 
@@ -10657,6 +10736,8 @@ def _phase2(ctx, on_cand=None):
                 pass
         E.hunt_hook_set(None)                               # PROGRESS 2026-09-29
         E.hunt_rows_set(None)                               # WAIT CARD 1223
+        if isinstance(edit, dict) and edit.get("producer_lane") is not None:
+            edit["producer_lane"].done()                    # CRATE_PRODUCER_TRACKS: on every path, before its folder goes
         # COLLECT THE REFERENCE HUNT BEFORE THE TEMP DIR IT WRITES INTO IS REMOVED.
         # This is a RETENTION guard, not tidiness: it downloads audio into src["tmp"],
         # and audio that lands there after _cleanup has run is audio this server kept.

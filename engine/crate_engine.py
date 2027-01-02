@@ -1462,6 +1462,15 @@ def _yt_whole_land(w, stem, dst, seconds, done):
     return False
 
 
+# CRATE_CORR_CK_FIRST (2 January 2027), default OFF. On the server YouTube only opens through a login, and a scan
+# has 6 such downloads. They went to the first 6 YouTube rows in line, so an owner's saved answer that came 7th was
+# never opened: "did not verify against the clip (core 0.000)", twice in one night, on an upload that reads core
+# 1.000 fp 0.988 at its saved place. With the switch on a saved answer takes the first slot, and when the slots are
+# already gone it gets one of its own (CORR_CK_MAX a scan). A scan with no saved answer is unchanged.
+CORR_CK_FIRST = _speed_flag("CRATE_CORR_CK_FIRST", False)
+CORR_CK_MAX = 2
+
+
 class _YtCkfScan(object):
     """One per find_edit call: cookie downloads spent (in all and per account), the rows reserved
     for one, the urls already tried and which wavs a cookie download made. `cap` = YT_CKF_PER_SCAN
@@ -1472,6 +1481,8 @@ class _YtCkfScan(object):
         self.cap = YT_CKF_PER_SCAN if cap is None else cap
         self.per = {}             # path -> cookie downloads this scan spent on that account
         self.picked = []          # urls, in reservation order (at most self.cap)
+        self.own = 0              # CRATE_CORR_CK_FIRST: saved answers that hold a slot
+        self.over = set()         # ...and those that got one past the cap (_ytckf_take)
         self.tried = set()
         self.paths = set()
         self.whole = {}           # CRATE_YT_WHOLE: url -> the whole-track request (_SeekRun.whole_want)
@@ -1481,6 +1492,17 @@ class _YtCkfScan(object):
         download order). -> the urls newly reserved."""
         new = []
         with _YTCKF_LOCK:
+            if CORR_CK_FIRST:
+                for c in rows:             # an owner's saved answer first, past the cap when the slots are gone
+                    u = (c or {}).get("url") or ""
+                    if (self.own < CORR_CK_MAX and u and (c or {}).get("correction") and _is_yt_row(c)
+                            and u not in self.picked):
+                        self.own += 1
+                        if len(self.picked) >= self.cap:
+                            self.cap += 1
+                            self.over.add(u)
+                        self.picked.append(u)
+                        new.append(u)
             for c in rows:
                 if len(self.picked) >= self.cap:
                     break
@@ -1547,7 +1569,10 @@ def _ytckf_take(scan, url):
         with _YTCKF_LOCK:
             if scan.n >= scan.cap or url in scan.tried:
                 return None
-            if scan.per.get(p, 0) >= YT_CKF_PER_SCAN or not _ytckf_room(acct, now):
+            # CRATE_CORR_CK_FIRST: a slot past the cap is past the account's own too. With one account usable the scan's
+            # 6 are all that account's, so the slot was held and every account refused it
+            over = len(scan.over) if url in scan.over else 0
+            if scan.per.get(p, 0) >= YT_CKF_PER_SCAN + over or not _ytckf_room(acct, now):
                 continue
             scan.n += 1
             scan.per[p] = scan.per.get(p, 0) + 1
@@ -12145,7 +12170,7 @@ class _RecallLane(object):
         self.seek = (_seek_run() if (SEEK_MOFF and SECT_RECALL and prefix in ("rc", "tg", "hd", "so", "pk", "dp"))
                      else None)
         self.idx0 = {"rc": 700000, "tg": 720000, "hd": 760000, "so": 780000, "pk": 800000,
-                     "mp": 820000, "dp": 860000, "sr": 880000, "ll": 900000}.get(prefix, 740000)
+                     "mp": 820000, "dp": 860000, "sr": 880000, "ll": 900000, "pt": 920000}.get(prefix, 740000)
         self.settle = _SETTLE.current() if SETTLE_SHADOW else None   # CRATE_SETTLE_SHADOW (read only)
 
     @property
@@ -12230,7 +12255,8 @@ class _RecallLane(object):
         # (BUDGET_CAPS, no ceiling on these kinds: the lanes have three rows each at most), nor a warm
         # yt-dlp worker
         _LANE_TL.dl_kind = {"so": "slot_download", "dp": "slot_download", "pk": "pick_download",
-                             "mp": "pick_download", "sr": "pick_download", "ll": "pick_download"}.get(self.prefix)
+                             "mp": "pick_download", "sr": "pick_download", "ll": "pick_download",
+                             "pt": "pick_download"}.get(self.prefix)
         if self.prefix not in ("hd", "so"):     # CRATE_HEARD_LINE's late rows and CRATE_SONG_SLOTS keep full priority
             self._yield_cpu(inf, idle=self.prefix in ("pk", "dp"))
         _row = None
@@ -13087,6 +13113,254 @@ class _LastLook(_SiteLane):
         self.waited = round(time.time() - t0, 2)
         self.close()
         return site_first(list(self.got))[:2]
+
+
+# CRATE_PRODUCER_TRACKS (producer-0102, Friday 1 January 2027), default OFF. SHAZAM NAMED THE WRONG TRACK OF THE RIGHT PRODUCER. Small tekk and
+# phonk producers put one beat under many tracks. A 17.6 s reel plays one of them; Shazam answered in one window only, with another track of his, the
+# hunt spent 26 s on that name and the card named it with nothing proven. The right track was 1st on YouTube and 2nd on SoundCloud for "<producer>
+# slowed", at fp 0.955 against 0.587 reversed; five others of his, the one Shazam named included, read 0.51 to 0.56.
+# When a scan is about to end like that and Shazam's hit is an edit, the producer's own tracks are searched ("<producer> <speed word>" and
+# "<producer>") and read whole by _SiteLane's reader at its bars (fp PROOF_FP, core CORE_SAME, the clip's own speed on both readings, SITE_BASS,
+# SEEK_REV_GAP over the reversed copy). A name only decides what is READ: same uploader, and which first. The crown gates run on what proves.
+#   - A track that names another song than Shazam did has to print PRODUCER_FP, not PROOF_FP: nothing but the sound speaks for it.
+#   - Two songs of his that print within FP_LEAD of each other share the sound the clip plays. Neither is crowned.
+#   - A SoundCloud copy locked by its label is left alone and the track's YouTube copy is read on a login of the lane's own (PRODUCER_YT, on
+#     top of the scan's, inside the hour's limit).
+# WHEN. The reads start as the hunt's last joins begin, when no row can be crowned yet, so most of the lane runs inside time the scan spends
+# anyway. The server asks for it once, after every rule that can crown: with an answer on the card the lane is stopped and nothing of it is
+# used; without one the scan waits PRODUCER_WAIT at most, link check included.
+PRODUCER_TRACKS = _speed_flag("CRATE_PRODUCER_TRACKS", False)
+PRODUCER_WAIT = float(os.environ.get("CRATE_PRODUCER_WAIT") or 8.0)     # seconds it may add to a scan
+PRODUCER_READS = 3              # tracks read at once, and read at all unless one is locked
+PRODUCER_TRIES = 10             # tracks asked for: a locked one gives its place to the next
+PRODUCER_YT = 3                 # of them from YouTube
+PRODUCER_SEARCH_WAIT = 4.0
+PRODUCER_FP = 0.90              # PROOF_LEAD's figures: another version at the clip's speed reads 0.81 to 0.89, the right upload mostly 0.92 and up
+PRODUCER_RIVAL = 1.5            # once one track proves, the others being read get this long to prove too
+PRODUCER_MADE = 3               # an edit maker: at least this many of his tracks found are edits, and a third of them. Of anybody else only the
+                                # song Shazam named is read: a singer's other songs are not on that beat, his own slowed copy may be unopened
+_PRODUCER_EDIT = re.compile(r"tekk|\b(?:super ?|ultra ?)?slowed\b|\bsped ?up|\bspeed ?up|\bnightcore|\bdaycore|\bphonk|\bhoodtrap|\bmylancore"
+                            r"|\bhardstyle|\bjersey ?club|\bbass ?boost|\breverb", re.I)
+_PRODUCER_NOT_NAME = {"official", "music", "topic", "vevo", "channel"}
+_PRODUCER_SPEED = re.compile(r"\b(super|ultra|slowed|slow|daycore|sped|speed|nightcore)\b", re.I)
+
+
+def _producer_key(s):
+    """A producer's name as one run of letters and digits, any alphabet: "KVARN_MANE - Topic" is "kvarnmane"."""
+    import unicodedata
+    t = unicodedata.normalize("NFKC", (s or "").translate(_STYLE_MAP)).casefold()
+    w = re.findall(r"\w+", t.replace("_", " "))
+    return "".join([x for x in w if x not in _PRODUCER_NOT_NAME] or w)
+
+
+def _producer_speed(t):
+    """The speed words of a title: {"super", "slowed"}."""
+    return {{"slow": "slowed", "speed": "sped"}.get(w, w) for w in _PRODUCER_SPEED.findall(fold_name(t or "").lower())}
+
+
+def _producer_song(t):
+    """What a title calls the song: no brackets, no speed words. "LAKE TEKK - Super Slowed" and "LAKE TEKK" are one song."""
+    t = re.sub(r"[\(\[].*?[\)\]]", " ", fold_name(t or "") or (t or "")).lower()
+    return " ".join(w for w in re.findall(r"\w+", t) if w not in ("super", "ultra", "slowed", "slow", "daycore", "sped", "speed", "up", "nightcore",
+                                                                "reverb", "version"))
+
+
+def producer_plan(base_title, base_artist, pair=None):
+    """-> {names, queries, speed} when Shazam's hit is an edit with a maker to search for, else None. Zero network."""
+    if not base_title or not base_artist or pair or not _PRODUCER_EDIT.search(fold_name(base_title)):
+        return None
+    names = []
+    for n in re.split(r",|&|\bfeat\.?|\bft\.?|\s[x×]\s", base_artist, flags=re.I):
+        n = " ".join(n.split())
+        if len(_producer_key(n)) >= 3 and _producer_key(n) not in [_producer_key(x) for x in names]:
+            names.append(n)
+    if not names:
+        return None
+    sp = _producer_speed(base_title)
+    word = "slowed" if sp & {"slowed", "daycore"} else "sped up" if sp & {"sped", "nightcore"} else ""
+    names = names[:2]
+    return {"names": names, "speed": sp, "title": base_title,
+            "queries": [q for n in names for q in (("%s %s" % (n, word),) if word else ()) + (n,)]}
+
+
+def producer_search(queries, wait=PRODUCER_SEARCH_WAIT):
+    """SoundCloud and YouTube for every query, all at once -> ([(row, place in its search)], per). Never waits past `wait`."""
+    jobs = [(q, f) for q in queries for f in (_sc_api_search, lambda q: _run_search(("ytsearch20:", "youtube", q)))]
+    ex = ThreadPoolExecutor(max_workers=max(1, len(jobs)), thread_name_prefix="producer-search")
+    futs = [ex.submit(f, q) for q, f in jobs]
+    ex.shutdown(wait=False)
+    _cf_wait(futs, timeout=wait)
+    found, per = [], []
+    for f in futs:
+        try:
+            r = (f.result() or []) if f.done() else None
+        except Exception as e:
+            per.append(type(e).__name__)
+            continue
+        per.append(None if r is None else len(r))
+        found += [(c, i) for i, c in enumerate(r or [])]
+    return found, per
+
+
+def producer_tracks(found, plan, pool=(), heard=()):
+    """The producer's own tracks among `found`, in the order they are read -> [{title, song, sc, yt}], why none. His: the uploader IS the name
+    Shazam gave; a title that mentions him on another account is not. `pool`: the hunt's rows; one it has read, or could not get from
+    SoundCloud, is not asked for again. `heard`: what Shazam heard in the reel. Order: the very song Shazam named at its speed (locked or never
+    opened, or the hunt would have it), a title with a word of another song heard, the clip's speed words, then the searches' own order."""
+    who = {_producer_key(n) for n in plan["names"]}
+    mine = [(c, i) for c, i in found if c.get("url") and _producer_key(re.sub(r"\s+-\s+Topic$", "", c.get("uploader") or "")) in who
+            and "/channel/" not in c["url"] and _dur_s(c) >= 24.0]
+    urls = {c["url"]: c.get("title") or "" for c, _i in mine}
+    made = sum(1 for t in urls.values() if _PRODUCER_EDIT.search(fold_name(t)))
+    maker = made >= PRODUCER_MADE and made * 3 >= len(urls)
+    # a failed download is scored 0.0 and has no file. A YouTube one failed for want of a login, most often: that one is asked again
+    had = {c.get("url") for c in pool or () if (not _ll_head_only(c) if c.get("path") else c.get("source") == "soundcloud" and c.get("_done"))}
+    base = _producer_song(plan["title"])
+    stems = {w for h in heard or () for w in re.findall(r"[a-z]+", fold_name(re.sub(r"[\(\[].*?[\)\]]", " ", h or "")).lower())
+             if len(w) >= 5 and w not in _OTHER_TRACK_SKIP and w not in base}
+    by = {}
+    for c, i in mine:
+        t = c.get("title") or ""
+        if c["url"] in had or _is_compilation(c) or OTHER_RENDITION.search(fold_name(t)) or _dur_s(c) > YT_WHOLE_MAX_S:
+            continue
+        k = (_producer_song(t), tuple(sorted(_producer_speed(t))))
+        if not maker and k[0] != base:
+            continue
+        g = by.setdefault(k, {"title": t, "song": k[0], "sc": None, "yt": None, "at": i})
+        g["at"] = min(g["at"], i)
+        s = "yt" if c.get("source") == "youtube" else "sc"
+        g[s] = g[s] or c
+    same = lambda g: _producer_speed(g["title"]) == plan["speed"]
+    out = sorted(by.values(), key=lambda g: (not (g["song"] == base and same(g)),
+                                             not any(w in g["song"] for w in stems) or not same(g), not same(g), g["at"]))
+    return out, None if out else "nothing unread" if maker else "no edit maker: %d edits of %d" % (made, len(urls))
+
+
+_OTHER_TRACK_SKIP = {"remix", "slowed", "reverb", "version", "music", "super", "ultra", "speed", "phonk", "edit", "feat", "original", "sound"}
+
+
+def producer_pick(got, base_title):
+    """The one proven track to offer the gates, or None and why. `got`: rows _SiteLane's reader proved."""
+    base = _producer_song(base_title)
+    fp = lambda c: float(c.get("fp") or 0.0)
+    ok = sorted((c for c in got if fp(c) >= PRODUCER_FP or base and _producer_song(c.get("title")) == base), key=lambda c: -fp(c))
+    if not ok:
+        return None, "another song, under %.2f" % PRODUCER_FP if got else "nothing proven"
+    twin = next((c for c in got if _producer_song(c.get("title")) != _producer_song(ok[0].get("title")) and fp(c) > fp(ok[0]) - FP_LEAD), None)
+    if twin is not None:
+        return None, "two of his songs read as close"
+    return ok[0], None
+
+
+class _ProducerLane(_LastLook):
+    """CRATE_PRODUCER_TRACKS' reads ("pt"), one place a track. launch() runs on a thread of its own and the hunt never waits for it; the hunt's
+    time limit does not stop it, because a hunt that ran out with nothing is what it is for. take() is the server's only wait."""
+
+    def __init__(self, clip_audio, clip_ctx, tmp, plan, pool=(), heard=()):
+        _SlotLane.__init__(self, clip_audio, clip_ctx, tmp, None, prefix="pt")
+        self.settle, self.crowded = None, False
+        self.ck = _YtCkfScan(PRODUCER_YT)
+        self.futs, self.n, self.got, self.whole, self.shared = [], 0, [], {}, []
+        self.plan, self.pool, self.heard = plan, pool, list(heard or ())
+        self.queue, self.reads, self.per, self.why, self.launched, self.handed = [], [], [], None, None, False
+        self.planned = threading.Event()
+
+    _speed_ok = staticmethod(_SiteLane._speed_ok)           # the strict reading: a track with another name gets no step of grace
+
+    def launch(self):
+        with self.lock:
+            if self.closed or self.launched is not None:
+                return
+            self.launched = self.t0 = time.time()
+            self.ex = ThreadPoolExecutor(max_workers=PRODUCER_READS + 1, thread_name_prefix="producer")
+            _dir_read(self.tmp, self.ex.submit(self._go))
+
+    def _go(self):
+        try:
+            found, self.per = producer_search(self.plan["queries"])
+            rows, self.why = producer_tracks(found, self.plan, list(self.pool), self.heard)
+            with self.lock:
+                if not self.closed and rows:
+                    self.queue = rows[:PRODUCER_TRIES]
+                    self.futs = [_dir_read(self.tmp, self.ex.submit(self._track_work)) for _ in range(min(PRODUCER_READS, len(self.queue)))]
+        except Exception as e:
+            self.why = "error " + type(e).__name__
+        finally:
+            self.searched = round(time.time() - self.launched, 2)
+            self.planned.set()
+
+    def _track_work(self):
+        while not self.dead:
+            with self.lock:
+                if not self.queue:
+                    return
+                g = self.queue.pop(0)
+            try:
+                if self._track(g):
+                    return                  # read: this place is spent
+            except Exception as e:
+                self.reads.append([g["title"][:60], type(e).__name__])
+                return
+
+    def _track(self, g):
+        """One track: its SoundCloud copy, else its YouTube copy on one of the lane's logins. False = neither can be read."""
+        t0 = time.time()
+        for c in (g["sc"], g["yt"]):
+            if c is None or self.dead:
+                continue
+            if c.get("source") == "youtube" and (YT_WHOLE != "on" or not self._login(c)):
+                continue
+            with self.lock:
+                i, self.n = self.n, self.n + 1
+            r = self.one({k: c.get(k) for k in ("url", "title", "source", "duration")}, i)
+            inf = self.info.get(c["url"]) or {}
+            if r:
+                r = dict(c, **r, producer_lane=True, editmatch=True, not_other=True)
+                r["final"] = round(0.85 * r["core"] + 0.15 * (1.0 - min(1.0, abs(float(r.get("bass_delta") or 0.0)) / BASS_FIT_SPAN)), 4)
+                self.got.append(r)
+            if r or inf.get("line") is not None:
+                self.reads.append([g["title"][:60], c["url"][:120], round(time.time() - t0, 2), inf.get("line"), inf.get("fp"), inf.get("core"),
+                                   inf.get("speed"), inf.get("rev"), bool(r)])
+                return True
+            self.reads.append([g["title"][:60], c["url"][:120], round(time.time() - t0, 2), inf.get("hls_err") or inf.get("err") or "no audio"])
+        return False
+
+    def _login(self, c):
+        return _ytckf_arm() is not None and bool(self.ck.reserve([c]))
+
+    def take(self, wait):
+        """The track to offer the gates, or None. Ends with the first proof plus PRODUCER_RIVAL, or when every read is done."""
+        self.launch()                   # a row that looked near kept it from starting, and then did not pass
+        t0, first = time.time(), None
+        while time.time() - t0 < wait and not self.dead:
+            if self.planned.is_set() and all(f.done() for f in list(self.futs)):
+                break
+            if self.got and first is None:
+                first = time.time()
+            if first is not None and time.time() - first >= PRODUCER_RIVAL:
+                break
+            time.sleep(0.05)
+        self.waited = round(time.time() - t0, 2)
+        pick, why = producer_pick(list(self.got), self.plan["title"])
+        self.why = self.why or why
+        return pick
+
+    def close(self, wait=False):
+        """find_edit's wrapper closes every lane of a hunt that is over; this one is handed to the server and goes on until done() or an
+        error takes the folder away (wait=True)."""
+        if self.handed and not wait:
+            return
+        super().close(wait=wait)
+
+    def done(self):
+        """The server is through with it, whatever came of it: nothing more starts and what runs is killed."""
+        self.handed = False
+        self.close()
+
+    def log(self):
+        return dict(names=self.plan["names"], queries=self.plan["queries"], per=self.per, searched=getattr(self, "searched", None), waited=self.waited,
+                    since_start=round(time.time() - self.launched, 2) if self.launched else None, left=len(self.queue), logins=self.ck.n,
+                    reads=list(self.reads), why=self.why)
 
 
 def _num(s):
@@ -21833,6 +22107,19 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
         tlog("creator_align", time.time() - _ta0, n=len(_align),
              hit=sum(1 for c in _align if c.get("aligned_at") is not None))
 
+    _pt_lane = None
+    if PRODUCER_TRACKS:
+        try:                            # NEVER FATAL: no lane = the hunt exactly as without it
+            _pt_plan = producer_plan(base_title, base_artist, pair)
+            if _pt_plan is not None:
+                _pt_lane = _ProducerLane(clip_audio, clip_ctx, tmp, _pt_plan, cands, [h.get("title") for h in heard or ()])
+                if _closers is not None:
+                    _closers.append(_pt_lane)
+                if crown_near([pair_own(c) for c in cands]) is None:
+                    _pt_lane.launch()
+        except Exception as e:
+            tlog("producer_tracks", 0.0, error="launch " + type(e).__name__)
+
     # FIX 3: THE RECALL LANE'S ROWS COUNT ONLY ON A HUNT NOTHING ELSE SETTLED (RECALL_LANE,
     # recall_settled). Settled here, the lane is closed without a wait and the ranking below is
     # the one it would have been; unsettled, the finished jobs (waited for at most
@@ -22949,6 +23236,13 @@ async def _find_edit_body(clip_audio, credit_title, credit_author, base_title, b
     if _stl is not None:            # CRATE_SETTLE_SHADOW: what the pass read and decided (read only)
         _stl.rank_final(cands, keep, ranked, clip_tilt=clip_tilt, base_artist=base_artist,
                         edit_label=edit_label, cred_toks=cred_toks, artist_hit=_artist_hit)
+    if _pt_lane is not None:        # CRATE_PRODUCER_TRACKS: the server ends it (_producer_take), with or without an answer
+        if recall_settled(cands):
+            _pt_lane.close()
+            if _pt_lane.launched:
+                tlog("producer_tracks", 0.0, **dict(_pt_lane.log(), why="settled"))
+        else:
+            result["producer_lane"], _pt_lane.handed = _pt_lane, True
     return result
 
 
