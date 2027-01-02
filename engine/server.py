@@ -4585,6 +4585,8 @@ def _phase1(url, key, t0):
             # CRATE_KNOWN_LIB: Shazam knows nothing here and the clip's own print is an upload we know
             _ls, _la = _corr_song(_corr)
             _corr_named = {"song": _ls, "artist": _la} if _ls else None
+        if CORR_NOHIT and _corr_named is None and _corr is not None and not _corr.get("lib") and not fp and not base_title:
+            _corr_named = _corr_rescue(_corr, src, key)     # Shazam answered and knows nothing: the owners' answer, checked on the clip
         if _corr_named is not None and not fp and not base_title:
             # CRATE_CORR_RESCUE: Shazam refused, the owners' correction verified on the clip
             base_title, base_artist = _corr_named["song"], _corr_named["artist"]
@@ -5943,6 +5945,27 @@ CORR_KEEP_PROVEN = os.environ.get("CRATE_CORR_KEEP_PROVEN", "1").strip() == "1"
 # SoundCloud and Dailymotion rows only: a YouTube row needs the scan's cookie budget.
 CORR_RESCUE = os.environ.get("CRATE_CORR_RESCUE", "1").strip().lower() not in ("0", "false", "off", "no")
 CORR_RESCUE_FP = 0.638
+# CRATE_CORR_NOHIT (2 January 2027), default OFF. A saved answer was only looked at when Shazam REFUSED. When Shazam answers
+# and names nothing (a 9 s reel, sped up with its key kept, a chant over a beat), the scan ended at "no song" with the owners'
+# answer on file. With the switch on that answer is checked on the clip there too, by the same bars. An entry saved with a
+# speed (corrections.py --speed) is also read at that speed with the key kept: the print of a key-kept copy only lines up
+# with the upload once the speed is undone (fp 0.618 as it is, 0.822 undone, 0.650 reversed).
+CORR_NOHIT = os.environ.get("CRATE_CORR_NOHIT", "0").strip().lower() in ("1", "true", "on", "yes")
+
+
+def _corr_kept_speed(corr, path, tmp, i):
+    """`path` played at the entry's saved speed with its key kept, or None (no speed saved, or ffmpeg failed)."""
+    said = CX.stated_speed(corr) if CORR_NOHIT else None
+    if said is None or abs(math.log2(said)) <= _TEMPO_EXACT:
+        return None
+    out = os.path.join(tmp, "k%d.wav" % i)
+    try:
+        import subprocess
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "1", "-i", path, "-af",
+                        "atempo=%.5f" % said, out], capture_output=True, timeout=20, check=True)
+    except Exception:
+        return None
+    return out if os.path.exists(out) and os.path.getsize(out) > 1000 else None
 
 
 _CR_TAG = re.compile(r"\b(super |ultra )?(slowed|sped ?up|speed ?up|nightcore|daycore|reverb(ed)?|"
@@ -5999,6 +6022,13 @@ def _corr_rescue(corr, src, key=None):
                     best = (c, f, at)
                 if c >= E.CORE_EDIT and f >= CORR_RESCUE_FP:
                     break
+                kept = _corr_kept_speed(corr, got, tmp, i)          # CRATE_CORR_NOHIT: as it is it missed
+                if kept:
+                    v = _verify.verify(src["audio"], kept, 20)
+                    c, f = float(v.get("core") or 0.0), float(v.get("fp") or 0.0)
+                    if c >= E.CORE_EDIT and f >= CORR_PROOF_FP:     # a short clip backwards reads 0.650 here, so not 0.638
+                        best, out["kept"] = (c, f, at), True
+                        break
             if best is None:
                 out["why"] = "no download"
                 return None
